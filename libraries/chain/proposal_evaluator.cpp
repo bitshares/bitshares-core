@@ -69,6 +69,13 @@ struct proposal_operation_hardfork_visitor
    template<typename T>
    void operator()(const T &v) const {}
 
+   // public issue #2882: fail at proposal creation if the blind-transfer
+   // destination account does not exist, instead of leaving an unexecutable
+   // proposal that only fails during apply.
+   void operator()(const graphene::chain::transfer_from_blind_operation& op) const {
+      op.to(db);
+   }
+
    // TODO review and cleanup code below after hard fork
    // hf_1604
    void operator()(const graphene::chain::limit_order_update_operation &) const {

@@ -50,6 +50,28 @@ auto make_get_custom(const database& db) {
       return db.get_viable_custom_authorities(id, op, rejects); };
 }
 
+// Regression for public issue #2881: an address authority entry must not be
+// satisfied when neither a provided signature nor an available key matches.
+BOOST_AUTO_TEST_CASE( address_authority_without_signature_rejected )
+{ try {
+   fc::ecc::private_key nathan_key = fc::ecc::private_key::generate();
+   const account_object& nathan = create_account("nathan", nathan_key.get_public_key());
+   const asset_object& core = asset_id_type()(db);
+   fund(nathan);
+
+   address unknown_addr( fc::ecc::private_key::generate().get_public_key() );
+   db.modify( nathan, [&]( account_object& a ) {
+      a.active = authority( 1, unknown_addr, 1 );
+   });
+
+   transfer_operation op;
+   op.from = nathan.id;
+   op.to = account_id_type();
+   op.amount = core.amount(500);
+   trx.operations.push_back(op);
+   BOOST_CHECK_THROW( PUSH_TX(db, trx), fc::exception );
+} FC_LOG_AND_RETHROW() }
+
 BOOST_AUTO_TEST_CASE( simple_single_signature )
 { try {
    try {
