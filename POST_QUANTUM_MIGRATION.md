@@ -29,50 +29,56 @@ own transition timeline.
 NIST also runs an *additional signature* on-ramp (e.g. MAYO, HAWK, SQIsign). We watch it,
 but this plan only relies on algorithms that are already standardised.
 
-### 2.1 Lattice hardness risk (reports from late November 2026)
+### 2.1 Lattice cryptanalysis result (Anthropic, 30 Nov / early Dec 2026)
 
-Press reports from 30 Nov 2026 (The Guardian, Reuters, WIRED; summarised at
-clashreport.com) say Anthropic will publish a **quantum** algorithm against ML-KEM. A paper
-title circulating online mentions "quasi-polynomial quantum algorithms" for "small-rank
-module lattices". **At the time of writing nothing has been published or confirmed.**
-Reportedly the attack still needs a large quantum computer, and the reports do not
-mention RSA or classical attacks. The same reports say the NSA advised an immediate move
-to post-quantum cryptography on 2 Dec 2026.
+**What happened:**
+- Anthropic published four theoretical papers on lattice cryptography (found with
+  unreleased Claude models).
+- They describe a **quantum** algorithm against the structured (module) lattices behind
+  ML-KEM and ML-DSA. It is asymptotically faster than known methods, but only for very
+  large key sizes. At real-world parameter sizes it is dramatically **slower** than
+  existing attacks.
 
-What this means for BitShares (our own analysis, to be checked against the paper):
+**Independent assessment:**
+- The Cryptography Incident Review Group (CIRG, 21 cryptographers) estimates the attack
+  needs more than 2^1000 quantum steps, and sees no immediate or short-term threat.
+- The early rumours of an RSA-2048 break were not confirmed.
+- Sources: security-insider.de (2 Dec 2026), cirg.org/statements/1, and the earlier press
+  reports.
 
-- ML-KEM, **ML-DSA** and FN-DSA all rest on structured (module / NTRU) lattices of small
-  rank. If the result holds, they may resist a CRQC no better than secp256k1 does.
-  A plan built only on lattices would then protect nothing against the threat it is
-  meant to address.
-- **SLH-DSA (FIPS 205)** relies only on the security of hash functions and is not affected.
-  **HQC** (code-based; NIST standard pending) is not lattice-based either.
-- Combining ECDSA with a lattice scheme ("hybrid") only protects against a *classical*
-  break of the lattice scheme. It adds nothing against a quantum attack that breaks
-  both.
+**Recommendation from Anthropic and CIRG:** continue the move to post-quantum
+cryptography, combine several methods, and build systems that can switch quickly if one
+method turns out to be weak. The **BSI** (German Federal Office for Information Security)
+still recommends ML-KEM and ML-DSA. It advises against using classical asymmetric
+cryptography beyond the end of 2031.
 
-Consequences for this plan (already reflected below):
+**Consequences for this plan:**
 
-1. **Mix assumption families.** SLH-DSA becomes the anchor for every authority that
-   controls funds or consensus (owner, witness, committee). Lattice schemes are an
-   optional efficiency layer, not the only protection.
-2. **Crypto-agility is mandatory.** The scheme byte in key commitments (§5.2) and in
-   `pq_signature` lets the chain disable a single scheme by hardfork without touching
-   accounts that use others. The node has a switch, `disabled_pq_schemes`, as a chain
-   parameter.
-3. **Memo KEM:** combine ECDH + ML-KEM-768, and add HQC as soon as NIST finalises it. Memos
-   are not consensus-critical, so they can be upgraded at any time.
-4. **Decision gate G0** (Phase 0): once the paper and NIST's response are published,
-   confirm or revise the lattice defaults. fc implements both families anyway, so the gate
-   does not block work.
+1. **ML-KEM and ML-DSA stay the defaults** where size and speed matter (user
+   transactions, memos, P2P).
+2. **Diversify the hardness assumptions** where the stakes are highest:
+   - Owner and committee authorities use **SLH-DSA**, which relies only on hash functions.
+   - Witnesses register an **SLH-DSA-128f fallback key** next to their ML-DSA signing key.
+   - High-value accounts can require 2-of-2 SLH-DSA + ML-DSA through ordinary authority
+     weights.
+3. **Crypto-agility is mandatory:**
+   - The scheme byte in key commitments (§5.2) and in `pq_signature` identifies the scheme.
+   - A chain parameter `disabled_pq_schemes` lets the committee and witnesses disable a
+     single scheme quickly.
+   - Accounts that also hold a key of another family keep working when one scheme is
+     disabled. That is why §6 requires two families for owner authorities.
+4. **Memo / P2P key exchange:** combine ECDH with ML-KEM-768 now, and add HQC (a
+   non-lattice KEM) once NIST publishes its standard.
+5. **Decision gate G0** (Phase 0): re-check the CIRG analysis and any NIST response before
+   freezing the BSIPs.
 
 ### Algorithm choices
 
 | Use | Default | Optional / later |
 |---|---|---|
-| Active-authority transaction signatures | **SLH-DSA-SHA2-128s**, or a 2-of-2 authority SLH-DSA + ML-DSA-44 | ML-DSA-44 alone only if gate G0 clears lattices (smaller and faster) |
-| Owner authority / cold storage | **SLH-DSA-SHA2-128s** (hash-based only) | — |
-| Witness block signing | **SLH-DSA-SHA2-128f** (fast signing, fits the 3 s block interval) | ML-DSA-65 / FN-DSA-512 if G0 clears lattices |
+| Active-authority transaction signatures | **ML-DSA-44** | ML-DSA-65; 2-of-2 with SLH-DSA-128s for high-value accounts; FN-DSA-512 after FIPS 206 is final |
+| Owner authority / cold storage | **SLH-DSA-SHA2-128s** (hash-based; different family from active keys) | ML-DSA-65 as second key |
+| Witness block signing | **ML-DSA-65**, plus a registered **SLH-DSA-SHA2-128f** fallback key | FN-DSA-512 |
 | Committee member accounts | **SLH-DSA-SHA2-128s** | — |
 | P2P node identity | ML-DSA-44 (not consensus-critical; easy to swap) | SLH-DSA-128f |
 | Memo encryption | **ECDH + ML-KEM-768**, plus HQC once standardised | — |
@@ -81,9 +87,8 @@ Consequences for this plan (already reflected below):
 | Symmetric encryption | AES-256 (unchanged) | AES-256-GCM instead of CBC for new formats |
 
 SLH-DSA has tiny public keys (32 bytes), so it needs no key registry. The cost is large
-signatures and slow signing for the "s" variants (well under a second on modern
-hardware; fine for user transactions, too slow for block production, hence "f" for
-witnesses).
+signatures and slow signing for the "s" variants. That is acceptable for rare owner
+operations. If witnesses have to fall back to it, they use the faster-signing "f" variant.
 
 Size reference (bytes):
 
@@ -217,10 +222,10 @@ Today, signature bytes are mostly free (fees are per operation). PQ signatures a
 
 - Add chain parameters `max_pq_signatures_per_trx` and a per-kilobyte fee on signature
   bytes. The committee sets these.
-- Revisit `maximum_block_size` and `GRAPHENE_MAX_MESSAGE_SIZE`. 2 MB today holds about
-  250 single-signature SLH-DSA-128s transactions (~80 TPS) or 500–800 ML-DSA-44
-  transactions per block. Raising the limit to 4–8 MB is likely needed if SLH-DSA stays
-  the default.
+- Revisit `maximum_block_size` and `GRAPHENE_MAX_MESSAGE_SIZE`. Today's 2 MB holds about
+  500–800 ML-DSA-44 transactions per block. The limit must stay big enough for the
+  fallback case where ML-DSA is disabled and everyone signs with SLH-DSA-128s
+  (~250 transactions per block).
 - Benchmark: ML-DSA verification is faster than secp256k1 recovery, while SLH-DSA
   verification is slower. Signature caching (`precomputable_transaction`) still applies.
 
@@ -249,21 +254,20 @@ explicit public keys or commitments.
 
 | Phase | Target | Consensus change | Content |
 |---|---|---|---|
-| **0 — Preparation** | Q1 2027 | none | Sign off this plan; write the BSIPs (signatures, memos, P2P, sunset); benchmarks; choose the backend; set up a PQ testnet. **Gate G0:** review the published lattice result and NIST's response (§2.1). |
-| **1 — fc crypto layer** | Q1–Q3 2027 (SLH-DSA first) | none | `fc::pq` namespace: ML-DSA, SLH-DSA, ML-KEM, an algorithm-agile `pq_public_key` / `pq_private_key` / `pq_signature`, KAT tests, fuzzing, constant-time review. |
+| **0 — Preparation** | Q1 2027 | none | Sign off this plan; write the BSIPs (signatures, memos, P2P, sunset); benchmarks; choose the backend; set up a PQ testnet. **Gate G0:** re-check the CIRG analysis of the lattice result and any NIST response (§2.1). |
+| **1 — fc crypto layer** | Q1–Q3 2027 | none | `fc::pq` namespace: ML-DSA, SLH-DSA, ML-KEM, an algorithm-agile `pq_public_key` / `pq_private_key` / `pq_signature`, KAT tests, fuzzing, constant-time review. |
 | **2 — Non-consensus** | late 2027 | none | Hybrid P2P handshake (ECDH + ML-KEM-768, ML-DSA node identity) negotiated by protocol version; wallet support for PQ keys and offline signing; API support for commitments. |
 | **3 — HF-PQ1 "enable"** | 2028 | **hardfork** | PQ key commitments valid in authorities, `memo_key` and `signing_key`; v2 transactions and blocks; `pq_key_register`; hybrid PQ memos; new fee parameters; HTLC with SHA-256 / SHA3-256 only for new contracts. ECDSA is still fully valid. |
 | **4 — Migration campaign** | 2028–2030 | none | Witnesses and committee members migrate first (hybrid authorities). Then gateways, exchanges and large holders. Reference UI, `bitsharesjs`, `python-bitshares` and other libraries ship PQ support. Public dashboard of the share of accounts and stake under PQ-protected authorities. Fee discount for authority updates that add PQ keys. |
-| **5 — HF-PQ2 "require"** | **≤ 2030** (NIST deprecation) | **hardfork** | New accounts and authority updates must include a PQ key in owner and active. Witnesses must sign blocks with PQ. New blinded / stealth operations are disabled; remaining blinded balances can only be withdrawn to transparent balances. Pure ECDH memos are rejected. |
-| **6 — HF-PQ3 "sunset"** | committee decision, **≤ 2033** (well before NIST's 2035 cut-off), or earlier in an emergency | **hardfork** | ECDSA signatures are no longer accepted for authorization. Authorities left with only ECDSA keys are frozen. Recovery is handled as in §7.4. |
+| **5 — HF-PQ2 "require"** | **≤ 2030** (NIST deprecation) | **hardfork** | New accounts and authority updates must include a PQ key in owner and active, and owner authorities must use two different PQ families or SLH-DSA. Witnesses must sign blocks with PQ. New blinded / stealth operations are disabled; remaining blinded balances can only be withdrawn to transparent balances. Pure ECDH memos are rejected. |
+| **6 — HF-PQ3 "sunset"** | committee decision, **by end of 2031** (BSI recommendation; well before NIST's 2035 cut-off), or earlier in an emergency | **hardfork** | ECDSA signatures are no longer accepted for authorization. Authorities left with only ECDSA keys are frozen. Recovery is handled as in §7.4. |
 
-### Accelerated track
+### Algorithm emergency path
 
-Given the NSA's reported call for an immediate move (Dec 2026) and the uncertainty about
-lattices, the critical path is **SLH-DSA first**: it is fully standardised, has no
-unresolved hardness questions and is simple to implement. If the committee chooses to,
-HF-PQ1 can ship with SLH-DSA alone as early as **late 2027 / early 2028**, with ML-DSA and
-the memo KEM following in a later hardfork.
+If one PQ scheme is broken in practice, the committee raises a proposal to add it to
+`disabled_pq_schemes`. This is a parameter change, not a code change, so it takes effect
+within the usual proposal review period. Accounts with a key from another family keep
+working. Witnesses switch to their registered SLH-DSA fallback key.
 
 ### Emergency path
 
@@ -342,9 +346,10 @@ committee and witnesses only need to agree on a date.
 - Publish migration progress metrics regularly.
 
 ## 10. Open questions
-1. Outcome of gate G0: do lattice schemes (ML-DSA, ML-KEM, FN-DSA) stay in the plan, and
-   for which roles?
-2. Block size and fees if SLH-DSA stays the default for user transactions.
+1. Gate G0: does the final CIRG / NIST assessment confirm keeping ML-DSA and ML-KEM as
+   defaults?
+2. Should `disabled_pq_schemes` take effect immediately or after a review period?
+   Speed matters in an emergency, but a misused parameter could lock accounts.
 3. Memo encryption until HQC is standardised: is ECDH + ML-KEM acceptable as an interim,
    given the harvest-now-decrypt-later risk?
 4. Exact HF-PQ3 date, and a measurable threshold that triggers it (e.g. ≥ 95 % of stake
