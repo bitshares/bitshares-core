@@ -573,7 +573,7 @@ object_restriction_predicate<Object> restrictions_to_predicate(vector<restrictio
    std::transform(std::make_move_iterator(rs.begin()), std::make_move_iterator(rs.end()),
                   std::back_inserter(predicates), [](restriction&& r) {
       // Reject out-of-range function types before casting the stored integer
-      // to the enum; loading an invalid enum value is UB (finding F-012).
+      // to the enum; loading an invalid enum value is undefined behavior.
       FC_ASSERT( r.restriction_type.value < static_cast<uint64_t>(restriction::FUNCTION_TYPE_COUNT),
                  "Invalid function type ${I}", ("I", r.restriction_type.value) );
       if (r.restriction_type.value == restriction::func_logical_or) {
