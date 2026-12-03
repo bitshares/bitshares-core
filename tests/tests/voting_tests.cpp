@@ -81,7 +81,7 @@ BOOST_FIXTURE_TEST_CASE( committee_account_initialization_test, database_fixture
 
 } FC_LOG_AND_RETHROW() }
 
-// Regression for F-001: with no votes tallied, the pre-HF-533 authority
+// Regression: with no votes tallied, the pre-HF-533 authority
 // calculation must not call find_msb(0). Run under UBSan to verify.
 BOOST_AUTO_TEST_CASE( zero_votes_before_hardfork_533 )
 { try {
