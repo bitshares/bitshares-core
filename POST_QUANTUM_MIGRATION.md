@@ -1,7 +1,7 @@
 # BitShares Post-Quantum Migration Plan
 
-Status: **Draft / proposal, revision 2** (after an adversarial review; see §14), intended as
-the basis for one or more BSIPs.
+Status: **Draft / proposal, revision 3** (after two adversarial reviews; see §14 and §15),
+intended as the basis for one or more BSIPs.
 Scope: `bitshares-core` (protocol, chain, net, wallet, app/API) and `bitshares-fc` (crypto layer).
 
 ---
@@ -14,8 +14,18 @@ must also hold up against **AI-accelerated cryptanalysis and AI-driven attacks**
 
 No system is unbreakable. The target here is **no single point of failure**: no single
 broken algorithm, compromised key, implementation bug, malicious code contribution or
-deceived user should be enough to steal funds or take over consensus. **If one factor
-is compromised, the worst outcome should be a temporary freeze, never theft.**
+deceived user should be enough to steal funds or take over consensus.
+
+Stated precisely (revision 2 over-promised here):
+- **A broken algorithm** (one PQ family, one hash function) never allows theft or a
+  consensus takeover.
+- **A stolen secret** (one seed or device):
+  - Changes to keys and authorities can be cancelled during a delay, and protected
+    accounts end up frozen rather than stolen.
+  - Liquid funds that an active key can spend are only protected if the account
+    uses **vault mode** (§6.2). Without it, a stolen active key can spend them, as today.
+- **A captured governance majority** cannot disable the hash-based family or bypass
+  account delays.
 
 **Priority:** the threat that is certain is Shor's algorithm against the ECDSA keys,
 which are all public today. Defending against a break of one PQ family matters, but it
@@ -92,10 +102,13 @@ react within days, not years.
 8. **Minimise long-lived secrets on chain.** Encrypted data on a public chain is exposed
    forever, so it should be avoided where possible and protected with several
    independent schemes where not.
-9. **One factor → at worst a freeze.** No single key, scheme or governance action may move
-   funds unless a second, independent factor agrees or a vetoable delay has passed.
+9. **One factor → at worst a freeze (for authority changes and vaulted funds).** No single
+   key, scheme or governance action may change authorities or move vaulted funds unless a
+   second, independent factor agrees or a vetoable delay has passed.
 10. **Deliver in small steps.** A minimal, auditable first hardfork beats a complete design
     that never ships. Features that do not block the ECDSA exit come later.
+11. **Detect, don't just hope.** Publicly verifiable canaries (§6.9) prove that a scheme
+    has been broken and disable it automatically, without waiting for governance.
 
 ## 4. Algorithm profile
 
@@ -110,6 +123,11 @@ react within days, not years.
 | **Witness block signing** | **ML-DSA-65 AND SLH-DSA-SHA2-128f** | "f" variant for fast signing within the 3 s block interval |
 | Committee member accounts | Same as owner profile | |
 | P2P node identity | ML-DSA-65 AND SLH-DSA-SHA2-128f | Not consensus-critical |
+
+Dual-family signatures protect against **cryptanalysis**, not against **device
+compromise**. If both keys sit on the same device, malware gets both. That is what the
+delays, vault mode and recovery key are for. Owner keys should be on a different device
+from active keys.
 
 Authority weights already express "AND". For example, `key_auths = {mldsa: 1, slhdsa: 1}`
 with `weight_threshold = 2` requires both signatures. From HF-PQ2 on, the chain enforces
@@ -231,28 +249,50 @@ New account fields (added via extensions at HF-PQ1):
 - `owner_change_delay`: chain minimum 7 days, configurable upward by the user.
 
 Rules:
-1. An owner-authority change becomes **pending** and takes effect after
-   `owner_change_delay`. During that time the current owner or the recovery key can
-   cancel it.
-2. **Recovery:** a transaction reveals the recovery public key and salt, is signed with
+1. An owner-authority change becomes **pending**. It takes effect:
+   - after 48 h if it is co-signed by the recovery key (and the recovery key is then
+     considered used, see rule 5), or
+   - after `owner_change_delay` (chain minimum **30 days**) if it is signed by the owner
+     alone.
+
+   During the delay, the current owner, the recovery key or a sentinel (rule 8) can
+   cancel it. Revision 2 used 7 days with the owner alone, so a user offline for a week
+   could lose the account to a single stolen factor.
+2. **Active-authority, memo-key and witness signing-key changes** are also delayed
+   (chain minimum 48 h) and can be cancelled by the owner or a sentinel. Today
+   `account_update_operation` changes the active authority with only the active
+   authority (`get_required_active_authorities` when `!is_owner_update()`), so a stolen
+   active key could lock the user out immediately.
+3. **Recovery:** a transaction reveals the recovery public key and salt, is signed with
    that key and names the new owner and active authorities. The account is frozen at once
    (no transfers, no authority changes). The new authorities take effect after
    `recovery_delay` (chain minimum 14 days).
-3. **Contest:** during `recovery_delay`, the current owner authority (dual-family) can
+4. **Contest:** during `recovery_delay`, the current owner authority (dual-family) can
    contest the recovery. A contested account enters a **dispute freeze**. Nobody can
    move funds until one side withdraws, or until the account's optional **guardians**
    (m-of-n other accounts, set in advance, with their own PQ authorities) decide. Without
-   guardians the freeze stays until one side withdraws.
+   guardians the freeze stays until one side withdraws. Guardians can only decide a
+   dispute. They cannot start a recovery, change authorities or move funds.
    Rationale: if exactly one of the two factors (owner, recovery key) is stolen, the
    attacker can at most freeze the account, never take the funds. A freeze can be
    resolved; theft cannot be undone.
-4. After use, the recovery key is spent. A new `recovery_commitment` has to be set, and
+5. After use, the recovery key is spent. A new `recovery_commitment` has to be set, and
    that change goes through `owner_change_delay`.
-5. Optional **vault mode** (HF-PQ1b): transfers above a user-set limit are delayed and can
-   be cancelled by the owner or the recovery key.
-6. Wallets must never ask for the recovery seed during normal use. Recovery runs in a
+6. Optional **vault mode** (HF-PQ1b): value leaving the account above a user-set limit per
+   period is delayed and can be cancelled by the owner, the recovery key or a sentinel.
+   "Leaving" covers transfers, withdrawals, HTLCs, proposals and **DEX orders**.
+   Orders count with their value at the feed / pool price, and orders priced far from
+   the market count in full. Otherwise a thief could drain a vault by selling into their
+   own off-market orders. The same accounting applies to the light profile's spending
+   limit.
+7. Wallets must never ask for the recovery seed during normal use. Recovery runs in a
    separate, offline-first flow. The migration guides treat "enter your recovery seed"
    prompts as phishing, by definition.
+8. **Sentinels:** an account may name sentinel keys or accounts (e.g. a second device, a
+   trusted person, or a third-party monitoring service). Sentinels can **only** cancel
+   pending changes or trigger a freeze, never move funds or change authorities. They
+   protect users who are offline when an attack starts. Their worst case is griefing
+   (unwanted freezes), which the owner can remove after a delay.
 
 Why this helps against both AI and quantum: a stolen owner key, whether stolen by
 quantum computation, a new mathematical attack or AI-assisted phishing, cannot take
@@ -301,7 +341,8 @@ SHA3-256 preimage resistance at the same time.
 
 ### 6.5 History protection (long-range attacks)
 
-- The HF-PQ1 block commits to `SHA3-256` Merkle roots over all v1 block ids, and to a
+- The HF-PQ1 block (moved from HF-PQ1b: it is cheap and must exist *before* any CRQC)
+  commits to `SHA3-256` Merkle roots over all v1 block ids, and to a
   hash of the full chain state at the hardfork. This block is dual-signed with PQ keys.
 - Releases ship hard-coded checkpoints (block number → v2 id), signed by the release
   keys (§7.3).
@@ -330,6 +371,50 @@ SHA3-256 preimage resistance at the same time.
   SLH-DSA signature.
 - The block size limit has to grow (§7.4).
 
+### 6.8 Key derivation and password-derived keys
+
+(This section was lost when the plan was rewritten for revision 1 and is restored here.)
+
+- Wallet keys are derived deterministically from a master seed:
+  `HKDF-SHA-512(seed, "BTS-PQ/" ‖ scheme ‖ "/" ‖ role ‖ "/" ‖ index)` → the FIPS 204 / 205
+  key-generation seed.
+- The master seed is ≥ 256 bits from the OS random number generator. Today's 16-word
+  brain keys (`BRAIN_KEY_WORD_COUNT`) carry about 250 bits, which is enough even under
+  Grover.
+- The **recovery seed is generated independently** and is never derived from the master
+  seed. Otherwise one leaked seed would reveal both factors.
+- PQ schemes have **no public (non-hardened) derivation**. Watch-only wallets need the
+  explicit public keys or commitments.
+- **Password-derived keys are forbidden for PQ authorities.** The reference UI's
+  "account + password" login derives keys from a password. The public keys (and later the
+  commitments) are public, so attackers can guess offline. AI-assisted password guessing
+  makes this much worse. Neither quantum resistance nor dual signatures help against
+  weak secrets. The chain cannot detect how a key was made, so this is enforced in all
+  reference wallets and in the migration guides. Any password-based mode must stretch the
+  password with Argon2id using strong parameters, enforce a high-entropy minimum, and is
+  allowed only for the light profile.
+
+### 6.9 Cryptanalysis canaries (automatic detection)
+
+- For **each** accepted scheme (secp256k1 ECDSA, every ML-DSA and SLH-DSA parameter set),
+  a **canary public key with no known private key** is fixed in the protocol and generated
+  publicly ("nothing up my sleeve"):
+  - ECDSA: hash-to-curve from a published seed.
+  - ML-DSA: public seed ρ and `t1` derived from a published seed.
+  - SLH-DSA: `PK.seed` and `PK.root` derived from a published seed.
+- Each canary holds a public bounty in BTS.
+- **Consensus rule:** a valid signature for a canary key is accepted in a special
+  `canary_claim_operation`. It pays out the bounty and **automatically adds that scheme
+  to `disabled_pq_schemes`** (or, for ECDSA, activates the emergency sunset) after
+  N blocks. No governance vote is needed.
+- A valid canary signature can only come from breaking the scheme or from a verification
+  bug. Both are emergencies anyway, so there are no false alarms that matter.
+- The hard limits of §6.3 still apply. If a hash-based scheme's canary falls, consensus
+  freezes affected transfers and a hardfork decides how to proceed.
+- Limitation: a careful attacker might never claim a canary and attack quietly instead.
+  Canaries are an extra signal on top of dual-family authorities and monitoring, not a
+  replacement for them.
+
 ## 7. Implementation assurance (defence against AI-found bugs)
 
 ### 7.1 Crypto implementations
@@ -351,6 +436,11 @@ SHA3-256 preimage resistance at the same time.
   - Stopping block production was rejected: an attacker could halt the chain with one
     crafted input.
   - Upgrading either implementation requires a hardfork-style coordinated release.
+- **Cross-architecture determinism:** optimised assembly / SIMD paths can differ between
+  x86-64 and ARM64. A bug in one path would split the chain along hardware lines.
+  Consensus verification uses each library's portable C path, unless CI proves that the
+  optimised paths give identical results on random and adversarial inputs across all
+  supported architectures.
 - Required tests: the NIST ACVP / KAT vectors for every parameter set; cross-checks
   between the implementations; constant-time verification (e.g. with timing-leak test
   tools) for signing code paths.
@@ -404,6 +494,9 @@ The costs have to be stated honestly:
   on separate machines (so one compromise doesn't give both halves).
 - Sentry-node architecture; diverse hosting and jurisdictions.
 - Practice key rotation and emergency switch-over regularly on the testnet.
+- **Emergency upgrade commitment:** with AI tools, the time from a bug disclosure to a
+  working exploit shrinks. Active witnesses commit to installing signed emergency releases
+  within 24 h. Witnesses that fail to do so should be voted out.
 
 ### 8.2 Users, exchanges, gateways
 - PQ-capable hardware wallets for owner and recovery keys; recovery key generated and
@@ -424,6 +517,39 @@ The costs have to be stated honestly:
     emergency hardfork, freeze affected accounts and route them to recovery.
 - Incident playbooks are rehearsed on the testnet at least once a year.
 
+### 8.4 Ecosystem integration
+
+Every client library, exchange, gateway and block explorer has to support v2 transactions
+and PQ signatures. If integration is too hard, exchanges may delist BTS instead.
+Countermeasures:
+- Reference signing libraries with bindings for C/C++ (fc), JavaScript and Python. Use
+  audited PQ libraries in each language and cross-test them against fc.
+- Published test vectors for v2 serialization, commitments, dual signatures and the
+  memo KEM.
+- `cli_wallet` / a signing daemon as a drop-in signer for integrators that cannot
+  implement PQ themselves.
+- An integration programme (contacts, testnet faucet, deadlines) for exchanges and
+  gateways, starting in Phase 2.
+- Existing JSON APIs stay readable; new fields are additive.
+
+### 8.5 Migration correctness and KPIs
+
+- **"Migrated" means ECDSA alone can no longer satisfy the authority.** An authority with
+  `{ecdsa: 1, pq: 1}` and threshold 1 is *not* migrated; it is still fully exposed to Shor.
+- Wallet upgrades **replace** ECDSA keys (or raise the threshold so PQ is required).
+  They don't just add PQ keys.
+- KPIs, published monthly:
+  - share of stake and of active accounts that are migrated;
+  - share with a recovery commitment;
+  - share of witnesses and committee members migrated;
+  - number of integrations live.
+- Targets:
+  - 100 % of witnesses and committee members by 6 months after HF-PQ1;
+  - ≥ 50 % of stake by end of 2029;
+  - ≥ 90 % by end of 2030.
+- Missed targets trigger more outreach and fee incentives. The sunset date itself is not
+  postponed.
+
 ## 9. Roadmap (aligned with NIST IR 8547 and BSI 2031)
 
 | Phase | Target | Consensus | Content |
@@ -431,8 +557,8 @@ The costs have to be stated honestly:
 | **0 — Preparation** | Q1–Q2 2027 | — | Sign off this plan; write the BSIPs; **resourcing**: a funded worker proposal for at least 2–3 core developers plus an audit budget (two firms); benchmarks; check the hardware-wallet roadmap; confirm the vendored implementations; review rules, fuzzing and sanitizer CI; testnet. Decision gate G0: re-check the CIRG / NIST assessment of the lattice result. |
 | **1 — fc crypto layer** | Q2–Q4 2027 | — | `fc::pq`: ML-DSA, SLH-DSA (ML-KEM afterwards), dual verification, KATs, fuzzing, first audit. **Go/no-go:** audit findings closed. |
 | **2 — Non-consensus** | Q4 2027–Q1 2028 | — | Wallet: PQ keys, recovery key generation, offline signing; API support for commitments; P2P hybrid KEM (ECDH + ML-KEM) + dual node identity. |
-| **3 — HF-PQ1 "exit ECDSA" (minimal)** | H2 2028 | **HF** | Only what the ECDSA exit needs: PQ commitments in authorities; v2 transactions and blocks with segregated signatures; dual-family signatures for owner, active and witnesses (allowed, not yet required); `disabled_pq_schemes` with its hard limits; owner change delay, recovery, contest and dispute freeze (guardians optional); no new blinding; new fee parameters. ECDSA still valid. **Go/no-go:** two external audits, 3 months of public testnet, emergency drills passed. |
-| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); key registry; light profile; vault mode; history anchor; HTLC v2; block size steps. |
+| **3 — HF-PQ1 "exit ECDSA" (minimal)** | H2 2028 | **HF** | Only what the ECDSA exit needs: PQ commitments in authorities; v2 transactions and blocks with segregated signatures; dual-family signatures for owner, active and witnesses (allowed, not yet required); `disabled_pq_schemes` with its hard limits; owner change delay (30 d / 48 h with recovery co-sign), delayed active / memo / signing-key changes, recovery, contest and dispute freeze (guardians optional), sentinels; history anchor; cryptanalysis canaries; no new blinding; new fee parameters. ECDSA still valid. **Go/no-go:** two external audits, 3 months of public testnet, emergency drills passed. |
+| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); key registry; light profile; vault mode with DEX-aware accounting; HTLC v2; block size steps. |
 | **4 — Migration** | from HF-PQ1 to 2030 | — | Witnesses and committee first, then gateways, exchanges and large holders, then everyone. Public dashboard of the share of stake under dual-family authorities with a recovery key. Fee discount for upgrading. |
 | **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family (or light profile) authorities required for all new accounts, authority updates and witnesses; recovery commitment required; memo v2 only; withdrawal-only mode for blinded balances. |
 | **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. Pending proposals with ECDSA approvals expire. |
@@ -472,6 +598,13 @@ The costs have to be stated honestly:
 - **Dispute-freeze griefing:** a thief holding one factor can freeze an account
   indefinitely if no guardians are set. That is a deliberate trade (a freeze instead of
   theft); wallets should encourage setting up guardians.
+- **Stolen active key without vault mode** can spend liquid funds, as today. Vault mode
+  and the light profile's limits are the mitigation; wallets should push users to use
+  them for larger balances.
+- **Same-device compromise** defeats dual-family signatures, which only protect against
+  cryptanalysis.
+- **Silent cryptanalysis:** an attacker who never claims a canary is detected only by
+  monitoring and its effects. Dual-family authorities are the protection here.
 - **Delivery risk:** BitShares has limited core-developer capacity. If HF-PQ1 is not funded
   by mid-2027, the 2031 sunset is at risk. This is the largest *practical* risk to the
   whole plan and is tracked as gate G1.
@@ -489,6 +622,9 @@ The costs have to be stated honestly:
 5. When to add HQC to the KEM combiner, and whether Classic McEliece (ISO, not NIST) should
    be offered as an option.
 6. A long-term replacement for confidential transfers (hash-based proofs).
+7. Canary bounty sizes and the delay N between a canary claim and the automatic disable.
+8. Should sentinel services be offered by the ecosystem, and under which rules
+   (e.g. a cap on freezes per period)?
 
 ## 14. Adversarial review (revision 2)
 
@@ -508,4 +644,25 @@ The first draft was challenged point by point. Findings and resolutions:
 | 10 | Dual signatures for active keys could be overkill, since a lattice break would most likely become public first. | Rejected | An AI-assisted break may be found and used privately. Dual stays the default; the light profile with limits is the escape valve. |
 | 11 | Blinded transfers were left enabled until HF-PQ2, adding exposure for no benefit. | Valid | No new blinding from HF-PQ1 (§9). |
 | 12 | Pending proposals with ECDSA approvals at the sunset were not covered. | Valid | They expire at HF-PQ3 (§9). |
+
+## 15. Adversarial review, round 2 (revision 3)
+
+Revision 2 was challenged again, this time looking for what round 1 missed:
+
+| # | Challenge | Verdict | Change |
+|---|---|---|---|
+| 1 | "One factor → freeze, never theft" was false. A stolen active key can still spend liquid funds immediately, and an owner change after 7 days needed only one factor if the user was offline. | Valid | Goal restated precisely (§1); owner change alone needs 30 d, or 48 h with a recovery co-signature; sentinels (§6.2). |
+| 2 | The active authority can replace itself with only the active key (`account_update` without owner), so a thief locks the user out immediately. | Valid (confirmed in code) | Active-authority, memo-key and signing-key changes delayed 48 h, cancellable (§6.2 rule 2). |
+| 3 | Vault / spending limits could be bypassed by trading into the thief's own off-market DEX orders. | Valid | DEX-aware outflow accounting (§6.2 rule 6). |
+| 4 | Password-derived keys (reference UI login) can be guessed offline; AI makes guessing cheaper. Quantum resistance doesn't help weak secrets. | Valid | Password-derived PQ keys forbidden, or Argon2id with an entropy minimum and the light profile only (§6.8). |
+| 5 | The key-derivation section was lost in the revision 1 rewrite; nothing said that the recovery seed must be independent. | Valid | §6.8 restored; independent recovery seed. |
+| 6 | Breaks were only detected by people watching. A private (AI-found) break could be used for weeks before governance reacts. | Valid | Cryptanalysis canaries with automatic scheme disable (§6.9). |
+| 7 | Optimised assembly paths can behave differently on x86-64 and ARM64, so a split along hardware lines is possible. | Valid | Portable C path in consensus, or proven cross-architecture equivalence (§7.1). |
+| 8 | The history anchor in HF-PQ1b could arrive too late if a CRQC appears early. | Valid | Moved to HF-PQ1 (§6.5, §9). |
+| 9 | An authority with `{ecdsa: 1, pq: 1}` and threshold 1 would count as migrated, although Shor still breaks it. | Valid | Precise definition of "migrated"; wallets replace keys; KPIs with targets (§8.5). |
+| 10 | Exchanges and libraries may not integrate, and could delist instead. | Valid | Ecosystem programme, reference libraries, test vectors, signing daemon (§8.4). |
+| 11 | Dual signatures were presented as protection against key theft. | Valid | Clarified: they protect against cryptanalysis only; owner and active keys on separate devices (§4.1). |
+| 12 | AI shortens the time from disclosure to exploit, but witness upgrade speed was not addressed. | Valid | 24 h emergency-upgrade commitment (§8.1). |
+| 13 | The 30-day owner delay is unusable for honest key rotation. | Rejected | Honest rotation uses the 48 h path with the recovery key, or simply waits; security wins over convenience for owner keys. |
+| 14 | Guardians might be able to act on their own. | Clarified | Guardians can only decide disputes (§6.2 rule 4). |
 
