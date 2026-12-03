@@ -1,6 +1,6 @@
 # BitShares Post-Quantum Migration Plan
 
-Status: **Draft / proposal, revision 3** (after two adversarial reviews; see §14 and §15),
+Status: **Draft / proposal, revision 4** (after three adversarial reviews; see §14–§16),
 intended as the basis for one or more BSIPs.
 Scope: `bitshares-core` (protocol, chain, net, wallet, app/API) and `bitshares-fc` (crypto layer).
 
@@ -135,6 +135,19 @@ that every satisfiable path through an owner, active or witness authority needs
 signatures from **both families**. Account authorities that delegate to other accounts
 are checked recursively.
 
+Listing every satisfying subset of keys would take exponential time and could be used
+for DoS. The check uses a linear sufficient condition instead, evaluated when an
+authority is set or updated:
+
+- Let `W_lattice` be the sum of weights of all lattice keys, plus the weights of
+  delegated accounts whose own authority can be satisfied by lattice keys alone
+  (computed recursively up to `GRAPHENE_MAX_SIG_CHECK_DEPTH`).
+- `W_hash` is defined the same way for hash-based keys.
+- The authority is valid only if `W_lattice < weight_threshold` **and**
+  `W_hash < weight_threshold`.
+
+The rule also covers **custom authorities** (BSIP 40) and **special authorities**.
+
 **Hardware wallets:** SLH-DSA "s" signing is slow on microcontrollers (seconds or longer)
 and PQ hardware wallets are still rare. Owner and recovery keys are used rarely, so this
 is acceptable for them. For the active key, the hardware-wallet roadmap must be checked in
@@ -258,8 +271,17 @@ Rules:
    During the delay, the current owner, the recovery key or a sentinel (rule 8) can
    cancel it. Revision 2 used 7 days with the owner alone, so a user offline for a week
    could lose the account to a single stolen factor.
-2. **Active-authority, memo-key and witness signing-key changes** are also delayed
-   (chain minimum 48 h) and can be cancelled by the owner or a sentinel. Today
+
+   The delays (30 d, 48 h, 14 d) are **hard-coded floors in consensus**. Governance
+   cannot lower them; users can only raise them. Otherwise a captured committee could
+   shorten them and make theft easy.
+2. **Active-authority, memo-key and witness signing-key changes, and anything else that
+   grants spending power to another key or account**, are delayed by a chain minimum of
+   48 h and can be cancelled by the owner (or, from HF-PQ1b, a sentinel). This covers
+   `custom_authority_create/update` (BSIP 40), `withdraw_permission_create/update`, and
+   changes to `owner/active_special_authority`. The rules
+   apply in the same way when these operations run inside a **proposal**. The delay
+   starts when the proposal executes, not when it was created. Today
    `account_update_operation` changes the active authority with only the active
    authority (`get_required_active_authorities` when `!is_owner_update()`), so a stolen
    active key could lock the user out immediately.
@@ -282,7 +304,8 @@ Rules:
    period is delayed and can be cancelled by the owner, the recovery key or a sentinel.
    "Leaving" covers transfers, withdrawals, HTLCs, proposals and **DEX orders**.
    Orders count with their value at the feed / pool price, and orders priced far from
-   the market count in full. Otherwise a thief could drain a vault by selling into their
+   the market count in full. Outflows authorised through custom authorities, withdraw
+   permissions or proposals count towards the same limit. Otherwise a thief could drain a vault by selling into their
    own off-market orders. The same accounting applies to the light profile's spending
    limit.
 7. Wallets must never ask for the recovery seed during normal use. Recovery runs in a
@@ -293,6 +316,14 @@ Rules:
    pending changes or trigger a freeze, never move funds or change authorities. They
    protect users who are offline when an attack starts. Their worst case is griefing
    (unwanted freezes), which the owner can remove after a delay.
+9. **Registrar backdoor prevention:** `account_create_operation` is signed only by the
+   registrar (`fee_payer() == registrar`), so whoever registers an account chooses all
+   its keys. A malicious or compromised faucet could plant its own recovery commitment
+   and later take the account. Therefore:
+   - A recovery commitment set at creation stays **inactive** until the account
+     confirms it with a transaction signed by its own (dual-family) owner authority.
+   - Wallets generate all keys locally and check on chain that the commitments match.
+   - Until the confirmation, the account shows as "unconfirmed" in wallets.
 
 Why this helps against both AI and quantum: a stolen owner key, whether stolen by
 quantum computation, a new mathematical attack or AI-assisted phishing, cannot take
@@ -304,6 +335,9 @@ SHA3-256 preimage resistance at the same time.
 
 - Chain parameter `disabled_pq_schemes` (a set of scheme ids). Signatures with a disabled
   scheme do not count towards any authority.
+- **Fee caps:** the PQ signature fees are capped in consensus at a fixed multiple of the
+  equivalent ECDSA transaction fee. A captured committee therefore cannot price users
+  out of migrating, or push them back to ECDSA.
 - **Hard limits, enforced by consensus and not changeable by parameter:**
   - At most one signature *family* (lattice or hash-based) may be disabled at a time.
   - The hash-based family can only be disabled by a hardfork, never by a parameter.
@@ -336,6 +370,10 @@ SHA3-256 preimage resistance at the same time.
   transaction, so signatures can never be pruned. In v2, nodes may prune signatures of
   irreversible blocks older than a configurable age; archive nodes keep everything.
   Validated state never depends on pruned data.
+- **Trust model of pruning:** a node syncing from scratch without signatures has to trust
+  the history anchor and the checkpoints instead of checking every signature itself. The
+  plan requires at least 5 independent public archive nodes (operated by witnesses, paid
+  via a worker proposal). Full verification from genesis stays possible for anyone.
 - `pq_key_register_operation` (HF-PQ1b): stores large public keys (ML-DSA) once. Later signatures
   carry only `key_hash`. Fees are set so registering pays off after a few transactions.
 
@@ -355,6 +393,10 @@ SHA3-256 preimage resistance at the same time.
   HQC) in `account_options.extensions`.
 - Wallets warn that on-chain encrypted data is permanent and recommend sending sensitive
   data off chain.
+- **Privacy notice for existing memos:** every ECDH memo written so far will become
+  readable once a CRQC exists. This cannot be fixed afterwards. Users have to be told
+  plainly, so that anyone with sensitive old memos can take that into account (e.g.
+  rotate credentials or secrets that were sent that way).
 - Confidential (blinded) transfers: no new blinding from HF-PQ1 on; from HF-PQ2 on, existing
   blinded balances can only be withdrawn. Any future PQ replacement must use hash-based
   commitments and proofs (e.g. STARK-style) and goes through a separate BSIP.
@@ -402,7 +444,20 @@ SHA3-256 preimage resistance at the same time.
   - ECDSA: hash-to-curve from a published seed.
   - ML-DSA: public seed ρ and `t1` derived from a published seed.
   - SLH-DSA: `PK.seed` and `PK.root` derived from a published seed.
-- Each canary holds a public bounty in BTS.
+- Each canary holds a public bounty in BTS, funded from the reserve pool or a worker
+  proposal.
+- **Front-running protection:** the canary signature must sign
+  `(chain_id ‖ "BTS-CANARY" ‖ scheme ‖ claimant_account ‖ nonce)`. A witness or relay that
+  sees the claim cannot copy the signature to collect the bounty itself. The automatic
+  disable is triggered by any valid claim, whoever ends up paid.
+- **Cryptographic review required:** for ML-DSA, a canary key built from random public
+  components very likely has no matching short secret key at all. Phase 0 has to
+  confirm with cryptographers that forging a signature for such a key is at least as
+  hard as forging one for a real key (the security reductions suggest so). SLH-DSA and
+  ECDSA canaries are standard constructions.
+- A verification bug could fake a canary claim and trigger an unwanted disable. Because
+  of N-version verification (§7.1), both independent implementations would need the
+  same bug.
 - **Consensus rule:** a valid signature for a canary key is accepted in a special
   `canary_claim_operation`. It pays out the bounty and **automatically adds that scheme
   to `disabled_pq_schemes`** (or, for ECDSA, activates the emergency sunset) after
@@ -450,6 +505,12 @@ SHA3-256 preimage resistance at the same time.
 - Continuous fuzzing of all deserialization (`fc::raw::unpack`), P2P messages, operation
   evaluators and API parsing, in the style of OSS-Fuzz.
 - CI builds with AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer.
+- **Formal specification of the account-security state machine** (delays, recovery,
+  contest, guardians, sentinels, vault): a TLA+ (or similar) model, checked for
+  properties such as "one factor never moves vaulted funds" and "every freeze can be
+  resolved by the legitimate holder of two factors". Property-based tests derived
+  from it. This logic is new, consensus-critical and exactly the kind of thing
+  AI-assisted attackers will probe.
 - Use AI-assisted code audits and red-teaming **defensively**, before each hardfork. The
   findings are fixed and re-reviewed by humans.
 - External audits by at least two independent firms: fc PQ layer, consensus changes,
@@ -490,7 +551,9 @@ The costs have to be stated honestly:
 ## 8. Operational security
 
 ### 8.1 Witnesses and committee
-- Signing keys in HSMs or isolated signer processes. Both PQ keys of a witness are kept
+- Signing keys in HSMs or isolated signer processes. Phase 0 checks which HSMs support
+  ML-DSA and SLH-DSA (support for SLH-DSA is still rare). The fallback is a hardened,
+  isolated signer host with no network access except to the witness node. Both PQ keys of a witness are kept
   on separate machines (so one compromise doesn't give both halves).
 - Sentry-node architecture; diverse hosting and jurisdictions.
 - Practice key rotation and emergency switch-over regularly on the testnet.
@@ -557,12 +620,26 @@ Countermeasures:
 | **0 — Preparation** | Q1–Q2 2027 | — | Sign off this plan; write the BSIPs; **resourcing**: a funded worker proposal for at least 2–3 core developers plus an audit budget (two firms); benchmarks; check the hardware-wallet roadmap; confirm the vendored implementations; review rules, fuzzing and sanitizer CI; testnet. Decision gate G0: re-check the CIRG / NIST assessment of the lattice result. |
 | **1 — fc crypto layer** | Q2–Q4 2027 | — | `fc::pq`: ML-DSA, SLH-DSA (ML-KEM afterwards), dual verification, KATs, fuzzing, first audit. **Go/no-go:** audit findings closed. |
 | **2 — Non-consensus** | Q4 2027–Q1 2028 | — | Wallet: PQ keys, recovery key generation, offline signing; API support for commitments; P2P hybrid KEM (ECDH + ML-KEM) + dual node identity. |
-| **3 — HF-PQ1 "exit ECDSA" (minimal)** | H2 2028 | **HF** | Only what the ECDSA exit needs: PQ commitments in authorities; v2 transactions and blocks with segregated signatures; dual-family signatures for owner, active and witnesses (allowed, not yet required); `disabled_pq_schemes` with its hard limits; owner change delay (30 d / 48 h with recovery co-sign), delayed active / memo / signing-key changes, recovery, contest and dispute freeze (guardians optional), sentinels; history anchor; cryptanalysis canaries; no new blinding; new fee parameters. ECDSA still valid. **Go/no-go:** two external audits, 3 months of public testnet, emergency drills passed. |
-| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); key registry; light profile; vault mode with DEX-aware accounting; HTLC v2; block size steps. |
+| **3 — HF-PQ1 "exit ECDSA" (minimal)** | H2 2028 | **HF** | Only what the ECDSA exit needs: PQ commitments in authorities; v2 transactions and blocks with segregated signatures; dual-family signatures for owner, active and witnesses (allowed, not yet required); `disabled_pq_schemes` with its hard limits; simple delays (owner change 30 d, active / memo / signing-key / custom-authority / withdraw-permission changes 48 h, cancellable by the owner) as hard floors; history anchor; cryptanalysis canaries; fee caps; no new blinding; new fee parameters. ECDSA still valid. **Go/no-go:** two external audits, 3 months of public testnet, emergency drills passed. |
+| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Account-security state machine (formally specified): recovery key (with confirmation against registrar backdoors), 48 h owner change with recovery co-sign, contest, dispute freeze, guardians, sentinels, vault mode with DEX-aware accounting, light profile. Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); key registry; HTLC v2; block size steps. |
 | **4 — Migration** | from HF-PQ1 to 2030 | — | Witnesses and committee first, then gateways, exchanges and large holders, then everyone. Public dashboard of the share of stake under dual-family authorities with a recovery key. Fee discount for upgrading. |
 | **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family (or light profile) authorities required for all new accounts, authority updates and witnesses; recovery commitment required; memo v2 only; withdrawal-only mode for blinded balances. |
 | **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. Pending proposals with ECDSA approvals expire. |
 | **Emergency** | any time | **HF** | Pre-audited contingency hardforks (§6.3) activated via the fast path. |
+
+### 9.1 BSIP breakdown
+
+One BSIP per independently reviewable piece:
+
+| BSIP | Content | Hardfork |
+|---|---|---|
+| PQ-0 (informational) | This plan, threat model, principles | — |
+| PQ-A | PQ keys, commitments, `pq_signature`, v2 transactions and blocks, segregated signatures, dual-family rule | HF-PQ1 |
+| PQ-B | Crypto-agility: `disabled_pq_schemes`, hard limits, fee caps, canaries | HF-PQ1 |
+| PQ-C | Simple delays and history anchor | HF-PQ1 |
+| PQ-D | Account security: recovery, contest, guardians, sentinels, vault, light profile | HF-PQ1b |
+| PQ-E | Memo v2 / hybrid KEM, key registry, HTLC v2 | HF-PQ1b |
+| PQ-F | Require (HF-PQ2) and sunset (HF-PQ3) | HF-PQ2 / PQ3 |
 
 ## 10. Accounts that never migrate
 
@@ -605,6 +682,12 @@ Countermeasures:
   cryptanalysis.
 - **Silent cryptanalysis:** an attacker who never claims a canary is detected only by
   monitoring and its effects. Dual-family authorities are the protection here.
+- **Old memos:** ECDH memos already on chain will become readable to whoever runs a
+  CRQC. This cannot be fixed afterwards (§6.6).
+- **Pruned nodes trust anchors:** nodes that sync without signatures rely on the history
+  anchor and checkpoints (weak subjectivity); archive nodes remain the ground truth.
+- **Users between HF-PQ1 and HF-PQ1b:** without a recovery key, honest owner-key rotation
+  takes 30 days.
 - **Delivery risk:** BitShares has limited core-developer capacity. If HF-PQ1 is not funded
   by mid-2027, the 2031 sunset is at risk. This is the largest *practical* risk to the
   whole plan and is tracked as gate G1.
@@ -625,6 +708,8 @@ Countermeasures:
 7. Canary bounty sizes and the delay N between a canary claim and the automatic disable.
 8. Should sentinel services be offered by the ecosystem, and under which rules
    (e.g. a cap on freezes per period)?
+9. Fee-cap multiple for PQ signatures relative to ECDSA.
+10. Number and funding of archive nodes.
 
 ## 14. Adversarial review (revision 2)
 
@@ -665,4 +750,25 @@ Revision 2 was challenged again, this time looking for what round 1 missed:
 | 12 | AI shortens the time from disclosure to exploit, but witness upgrade speed was not addressed. | Valid | 24 h emergency-upgrade commitment (§8.1). |
 | 13 | The 30-day owner delay is unusable for honest key rotation. | Rejected | Honest rotation uses the 48 h path with the recovery key, or simply waits; security wins over convenience for owner keys. |
 | 14 | Guardians might be able to act on their own. | Clarified | Guardians can only decide disputes (§6.2 rule 4). |
+
+## 16. Adversarial review, round 3 (revision 4)
+
+Revision 3 was challenged a third time, focusing on BitShares-specific operations and on
+the mechanisms revision 3 added:
+
+| # | Challenge | Verdict | Change |
+|---|---|---|---|
+| 1 | `account_create` is signed only by the registrar (confirmed in code). A malicious faucet could plant its own recovery commitment and later take the account; the recovery key would become a backdoor. | Valid, critical | Recovery commitments stay inactive until the account confirms them with its own owner authority; wallets verify on chain (§6.2 rule 9). |
+| 2 | Custom authorities (BSIP 40), withdraw permissions, special authorities and proposals bypassed the delays and vault limits. | Valid (confirmed in code) | All operations that grant spending power are delayed; proposals are delayed at execution; outflows through them count towards vault limits (§6.2 rules 2, 6). |
+| 3 | A captured committee could lower the delays or set prohibitive PQ fees. | Valid | Delays are hard floors in consensus; PQ fees are capped relative to ECDSA (§6.2, §6.3). |
+| 4 | Checking "every satisfying path needs both families" by listing subsets takes exponential time, so it can be used for DoS. | Valid | Linear rule `W_lattice < threshold ∧ W_hash < threshold`, recursive (§4.1). |
+| 5 | Canary claims could be front-run by copying the signature. | Valid | The signature binds the claimant account and chain id (§6.9). |
+| 6 | Whether an ML-DSA canary key is as hard to forge as a real key is unproven. | Valid (open) | Cryptographic review in Phase 0 (§6.9). |
+| 7 | The plan fell back into scope creep: HF-PQ1 had grown to include the whole recovery / guardian / sentinel state machine, contradicting round-1 fix #8. | Valid | HF-PQ1 trimmed again to signatures, agility, canaries, anchor and simple delays; the account-security state machine moves to HF-PQ1b (§9). |
+| 8 | The new account-security logic is complex, consensus-critical and an obvious target for AI-assisted bug hunting. | Valid | Formal specification (TLA+) plus property-based tests (§7.2). |
+| 9 | Pruned signatures change the trust model of syncing nodes without saying so. | Valid | Weak subjectivity stated; at least 5 funded archive nodes (§6.4, §12). |
+| 10 | Old ECDH memos will become readable, and users weren't told. | Valid | Explicit privacy notice; listed as a residual risk (§6.6, §12). |
+| 11 | HSM support for SLH-DSA is rare. | Valid | Phase 0 check; isolated signer host as fallback (§8.1). |
+| 12 | A 500-line plan can't go through as one BSIP. | Valid | BSIP breakdown PQ-0 … PQ-F (§9.1). |
+| 13 | PQ memos lose the implicit sender authentication of static ECDH. | Rejected | The memo is part of the operation signed by the sender's authority; wallets must show the transaction's sender, not `memo.from`. Covered by the existing transaction signature. |
 
