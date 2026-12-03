@@ -18,7 +18,7 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   FIPS 206 (FN-DSA, once final), SP 800-227 (hybrid KEM), and the NIST IR 8547 timeline.
 - Consensus rules: every protocol change must sit behind a hardfork time
   (`libraries/chain/hardfork.d/`) and must not change how historical blocks validate.
-- Consensus-critical PQ verification must use the pinned, vendored implementation, never
+- Consensus-critical PQ verification must use the two pinned, vendored implementations, never
   whatever system library version happens to be installed.
 
 ## Security rules for agents (AI- and quantum-resilience)

@@ -1,6 +1,7 @@
 # BitShares Post-Quantum Migration Plan
 
-Status: **Draft / proposal**, intended as the basis for one or more BSIPs.
+Status: **Draft / proposal, revision 2** (after an adversarial review; see §14), intended as
+the basis for one or more BSIPs.
 Scope: `bitshares-core` (protocol, chain, net, wallet, app/API) and `bitshares-fc` (crypto layer).
 
 ---
@@ -13,14 +14,21 @@ must also hold up against **AI-accelerated cryptanalysis and AI-driven attacks**
 
 No system is unbreakable. The target here is **no single point of failure**: no single
 broken algorithm, compromised key, implementation bug, malicious code contribution or
-deceived user should be enough to steal funds or take over consensus.
+deceived user should be enough to steal funds or take over consensus. **If one factor
+is compromised, the worst outcome should be a temporary freeze, never theft.**
+
+**Priority:** the threat that is certain is Shor's algorithm against the ECDSA keys,
+which are all public today. Defending against a break of one PQ family matters, but it
+must never delay getting off ECDSA. Wherever the two goals compete for time or
+developers, the ECDSA exit wins (see the minimal first hardfork in §9).
 
 | An attacker who... | ...is stopped by |
 |---|---|
 | builds a quantum computer (Shor) | No ECDSA / ECDH after the sunset; only PQ schemes accepted |
 | breaks **one** PQ family (e.g. lattices, possibly found with AI help) | Dual-family signatures (lattice **and** hash-based) for every authority that controls value or consensus; `disabled_pq_schemes` |
 | breaks one hash function | SLH-DSA and key commitments use different hash families (SHA-2 / SHA-3); recovery commitments hash with both |
-| steals or phishes an owner key (AI social engineering, malware) | Time-delayed owner changes with a hidden, hash-protected recovery key that can veto them |
+| steals or phishes an owner key (AI social engineering, malware) | Time-delayed owner changes; a hidden, hash-protected recovery key can veto them |
+| steals or phishes the recovery key | Recovery is delayed as well and can be contested by the owner; a contest freezes the account (optional guardians decide). No theft from one factor |
 | finds a memory-safety or consensus bug, possibly with AI help | Formally verified PQ code, two independent verifier implementations, fuzzing, sanitizers, external audits |
 | sneaks a subtle backdoor into the code (human- or AI-generated) | Mandatory human review rules, reproducible builds, signed releases, pinned dependencies |
 | forges old history with broken legacy witness keys | A PQ-signed history anchor and hard-coded checkpoints |
@@ -84,6 +92,10 @@ react within days, not years.
 8. **Minimise long-lived secrets on chain.** Encrypted data on a public chain is exposed
    forever, so it should be avoided where possible and protected with several
    independent schemes where not.
+9. **One factor → at worst a freeze.** No single key, scheme or governance action may move
+   funds unless a second, independent factor agrees or a vetoable delay has passed.
+10. **Deliver in small steps.** A minimal, auditable first hardfork beats a complete design
+    that never ships. Features that do not block the ECDSA exit come later.
 
 ## 4. Algorithm profile
 
@@ -94,7 +106,7 @@ react within days, not years.
 | **Owner authority** | **ML-DSA-87 AND SLH-DSA-SHA2-192s** (dual signature, threshold covers both) | Category 5 + 3; rarely used, so size doesn't matter |
 | **Recovery key** (new, §6.2) | **SLH-DSA-SHAKE-256s**, stored only as a commitment `SHA-256(pk‖salt) ‖ SHA3-256(pk‖salt)` | Hash-only; uses a different hash family from the owner's SLH-DSA key; hidden until used |
 | **Active authority** | **ML-DSA-65 AND SLH-DSA-SHA2-128s** (default) | ~10–12 kB per transaction (see §7.4) |
-| Active authority, "light" profile (optional, committee-approved) | ML-DSA-65 only, with a spending limit per period | For small accounts / high-frequency trading; caps the loss if lattices fall |
+| Active authority, "light" profile (optional, from HF-PQ1b) | ML-DSA-65 only, with a chain-enforced spending limit per period **and a mandatory recovery commitment** | For small accounts / high-frequency trading; caps the loss if lattices fall, and recovery remains possible if ML-DSA is disabled |
 | **Witness block signing** | **ML-DSA-65 AND SLH-DSA-SHA2-128f** | "f" variant for fast signing within the 3 s block interval |
 | Committee member accounts | Same as owner profile | |
 | P2P node identity | ML-DSA-65 AND SLH-DSA-SHA2-128f | Not consensus-critical |
@@ -105,6 +117,12 @@ that every satisfiable path through an owner, active or witness authority needs
 signatures from **both families**. Account authorities that delegate to other accounts
 are checked recursively.
 
+**Hardware wallets:** SLH-DSA "s" signing is slow on microcontrollers (seconds or longer)
+and PQ hardware wallets are still rare. Owner and recovery keys are used rarely, so this
+is acceptable for them. For the active key, the hardware-wallet roadmap must be checked in
+Phase 0. Until it is clear, active keys may live in software wallets with the light
+profile's spending limit, while large balances stay behind the owner authority / vault.
+
 **Signing practice:** ML-DSA in **hedged** mode (the FIPS 204 default: fresh randomness
 mixed with the key), so that a bad random number generator or a fault attack alone cannot
 leak the key. Only the pure signing variants are used (no pre-hash), with empty context.
@@ -112,8 +130,10 @@ The existing domain-separated `sig_digest(chain_id)` is the message.
 
 ### 4.2 Key encapsulation (memos, P2P)
 
-A **triple hybrid**: secp256k1-ECDH (until the sunset) + **ML-KEM-1024** + **HQC-256**
-(once NIST finalises it). The combiner follows SP 800-227 / SP 800-56C:
+A **triple hybrid**: secp256k1-ECDH (until the sunset) + **ML-KEM-1024** + **HQC-128**
+(once NIST finalises it). HQC-128 rather than HQC-256: its job is to cover a lattice
+break, and ML-KEM-1024 already provides the high category. HQC-256 would add about 20 kB to
+every memo. The combiner follows SP 800-227 / SP 800-56C:
 
 ```
 K = HKDF-SHA-512( ss_ecdh ‖ ss_mlkem ‖ ss_hqc,
@@ -139,7 +159,7 @@ with a fresh 96-bit nonce derived from `K`.
 | SLH-DSA-128s / 128f | 32 | 7 856 / 17 088 |
 | SLH-DSA-192s / 256s | 48 / 64 | 16 224 / 29 792 |
 | ML-KEM-1024 | 1 568 | 1 568 |
-| HQC-256 (round-4 spec) | ~7 245 | ~14 469 |
+| HQC-128 (round-4 spec, approx.) | ~2 250 | ~4 430 |
 
 ## 5. Threat inventory: where vulnerable crypto lives today
 
@@ -214,15 +234,25 @@ Rules:
 1. An owner-authority change becomes **pending** and takes effect after
    `owner_change_delay`. During that time the current owner or the recovery key can
    cancel it.
-2. **Recovery:** a transaction reveals the recovery public key and salt and is signed with
-   that key. The account is frozen at once (no transfers, no authority changes). New
-   owner and active authorities, given in that transaction, take effect after a delay of
-   e.g. 3 days. The owner authority cannot cancel a recovery. The recovery key is the
-   root of trust.
-3. After use, the recovery key is spent. A new `recovery_commitment` has to be set, and
-   that change goes through the delay as well.
-4. Optional **vault mode**: transfers above a user-set limit are delayed and can be
-   cancelled by the owner or the recovery key.
+2. **Recovery:** a transaction reveals the recovery public key and salt, is signed with
+   that key and names the new owner and active authorities. The account is frozen at once
+   (no transfers, no authority changes). The new authorities take effect after
+   `recovery_delay` (chain minimum 14 days).
+3. **Contest:** during `recovery_delay`, the current owner authority (dual-family) can
+   contest the recovery. A contested account enters a **dispute freeze**. Nobody can
+   move funds until one side withdraws, or until the account's optional **guardians**
+   (m-of-n other accounts, set in advance, with their own PQ authorities) decide. Without
+   guardians the freeze stays until one side withdraws.
+   Rationale: if exactly one of the two factors (owner, recovery key) is stolen, the
+   attacker can at most freeze the account, never take the funds. A freeze can be
+   resolved; theft cannot be undone.
+4. After use, the recovery key is spent. A new `recovery_commitment` has to be set, and
+   that change goes through `owner_change_delay`.
+5. Optional **vault mode** (HF-PQ1b): transfers above a user-set limit are delayed and can
+   be cancelled by the owner or the recovery key.
+6. Wallets must never ask for the recovery seed during normal use. Recovery runs in a
+   separate, offline-first flow. The migration guides treat "enter your recovery seed"
+   prompts as phishing, by definition.
 
 Why this helps against both AI and quantum: a stolen owner key, whether stolen by
 quantum computation, a new mathematical attack or AI-assisted phishing, cannot take
@@ -234,6 +264,11 @@ SHA3-256 preimage resistance at the same time.
 
 - Chain parameter `disabled_pq_schemes` (a set of scheme ids). Signatures with a disabled
   scheme do not count towards any authority.
+- **Hard limits, enforced by consensus and not changeable by parameter:**
+  - At most one signature *family* (lattice or hash-based) may be disabled at a time.
+  - The hash-based family can only be disabled by a hardfork, never by a parameter.
+  - These limits stop a captured committee and witness set from switching off the only
+    family an attacker cannot break.
 - **Fast path:** a disable proposal gets a short review period (e.g. 24 h instead of the
   usual committee review period) **only if** it is approved by ≥ 2/3 of active witnesses
   **and** ≥ 2/3 of the committee. Enabling a scheme (again) always uses the normal,
@@ -241,7 +276,8 @@ SHA3-256 preimage resistance at the same time.
   - dual-family authorities keep the other family;
   - accounts that lose all usable keys can still use the recovery path (§6.2);
   - while any scheme is disabled, authority checks fall back to requiring the remaining
-    family **plus** a 72 h delay for transfers.
+    family **plus** a chain-wide 72 h delay for transfers above the light-profile limit.
+    This gives users time to react to whatever caused the emergency.
 - Witnesses switch to producing blocks with their remaining family.
 - Hardfork code for each contingency (lattice break, hash break, ECDSA break before the
   sunset) is merged, tested and audited **in advance**, behind hardfork times that are not
@@ -254,7 +290,13 @@ SHA3-256 preimage resistance at the same time.
   history.
 - The v2 block header carries the witness dual signature and uses SHA-256-based block
   ids.
-- `pq_key_register_operation`: stores large public keys (ML-DSA) once. Later signatures
+- **Segregated signatures:** in v2 the transaction id and the block merkle root cover the
+  transaction *without* its signatures. Signatures get their own merkle root in the block
+  header. Today, `processed_transaction::merkle_digest()` packs the whole signed
+  transaction, so signatures can never be pruned. In v2, nodes may prune signatures of
+  irreversible blocks older than a configurable age; archive nodes keep everything.
+  Validated state never depends on pruned data.
+- `pq_key_register_operation` (HF-PQ1b): stores large public keys (ML-DSA) once. Later signatures
   carry only `key_hash`. Fees are set so registering pays off after a few transactions.
 
 ### 6.5 History protection (long-range attacks)
@@ -272,8 +314,8 @@ SHA3-256 preimage resistance at the same time.
   HQC) in `account_options.extensions`.
 - Wallets warn that on-chain encrypted data is permanent and recommend sending sensitive
   data off chain.
-- Confidential (blinded) transfers: no new blinding from HF-PQ2 on; existing blinded
-  balances can only be withdrawn. Any future PQ replacement must use hash-based
+- Confidential (blinded) transfers: no new blinding from HF-PQ1 on; from HF-PQ2 on, existing
+  blinded balances can only be withdrawn. Any future PQ replacement must use hash-based
   commitments and proofs (e.g. STARK-style) and goes through a separate BSIP.
 
 ### 6.7 Fees and limits
@@ -281,6 +323,11 @@ SHA3-256 preimage resistance at the same time.
 - New chain parameters: `max_pq_signatures_per_trx`, `pq_signature_fee_per_kb`,
   `pq_key_register_fee`.
 - All size checks are enforced during deserialization (DoS protection).
+- **Verification-cost DoS:** SLH-DSA verification costs far more per byte than ECDSA.
+  Nodes check the cheap parts first (sizes, fee payer balance, commitment match), then the
+  ML-DSA half, then the SLH-DSA half. Peers that relay invalid PQ signatures are scored
+  down and disconnected. The fee for signature bytes is charged per byte *and* per
+  SLH-DSA signature.
 - The block size limit has to grow (§7.4).
 
 ## 7. Implementation assurance (defence against AI-found bugs)
@@ -288,14 +335,22 @@ SHA3-256 preimage resistance at the same time.
 ### 7.1 Crypto implementations
 
 - **Consensus nodes** use pinned, vendored implementations with formal guarantees where
-  available: PQ Code Package `mldsa-native` / `mlkem-native` (machine-checked memory
-  safety and functional-correctness proofs for core routines), plus an SLH-DSA reference
-  implementation, all at fixed commits under `vendor/`.
-- **N-version verification:** every PQ signature in consensus code is verified by
-  **two independent implementations**, e.g. vendored plus OpenSSL ≥ 3.5, or vendored plus
-  libcrux. If they ever disagree, the block is rejected, the node logs an alert and stops
-  producing blocks. Disagreement signals a bug or an attack. The extra cost is
-  acceptable (ML-DSA verification is cheap; SLH-DSA verification is a few ms).
+  available, at fixed commits under `vendor/`:
+  - PQ Code Package `mldsa-native` / `mlkem-native` (machine-checked proofs for core
+    routines). Phase 0 has to confirm they are production-ready; the alternative is
+    PQClean.
+  - An SLH-DSA implementation chosen in Phase 0.
+- **N-version verification:** every PQ signature in consensus code is verified by **two
+  independent, vendored and pinned implementations**. The system OpenSSL is never used in
+  consensus code. Otherwise a distribution update could make nodes disagree and split
+  the chain.
+  - A signature counts as valid only if **both** implementations accept it. Every node runs
+    the same pinned pair, so the outcome stays deterministic.
+  - On a disagreement, the signature is treated as invalid on every node, the node raises
+    an alert and the input is reported. The block producer keeps producing.
+  - Stopping block production was rejected: an attacker could halt the chain with one
+    crafted input.
+  - Upgrading either implementation requires a hardfork-style coordinated release.
 - Required tests: the NIST ACVP / KAT vectors for every parameter set; cross-checks
   between the implementations; constant-time verification (e.g. with timing-leak test
   tools) for signing code paths.
@@ -330,9 +385,17 @@ SHA3-256 preimage resistance at the same time.
 | Light (ML-DSA-65 registered) | ~3.6 kB | ~550 |
 
 Roughly 170 dual-signed transactions per 3 s block is about 57 TPS. The proposal is to
-raise `maximum_block_size` to 8 MB (≈ 230 TPS dual) after load testing. That also
-requires raising `GRAPHENE_MAX_MESSAGE_SIZE`. Witness and seed-node bandwidth
-requirements have to be published.
+raise `maximum_block_size` to 8 MB (≈ 230 TPS dual) after load testing. That also requires
+raising `GRAPHENE_MAX_MESSAGE_SIZE`.
+
+The costs have to be stated honestly:
+- Full 8 MB blocks every 3 s are about 2.7 MB/s (≈ 22 Mbit/s sustained per peer
+  connection) and up to ~85 TB of chain data per year.
+- Real usage is far below full blocks, but the worst case defines the hardware
+  requirements for witnesses and seed nodes.
+- Segregated, prunable signatures (§6.4) keep ordinary nodes' storage close to today's
+  size; only archive nodes carry the full load.
+- The limit is raised in steps (2 → 4 → 8 MB), driven by measured demand, not up front.
 
 ## 8. Operational security
 
@@ -365,13 +428,14 @@ requirements have to be published.
 
 | Phase | Target | Consensus | Content |
 |---|---|---|---|
-| **0 — Preparation** | Q1 2027 | — | Sign off this plan; write the BSIPs; benchmarks; set up review rules, fuzzing and sanitizer CI; testnet. Decision gate G0: re-check the CIRG / NIST assessment of the lattice result. |
-| **1 — fc crypto layer** | Q1–Q3 2027 | — | `fc::pq`: ML-DSA, SLH-DSA, ML-KEM (later HQC), dual verification, KATs, fuzzing, first audit. |
-| **2 — Non-consensus** | Q4 2027 | — | P2P triple-hybrid KEM + dual node identity; wallet: PQ keys, recovery key generation, offline signing; API support for commitments. |
-| **3 — HF-PQ1 "enable"** | H1 2028 | **HF** | PQ commitments in authorities; v2 transactions and blocks; dual-family witness signatures (optional); recovery commitments + owner change delay; `disabled_pq_schemes` + fast path; key registry; memo v2; history anchor; HTLC v2; new fee parameters. ECDSA still valid. |
-| **4 — Migration** | 2028–2030 | — | Witnesses and committee first, then gateways, exchanges and large holders, then everyone. Public dashboard of the share of stake under dual-family authorities with a recovery key. Fee discount for upgrading. |
-| **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family required for owner, active (or light profile with limits) and witnesses; recovery commitment required for new accounts; no new blinding; memo v2 only; block size increase. |
-| **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. |
+| **0 — Preparation** | Q1–Q2 2027 | — | Sign off this plan; write the BSIPs; **resourcing**: a funded worker proposal for at least 2–3 core developers plus an audit budget (two firms); benchmarks; check the hardware-wallet roadmap; confirm the vendored implementations; review rules, fuzzing and sanitizer CI; testnet. Decision gate G0: re-check the CIRG / NIST assessment of the lattice result. |
+| **1 — fc crypto layer** | Q2–Q4 2027 | — | `fc::pq`: ML-DSA, SLH-DSA (ML-KEM afterwards), dual verification, KATs, fuzzing, first audit. **Go/no-go:** audit findings closed. |
+| **2 — Non-consensus** | Q4 2027–Q1 2028 | — | Wallet: PQ keys, recovery key generation, offline signing; API support for commitments; P2P hybrid KEM (ECDH + ML-KEM) + dual node identity. |
+| **3 — HF-PQ1 "exit ECDSA" (minimal)** | H2 2028 | **HF** | Only what the ECDSA exit needs: PQ commitments in authorities; v2 transactions and blocks with segregated signatures; dual-family signatures for owner, active and witnesses (allowed, not yet required); `disabled_pq_schemes` with its hard limits; owner change delay, recovery, contest and dispute freeze (guardians optional); no new blinding; new fee parameters. ECDSA still valid. **Go/no-go:** two external audits, 3 months of public testnet, emergency drills passed. |
+| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); key registry; light profile; vault mode; history anchor; HTLC v2; block size steps. |
+| **4 — Migration** | from HF-PQ1 to 2030 | — | Witnesses and committee first, then gateways, exchanges and large holders, then everyone. Public dashboard of the share of stake under dual-family authorities with a recovery key. Fee discount for upgrading. |
+| **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family (or light profile) authorities required for all new accounts, authority updates and witnesses; recovery commitment required; memo v2 only; withdrawal-only mode for blinded balances. |
+| **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. Pending proposals with ECDSA approvals expire. |
 | **Emergency** | any time | **HF** | Pre-audited contingency hardforks (§6.3) activated via the fast path. |
 
 ## 10. Accounts that never migrate
@@ -405,16 +469,43 @@ requirements have to be published.
   funds. Education and wallet UX are critical.
 - **Throughput:** dual signatures cost capacity. The light profile limits that cost
   without exposing large balances.
+- **Dispute-freeze griefing:** a thief holding one factor can freeze an account
+  indefinitely if no guardians are set. That is a deliberate trade (a freeze instead of
+  theft); wallets should encourage setting up guardians.
+- **Delivery risk:** BitShares has limited core-developer capacity. If HF-PQ1 is not funded
+  by mid-2027, the 2031 sunset is at risk. This is the largest *practical* risk to the
+  whole plan and is tracked as gate G1.
 
 ## 13. Open questions
 
 1. Is the dual-signature default for active authorities worth roughly 3× fewer
    transactions per block, or should the light profile with limits be the default for
-   small accounts?
-2. Exact delay values (owner change, recovery, vault) and whether users may shorten them.
+   small accounts? (Recommendation: dual by default; light as an opt-in from HF-PQ1b.)
+2. Exact delay values (owner change 7 d, recovery 14 d, vault) and guardian rules.
+   Users may lengthen the delays, never shorten them below the chain minimum.
 3. Fast-path thresholds and review period for `disabled_pq_schemes`.
 4. Swap ML-DSA for FN-DSA once FIPS 206 is final? Smaller, but the floating-point
    signing is harder to implement safely.
 5. When to add HQC to the KEM combiner, and whether Classic McEliece (ISO, not NIST) should
    be offered as an option.
 6. A long-term replacement for confidential transfers (hash-based proofs).
+
+## 14. Adversarial review (revision 2)
+
+The first draft was challenged point by point. Findings and resolutions:
+
+| # | Challenge | Verdict | Change |
+|---|---|---|---|
+| 1 | The recovery key was an un-cancellable root of trust, so phishing that **one** offline seed meant guaranteed theft, contradicting the "no single point of failure" goal. | Valid | Recovery is delayed and can be contested; contest → dispute freeze; optional guardians; seed-phishing guidance (§6.2). |
+| 2 | N-version verification with the system OpenSSL brings back version drift (a chain-split risk), and "stop producing blocks on disagreement" turns one crafted input into a chain halt. | Valid | Both implementations vendored and pinned; "valid only if both accept", deterministic on every node; no halting (§7.1). |
+| 3 | A captured committee and witness set could disable SLH-DSA via the fast path and then use a private lattice break. | Valid | At most one family disabled at a time; hash-based family only by hardfork (§6.3). |
+| 4 | Light-profile accounts (ML-DSA only) would have **no** usable key if ML-DSA were disabled. | Valid | A recovery commitment is mandatory for the light profile (§4.1). |
+| 5 | Signatures are inside `merkle_digest()`, so 10+ kB per transaction would be stored forever by every node. 8 MB blocks mean ~85 TB/year worst case. | Valid | Segregated, prunable signatures; block size raised in steps; honest cost figures (§6.4, §7.4). |
+| 6 | HQC-256 adds ~20 kB to every memo for little gain next to ML-KEM-1024. | Valid | HQC-128 (§4.2). |
+| 7 | SLH-DSA verification is expensive, which invites DoS with invalid signatures. | Valid | Verification order, peer scoring, per-signature fees (§6.7). |
+| 8 | Scope: one huge hardfork in 2028 with a volunteer-sized team is likely to slip, which would leave ECDSA, the *actual* near-term threat, in place for longer. | Valid, most important | Split into a minimal HF-PQ1 (ECDSA exit) and HF-PQ1b; resourcing and go/no-go gates (§9); delivery risk tracked as gate G1 (§12). |
+| 9 | The plan assumed PQ hardware wallets and production-ready verified libraries exist. | Partly valid | Both are explicit Phase 0 checks with fallbacks (§4.1, §7.1). |
+| 10 | Dual signatures for active keys could be overkill, since a lattice break would most likely become public first. | Rejected | An AI-assisted break may be found and used privately. Dual stays the default; the light profile with limits is the escape valve. |
+| 11 | Blinded transfers were left enabled until HF-PQ2, adding exposure for no benefit. | Valid | No new blinding from HF-PQ1 (§9). |
+| 12 | Pending proposals with ECDSA approvals at the sunset were not covered. | Valid | They expire at HF-PQ3 (§9). |
+
