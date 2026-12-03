@@ -1,359 +1,420 @@
 # BitShares Post-Quantum Migration Plan
 
-Status: **Draft / proposal** — intended as the basis for one or more BSIPs.
+Status: **Draft / proposal**, intended as the basis for one or more BSIPs.
 Scope: `bitshares-core` (protocol, chain, net, wallet, app/API) and `bitshares-fc` (crypto layer).
 
 ---
 
-## 1. Goal
+## 1. Goal and security target
 
 Move BitShares off quantum-vulnerable public-key cryptography (secp256k1 ECDSA, ECDH,
-Pedersen commitments over secp256k1) to the algorithms standardized by **NIST**, and do
-it before a cryptographically relevant quantum computer (CRQC) exists — following NIST's
-own transition timeline.
+Pedersen commitments) to NIST-standardised post-quantum (PQ) cryptography. The design
+must also hold up against **AI-accelerated cryptanalysis and AI-driven attacks**.
 
-## 2. What NIST recommends (the baseline for this plan)
+No system is unbreakable. The target here is **no single point of failure**: no single
+broken algorithm, compromised key, implementation bug, malicious code contribution or
+deceived user should be enough to steal funds or take over consensus.
 
-| NIST document | Content | Relevance for BitShares |
+| An attacker who... | ...is stopped by |
+|---|---|
+| builds a quantum computer (Shor) | No ECDSA / ECDH after the sunset; only PQ schemes accepted |
+| breaks **one** PQ family (e.g. lattices, possibly found with AI help) | Dual-family signatures (lattice **and** hash-based) for every authority that controls value or consensus; `disabled_pq_schemes` |
+| breaks one hash function | SLH-DSA and key commitments use different hash families (SHA-2 / SHA-3); recovery commitments hash with both |
+| steals or phishes an owner key (AI social engineering, malware) | Time-delayed owner changes with a hidden, hash-protected recovery key that can veto them |
+| finds a memory-safety or consensus bug, possibly with AI help | Formally verified PQ code, two independent verifier implementations, fuzzing, sanitizers, external audits |
+| sneaks a subtle backdoor into the code (human- or AI-generated) | Mandatory human review rules, reproducible builds, signed releases, pinned dependencies |
+| forges old history with broken legacy witness keys | A PQ-signed history anchor and hard-coded checkpoints |
+| records encrypted memos today to decrypt them later | Hybrid encryption combining three KEM families; guidance to keep sensitive data off chain |
+
+## 2. Baseline: NIST standards and recent research
+
+### 2.1 NIST documents used
+
+| Document | Content | Role in this plan |
 |---|---|---|
-| **FIPS 204 — ML-DSA** (Aug 2024) | Module-lattice signatures (ex CRYSTALS-Dilithium). Parameter sets ML-DSA-44 / -65 / -87 (security categories 2 / 3 / 5). | **Primary replacement for ECDSA** (transactions, block signing, node identity). |
-| **FIPS 205 — SLH-DSA** (Aug 2024) | Stateless hash-based signatures (ex SPHINCS+). Security rests only on hash functions. | **Conservative option for cold / owner keys** where signatures are rare and size matters less. |
-| **FIPS 206 — FN-DSA** (draft) | Lattice signatures (ex Falcon); much smaller signatures. | **Later size optimisation** once finalised; tricky constant-time floating point when signing. |
-| **FIPS 203 — ML-KEM** (Aug 2024) | Module-lattice KEM (ex CRYSTALS-Kyber). ML-KEM-512 / -768 / -1024. | **Replacement for ECDH**: encrypted memos, P2P handshake. |
-| **HQC** (picked March 2025, standard pending) | Code-based backup KEM. | Keep the KEM layer algorithm-agile so HQC can be added. |
-| **SP 800-227** | Guidance on using KEMs, including hybrid (classical + PQ) key establishment. | Hybrid ECDH + ML-KEM during the transition. |
-| **SP 800-208** | Stateful hash-based signatures (LMS / XMSS). | **Not recommended** for BitShares: one-time-key state can be reused by mistake (e.g. a witness node restored from backup). |
-| **NIST IR 8547** (transition) | Quantum-vulnerable algorithms (ECDSA, ECDH, RSA) **deprecated after 2030, disallowed after 2035**. | **Sets the timeline:** PQ must be usable well before 2030, and ECDSA must be switched off by 2035 at the latest. |
-| FIPS 180-4 / FIPS 202 (SHA-2 / SHA-3), FIPS 197 (AES) | Symmetric primitives. | SHA-256, SHA-512 and AES-256 stay safe (Grover only halves their security). |
+| **FIPS 204 ML-DSA** | Module-lattice signatures | Lattice half of every dual signature |
+| **FIPS 205 SLH-DSA** | Stateless hash-based signatures; security rests only on hash functions | Hash-based half of every dual signature; recovery keys |
+| **FIPS 206 FN-DSA** (draft) | Compact lattice signatures (Falcon) | Optional replacement for ML-DSA once final |
+| **FIPS 203 ML-KEM** | Module-lattice KEM | Memo / P2P key exchange (one of three components) |
+| **HQC** (standard pending) | Code-based KEM | Second, non-lattice KEM component |
+| **SP 800-227** | KEM usage, hybrid key establishment | KEM combiner |
+| **SP 800-56C** | Key derivation | Combiner KDF |
+| **SP 800-208** | Stateful hash-based signatures (LMS / XMSS) | **Excluded**: if one-time-key state is ever reused (e.g. a node restored from backup), the key is broken |
+| **IR 8547** | ECDSA/ECDH deprecated after 2030, disallowed after 2035 | Upper bound of the timeline |
+| FIPS 180-4 / 202 / 197 | SHA-2 / SHA-3 / AES | Hashing, commitments, symmetric encryption |
 
-NIST also runs an *additional signature* on-ramp (e.g. MAYO, HAWK, SQIsign). We watch it,
-but this plan only relies on algorithms that are already standardised.
+The BSI also recommends ML-KEM and ML-DSA, and advises against classical public-key
+cryptography beyond the end of 2031. **This plan uses end of 2031 as the ECDSA
+sunset.**
 
-### 2.1 Lattice cryptanalysis result (Anthropic, 30 Nov / early Dec 2026)
+### 2.2 Lesson from the AI-found lattice result (Nov/Dec 2026)
 
-**What happened:**
-- Anthropic published four theoretical papers on lattice cryptography (found with
-  unreleased Claude models).
-- They describe a **quantum** algorithm against the structured (module) lattices behind
-  ML-KEM and ML-DSA. It is asymptotically faster than known methods, but only for very
-  large key sizes. At real-world parameter sizes it is dramatically **slower** than
-  existing attacks.
+Anthropic published four theoretical papers (found with unreleased Claude models)
+describing a quantum algorithm against the structured lattices behind ML-KEM and ML-DSA.
+At real parameter sizes the algorithm is far slower than known attacks. The CIRG
+estimates more than 2^1000 quantum steps and sees no near-term threat. Anthropic and
+CIRG recommend continuing the PQ transition with **hybrid, agile systems**.
 
-**Independent assessment:**
-- The Cryptography Incident Review Group (CIRG, 21 cryptographers) estimates the attack
-  needs more than 2^1000 quantum steps, and sees no immediate or short-term threat.
-- The early rumours of an RSA-2048 break were not confirmed.
-- Sources: security-insider.de (2 Dec 2026), cirg.org/statements/1, and the earlier press
-  reports.
+What it tells us: AI makes cryptanalysis faster and cheaper. The next result could be
+practical, and it could arrive with little warning. The design therefore assumes that
+**any single mathematical assumption may fall**, and that the network must be able to
+react within days, not years.
 
-**Recommendation from Anthropic and CIRG:** continue the move to post-quantum
-cryptography, combine several methods, and build systems that can switch quickly if one
-method turns out to be weak. The **BSI** (German Federal Office for Information Security)
-still recommends ML-KEM and ML-DSA. It advises against using classical asymmetric
-cryptography beyond the end of 2031.
+## 3. Design principles
 
-**Consequences for this plan:**
+1. **Diverse hardness assumptions.** Every authority that controls funds or consensus is
+   protected by two independent families: module lattices (ML-DSA) **and** hash functions
+   (SLH-DSA). An attacker has to break both.
+2. **Hash-based root of trust.** The last line of defence (recovery keys) relies only on
+   hash functions, the most conservative and most studied assumption. The key itself
+   stays hidden behind a commitment until it is used.
+3. **Higher security margins for long-lived keys.** Use NIST category 3 or 5 parameters
+   where a key lives for years. AI-assisted cryptanalysis tends to chip away a few bits at
+   a time, and the extra margin absorbs that.
+4. **Crypto-agility with a tested emergency path.** Every key and signature names its
+   scheme. Any scheme can be disabled by a pre-defined fast procedure, and accounts keep
+   working on their remaining family.
+5. **Time as a security layer.** Critical changes (owner keys, recovery) take effect only
+   after a delay that legitimate users can veto. This defeats instant theft, whatever
+   broke.
+6. **Assume the implementation is attacked.** Use formally verified code, compare two
+   independent implementations, fuzz continuously, and audit externally.
+7. **Assume contributors can be deceived or impersonated.** Supply-chain controls and
+   mandatory human review for all crypto and consensus code.
+8. **Minimise long-lived secrets on chain.** Encrypted data on a public chain is exposed
+   forever, so it should be avoided where possible and protected with several
+   independent schemes where not.
 
-1. **ML-KEM and ML-DSA stay the defaults** where size and speed matter (user
-   transactions, memos, P2P).
-2. **Diversify the hardness assumptions** where the stakes are highest:
-   - Owner and committee authorities use **SLH-DSA**, which relies only on hash functions.
-   - Witnesses register an **SLH-DSA-128f fallback key** next to their ML-DSA signing key.
-   - High-value accounts can require 2-of-2 SLH-DSA + ML-DSA through ordinary authority
-     weights.
-3. **Crypto-agility is mandatory:**
-   - The scheme byte in key commitments (§5.2) and in `pq_signature` identifies the scheme.
-   - A chain parameter `disabled_pq_schemes` lets the committee and witnesses disable a
-     single scheme quickly.
-   - Accounts that also hold a key of another family keep working when one scheme is
-     disabled. That is why §6 requires two families for owner authorities.
-4. **Memo / P2P key exchange:** combine ECDH with ML-KEM-768 now, and add HQC (a
-   non-lattice KEM) once NIST publishes its standard.
-5. **Decision gate G0** (Phase 0): re-check the CIRG analysis and any NIST response before
-   freezing the BSIPs.
+## 4. Algorithm profile
 
-### Algorithm choices
+### 4.1 Signatures
 
-| Use | Default | Optional / later |
+| Role | Required (from HF-PQ2) | Notes |
 |---|---|---|
-| Active-authority transaction signatures | **ML-DSA-44** | ML-DSA-65; 2-of-2 with SLH-DSA-128s for high-value accounts; FN-DSA-512 after FIPS 206 is final |
-| Owner authority / cold storage | **SLH-DSA-SHA2-128s** (hash-based; different family from active keys) | ML-DSA-65 as second key |
-| Witness block signing | **ML-DSA-65**, plus a registered **SLH-DSA-SHA2-128f** fallback key | FN-DSA-512 |
-| Committee member accounts | **SLH-DSA-SHA2-128s** | — |
-| P2P node identity | ML-DSA-44 (not consensus-critical; easy to swap) | SLH-DSA-128f |
-| Memo encryption | **ECDH + ML-KEM-768**, plus HQC once standardised | — |
-| P2P key exchange | **ECDH + ML-KEM-768**, plus HQC once standardised | — |
-| Hashing / KDF | SHA-256, SHA-512, HKDF-SHA-256 (FIPS 180-4 / SP 800-56C) | SHA3-256 (FIPS 202) for new key commitments |
-| Symmetric encryption | AES-256 (unchanged) | AES-256-GCM instead of CBC for new formats |
+| **Owner authority** | **ML-DSA-87 AND SLH-DSA-SHA2-192s** (dual signature, threshold covers both) | Category 5 + 3; rarely used, so size doesn't matter |
+| **Recovery key** (new, §6.2) | **SLH-DSA-SHAKE-256s**, stored only as a commitment `SHA-256(pk‖salt) ‖ SHA3-256(pk‖salt)` | Hash-only; uses a different hash family from the owner's SLH-DSA key; hidden until used |
+| **Active authority** | **ML-DSA-65 AND SLH-DSA-SHA2-128s** (default) | ~10–12 kB per transaction (see §7.4) |
+| Active authority, "light" profile (optional, committee-approved) | ML-DSA-65 only, with a spending limit per period | For small accounts / high-frequency trading; caps the loss if lattices fall |
+| **Witness block signing** | **ML-DSA-65 AND SLH-DSA-SHA2-128f** | "f" variant for fast signing within the 3 s block interval |
+| Committee member accounts | Same as owner profile | |
+| P2P node identity | ML-DSA-65 AND SLH-DSA-SHA2-128f | Not consensus-critical |
 
-SLH-DSA has tiny public keys (32 bytes), so it needs no key registry. The cost is large
-signatures and slow signing for the "s" variants. That is acceptable for rare owner
-operations. If witnesses have to fall back to it, they use the faster-signing "f" variant.
+Authority weights already express "AND". For example, `key_auths = {mldsa: 1, slhdsa: 1}`
+with `weight_threshold = 2` requires both signatures. From HF-PQ2 on, the chain enforces
+that every satisfiable path through an owner, active or witness authority needs
+signatures from **both families**. Account authorities that delegate to other accounts
+are checked recursively.
 
-Size reference (bytes):
+**Signing practice:** ML-DSA in **hedged** mode (the FIPS 204 default: fresh randomness
+mixed with the key), so that a bad random number generator or a fault attack alone cannot
+leak the key. Only the pure signing variants are used (no pre-hash), with empty context.
+The existing domain-separated `sig_digest(chain_id)` is the message.
+
+### 4.2 Key encapsulation (memos, P2P)
+
+A **triple hybrid**: secp256k1-ECDH (until the sunset) + **ML-KEM-1024** + **HQC-256**
+(once NIST finalises it). The combiner follows SP 800-227 / SP 800-56C:
+
+```
+K = HKDF-SHA-512( ss_ecdh ‖ ss_mlkem ‖ ss_hqc,
+                  info = "BTS-KEM-v2" ‖ ct_ecdh ‖ ct_mlkem ‖ ct_hqc ‖ pk_recipient_commitment )
+```
+
+The result is safe as long as **any one** component holds. Encryption uses AES-256-GCM
+with a fresh 96-bit nonce derived from `K`.
+
+### 4.3 Hashing
+
+- New formats use only 256-bit hashes. v2 block and transaction ids move from `ripemd160`
+  to SHA-256. HTLC v2 allows only SHA-256 and SHA3-256.
+- Key commitments use **SHA3-256**, and SLH-DSA-SHA2 uses SHA-2. Breaking either hash
+  family alone does not break both halves.
+
+### 4.4 Sizes (bytes)
 
 | Scheme | Public key | Signature / ciphertext |
 |---|---|---|
 | secp256k1 (today) | 33 | 65 |
-| ML-DSA-44 | 1 312 | 2 420 |
-| ML-DSA-65 | 1 952 | 3 309 |
-| SLH-DSA-SHA2-128s | 32 | 7 856 |
-| SLH-DSA-SHA2-128f | 32 | 17 088 |
-| FN-DSA-512 (draft) | 897 | ~666 |
-| ML-KEM-768 | 1 184 (enc. key) | 1 088 (ciphertext) |
+| ML-DSA-65 / -87 | 1 952 / 2 592 | 3 309 / 4 627 |
+| SLH-DSA-128s / 128f | 32 | 7 856 / 17 088 |
+| SLH-DSA-192s / 256s | 48 / 64 | 16 224 / 29 792 |
+| ML-KEM-1024 | 1 568 | 1 568 |
+| HQC-256 (round-4 spec) | ~7 245 | ~14 469 |
 
-## 3. Threat model specific to BitShares
+## 5. Threat inventory: where vulnerable crypto lives today
 
-1. **All account public keys are already public.** Owner, active and memo keys sit in plain
-   text in the account authorities (`authority::key_auths`, `account_options::memo_key`).
-   Unlike Bitcoin's unspent hashed addresses, *no* BitShares account is protected by
-   hashing. A CRQC could derive the private key of every account and take over all funds,
-   witness slots and committee votes. **This is the top risk.**
-2. **Harvest now, decrypt later for memos.** `memo_data` is ECDH + AES-256
-   (`libraries/protocol/memo.cpp`) and stays on chain forever. Everything recorded today can
-   be decrypted once a CRQC exists. Fixing memos early is cheap and protects data from
-   then on.
-3. **Block production.** The witness `signing_key` (ECDSA) is public. Forged block
-   signatures would let an attacker produce blocks for any witness.
-4. **Confidential (blinded) transfers.** Pedersen commitments and range proofs
-   (`fc::ecc::blind`, `range_proof_sign`) lose their *binding* property under a CRQC, so an
-   attacker can open commitments to other values. `confidential_supply >= 0`
-   (`chain/confidential_evaluator.cpp`) caps the damage at the blinded pool, but that pool
-   can be drained. Stealth-address ECDH is broken as well.
-5. **P2P layer.** `stcp_socket` uses ECDH; node identity uses a compact ECDSA signature over
-   the shared secret (`net/node.cpp`). Impact: traffic privacy and peer impersonation. This
-   is not consensus-critical.
-6. **Hash-based features.** HTLC preimages using `ripemd160` / `hash160` (160 bit) drop to
-   about 80-bit security against Grover's preimage search. SHA-256 HTLCs are fine. Block
-   and transaction ids are `ripemd160`, which classical collision attacks already limit
-   to ~80 bits. Low priority, but new formats should use 256-bit hashes.
-7. **Unclaimed genesis balances / address authorities** (`balance_claim`, `address_auths`,
-   `pts_address`). Only a hash of the key is public until the first claim. These keys are
-   safe until used. After the ECDSA sunset, though, they can no longer be claimed at all
-   (see §7.4).
+1. **All account public keys are public** (`authority::key_auths`,
+   `account_options::memo_key`). A quantum computer could take over every account.
+   This is the top risk.
+2. **Memos** (`protocol/memo.cpp`, ECDH + AES): anything recorded now can be decrypted
+   later.
+3. **Witness signing keys** (`witness_object::signing_key`, `signed_block_header`): forged
+   blocks.
+4. **Confidential transfers** (`fc::ecc::blind`, range proofs): commitments lose their
+   binding property, so the blinded pool can be drained (losses are capped by
+   `confidential_supply >= 0`).
+5. **P2P** (`net/stcp_socket.cpp`, `hello_message`): peers can be impersonated and
+   traffic decrypted.
+6. **Legacy history**: once ECDSA is broken, old witness keys can sign an alternative
+   history and serve it to nodes syncing from scratch (a long-range attack).
+7. **160-bit hashes**: `ripemd160` block, transaction and checksum ids; HTLC `ripemd160` /
+   `hash160`.
+8. **Address authorities / unclaimed genesis balances**: hashed keys, safe until first use.
+9. **Software and supply chain**: C++ node, vendored crypto, build and release pipeline.
+   AI tools find and exploit bugs faster, for defenders and attackers alike.
+10. **Users and operators**: AI-generated phishing, deepfake support calls, malicious
+    wallet clones.
 
-## 4. Inventory: where quantum-vulnerable crypto lives
+### Code inventory
+- **fc**:
+  - `include/fc/crypto/elliptic.hpp`, `src/crypto/elliptic_*.cpp` (ECDSA with key recovery,
+    ECDH, BIP32, blinding / range proofs).
+  - `vendor/secp256k1-zkp`.
+- **core**:
+  - `protocol/types.hpp` (`public_key_type`, `signature_type`).
+  - `protocol/transaction.cpp` (`get_signature_keys()` relies on key recovery).
+  - `protocol/block.hpp`, `protocol/authority.hpp`, `protocol/account.hpp`,
+    `protocol/memo.cpp`, `protocol/confidential.hpp`, `protocol/htlc.hpp`,
+    `protocol/witness.hpp`.
+  - `chain/*_evaluator.cpp`, `net/stcp_socket.cpp`, `net/node.cpp`.
+  - `wallet/*`, `plugins/witness`, `app/database_api*`.
 
-### bitshares-fc
-- `include/fc/crypto/elliptic.hpp`, `src/crypto/elliptic_*.cpp`: `public_key`,
-  `private_key`, `compact_signature` (65 bytes, **with key recovery**), `get_shared_secret`
-  (ECDH), BIP32-style `extended_*_key`, `blind` / `range_proof_*`.
-- `vendor/secp256k1-zkp` backend; OpenSSL backend (`openssl.cpp`).
+## 6. Protocol design
 
-### bitshares-core
-- `protocol/types.hpp`: `public_key_type` (fixed 33-byte `key_data`),
-  `signature_type = fc::ecc::compact_signature`.
-- `protocol/transaction.cpp`: `signed_transaction::get_signature_keys()` **recovers** public
-  keys from signatures. This assumption is everywhere (authority checks,
-  `get_required_signatures`, `get_potential_signatures`, signature dedup).
-- `protocol/block.hpp`: `signed_block_header::witness_signature`, `signee()` (recovery).
-- `protocol/authority.hpp`: `key_auths`, `address_auths`.
-- `protocol/account.hpp`: `account_options::memo_key`.
-- `protocol/memo.cpp`: ECDH memo encryption.
-- `protocol/confidential.hpp`, `chain/confidential_evaluator.cpp`: blinded transfers.
-- `protocol/htlc.hpp`: `ripemd160` / `sha256` / `hash160` preimages.
-- `chain/witness_object.hpp`, `protocol/witness.hpp`: witness `signing_key`.
-- `net/stcp_socket.cpp`, `net/node.cpp`, `net/core_messages.hpp`: handshake, `hello_message`.
-- `wallet/*`: key generation, brain-key derivation, memo handling, signing.
-- `plugins/witness`, `plugins/debug_witness`: block signing.
-- `app/database_api*`: key-related APIs.
+### 6.1 Keys and signatures without key recovery
 
-## 5. Key design decisions
-
-### 5.1 No public key recovery → signatures must name their key
-
-ML-DSA, SLH-DSA and FN-DSA **do not support key recovery**. Every PQ signature must carry
-the full public key or a reference to it:
+PQ schemes cannot recover a public key from a signature, so every signature names its key:
 
 ```cpp
 struct pq_signature {
-   uint8_t                scheme;      // 1 = ML-DSA-44, 2 = ML-DSA-65, 3 = SLH-DSA-SHA2-128s, ...
-   std::vector<char>      public_key;  // full key, or empty if referencing the on-chain key registry
-   fc::sha256             key_hash;    // used when public_key is empty (§5.3)
-   std::vector<char>      signature;
+   uint8_t            scheme;       // enum, see fc::pq::scheme
+   std::vector<char>  public_key;   // full key, or empty if registered on chain (§6.4)
+   fc::sha256         key_hash;     // SHA3-256 commitment when public_key is empty
+   std::vector<char>  signature;
 };
 ```
 
-Verification hashes the key, matches it against the authority, and verifies the signature
-over the existing `sig_digest(chain_id)` (SHA-256 of chain id + packed transaction). The
-transaction digest itself does not change.
+**33-byte key commitments.** `public_key_type` stays 33 bytes:
+`(0x10 + scheme) ‖ SHA3-256(pq_public_key)`. Compressed secp256k1 keys keep their `0x02` /
+`0x03` prefix. The text form uses the prefix `BTSPQ…`.
 
-### 5.2 Keep `public_key_type` as 33 bytes: PQ *key commitments*
+This keeps authorities, account objects, key indexes and most APIs unchanged. Code that
+turns `public_key_type` into an EC point must check the type first and fail cleanly.
 
-Making `public_key_type` variable-length would touch every serialized object, the database
-indexes, `account_by_key` and all client libraries. Instead:
+### 6.2 Hash-based recovery and time-delayed owner changes
 
-- A compressed secp256k1 key starts with `0x02` / `0x03`.
-- A **PQ key commitment** is `scheme_byte (0x10 + scheme) || SHA3-256(pq_public_key)`.
-  It is still 33 bytes and still fits in `key_auths`, `memo_key` and `signing_key`.
-- Text form gets a distinct prefix, e.g. `BTSPQ…`, so old software never tries to parse it
-  as an EC point.
+New account fields (added via extensions at HF-PQ1):
 
-Benefits: authorities, account objects, key-reference indexes and most APIs work unchanged.
-Weighted multi-key authorities give **hybrid policies for free**: `key_auths = {ecdsa: 1,
-mldsa: 1}` with `weight_threshold = 2` requires both signatures; threshold 1 accepts either.
+- `recovery_commitment`: 64 bytes, `SHA-256(pk‖salt) ‖ SHA3-256(pk‖salt)` of an
+  **SLH-DSA-SHAKE-256s** key. The key is generated offline from its own seed and stored
+  on paper or in a hardware wallet, never on a networked device.
+- `owner_change_delay`: chain minimum 7 days, configurable upward by the user.
 
-Code that turns `public_key_type` into `fc::ecc::public_key` (memo, stealth, wallet) must
-check the type first. Turning a commitment into an EC key must fail cleanly.
+Rules:
+1. An owner-authority change becomes **pending** and takes effect after
+   `owner_change_delay`. During that time the current owner or the recovery key can
+   cancel it.
+2. **Recovery:** a transaction reveals the recovery public key and salt and is signed with
+   that key. The account is frozen at once (no transfers, no authority changes). New
+   owner and active authorities, given in that transaction, take effect after a delay of
+   e.g. 3 days. The owner authority cannot cancel a recovery. The recovery key is the
+   root of trust.
+3. After use, the recovery key is spent. A new `recovery_commitment` has to be set, and
+   that change goes through the delay as well.
+4. Optional **vault mode**: transfers above a user-set limit are delayed and can be
+   cancelled by the owner or the recovery key.
 
-### 5.3 Optional on-chain PQ key registry (bandwidth)
+Why this helps against both AI and quantum: a stolen owner key, whether stolen by
+quantum computation, a new mathematical attack or AI-assisted phishing, cannot take
+over an account instantly. The recovery key cannot be attacked before it is used,
+because only its double hash is public. Attacking it would mean breaking SHA-256 and
+SHA3-256 preimage resistance at the same time.
 
-An ML-DSA-44 signature plus its key is about 3.7 kB. A new `pq_key_register_operation`
-stores the full key once, indexed by its commitment. Later signatures then only carry
-`key_hash` (~2.4 kB per signature). This should be priced so that storing a key once is
-cheaper than repeating it across many transactions.
+### 6.3 Crypto-agility and the emergency path
 
-### 5.4 Wire format: versioned transactions and blocks
+- Chain parameter `disabled_pq_schemes` (a set of scheme ids). Signatures with a disabled
+  scheme do not count towards any authority.
+- **Fast path:** a disable proposal gets a short review period (e.g. 24 h instead of the
+  usual committee review period) **only if** it is approved by ≥ 2/3 of active witnesses
+  **and** ≥ 2/3 of the committee. Enabling a scheme (again) always uses the normal,
+  slower procedure. Disabling can never lock an account outright, because:
+  - dual-family authorities keep the other family;
+  - accounts that lose all usable keys can still use the recovery path (§6.2);
+  - while any scheme is disabled, authority checks fall back to requiring the remaining
+    family **plus** a 72 h delay for transfers.
+- Witnesses switch to producing blocks with their remaining family.
+- Hardfork code for each contingency (lattice break, hash break, ECDSA break before the
+  sunset) is merged, tested and audited **in advance**, behind hardfork times that are not
+  yet set.
 
-`signed_transaction::signatures` is a `vector<compact_signature>` outside the signed digest,
-so PQ signatures cannot go into `extensions` (which are signed). After the hardfork:
+### 6.4 Wire format and on-chain key registry
 
-- Add `signed_transaction_v2` with `vector<signature_variant> signatures`, where
-  `signature_variant = static_variant<compact_signature, pq_signature>`.
-- Add new P2P message types `trx_message_v2` / `block_message_v2`. The old types stay for
-  syncing and replaying historical blocks.
-- Block header: `witness_signature` stays for history. A v2 block carries a `pq_signature`
-  from the witness. During the hybrid phase it carries both.
+- `signed_transaction_v2`: `vector<static_variant<compact_signature, pq_signature>>`.
+  The P2P message types `trx_message_v2` / `block_message_v2` are added; v1 is kept for
+  history.
+- The v2 block header carries the witness dual signature and uses SHA-256-based block
+  ids.
+- `pq_key_register_operation`: stores large public keys (ML-DSA) once. Later signatures
+  carry only `key_hash`. Fees are set so registering pays off after a few transactions.
 
-### 5.5 Fees and resource limits
+### 6.5 History protection (long-range attacks)
 
-Today, signature bytes are mostly free (fees are per operation). PQ signatures are
-40–120× larger, so:
+- The HF-PQ1 block commits to `SHA3-256` Merkle roots over all v1 block ids, and to a
+  hash of the full chain state at the hardfork. This block is dual-signed with PQ keys.
+- Releases ship hard-coded checkpoints (block number → v2 id), signed by the release
+  keys (§7.3).
+- After the sunset, nodes syncing from scratch accept v1 history only if it matches the
+  anchor. A forged alternative history signed with broken ECDSA keys is rejected.
 
-- Add chain parameters `max_pq_signatures_per_trx` and a per-kilobyte fee on signature
-  bytes. The committee sets these.
-- Revisit `maximum_block_size` and `GRAPHENE_MAX_MESSAGE_SIZE`. Today's 2 MB holds about
-  500–800 ML-DSA-44 transactions per block. The limit must stay big enough for the
-  fallback case where ML-DSA is disabled and everyone signs with SLH-DSA-128s
-  (~250 transactions per block).
-- Benchmark: ML-DSA verification is faster than secp256k1 recovery, while SLH-DSA
-  verification is slower. Signature caching (`precomputable_transaction`) still applies.
+### 6.6 Memos and confidential data
 
-### 5.6 Implementation backend for fc (consensus-critical)
+- Memo v2 uses the triple-hybrid KEM (§4.2). Recipients publish `memo_pq_keys` (ML-KEM +
+  HQC) in `account_options.extensions`.
+- Wallets warn that on-chain encrypted data is permanent and recommend sending sensitive
+  data off chain.
+- Confidential (blinded) transfers: no new blinding from HF-PQ2 on; existing blinded
+  balances can only be withdrawn. Any future PQ replacement must use hash-based
+  commitments and proofs (e.g. STARK-style) and goes through a separate BSIP.
 
-- **OpenSSL ≥ 3.5** (fc already links OpenSSL) ships ML-KEM, ML-DSA and SLH-DSA natively.
-  It is the preferred backend for wallets and P2P.
-- For **consensus verification**, pin one implementation so a library upgrade can never
-  split the chain. Options: vendor PQ Code Package (`mldsa-native`, `mlkem-native`) or
-  PQClean / liboqs at a fixed commit under `vendor/`, the same way `secp256k1-zkp` is
-  vendored today.
-- Required tests: the NIST ACVP / KAT vectors for every parameter set, plus a cross-check
-  that the vendored and OpenSSL implementations give identical results (like
-  `tests/crypto/ecc_test.cpp` does for ECC).
-- Only use the **pure** variants (no pre-hash HashML-DSA), with an empty context string
-  and the existing domain-separated `sig_digest` as the message.
+### 6.7 Fees and limits
 
-### 5.7 Deterministic key derivation (wallets)
+- New chain parameters: `max_pq_signatures_per_trx`, `pq_signature_fee_per_kb`,
+  `pq_key_register_fee`.
+- All size checks are enforced during deserialization (DoS protection).
+- The block size limit has to grow (§7.4).
 
-FIPS 204 / 205 key generation is deterministic from a seed (ξ for ML-DSA). Derive it as
-`HKDF-SHA-256(brain_key_or_master_seed, "BTS-PQ/" || scheme || "/" || role || "/" || index)`.
-PQ schemes have **no public (non-hardened) derivation**, so watch-only wallets need the
-explicit public keys or commitments.
+## 7. Implementation assurance (defence against AI-found bugs)
 
-## 6. Phased roadmap (aligned with NIST IR 8547)
+### 7.1 Crypto implementations
 
-| Phase | Target | Consensus change | Content |
+- **Consensus nodes** use pinned, vendored implementations with formal guarantees where
+  available: PQ Code Package `mldsa-native` / `mlkem-native` (machine-checked memory
+  safety and functional-correctness proofs for core routines), plus an SLH-DSA reference
+  implementation, all at fixed commits under `vendor/`.
+- **N-version verification:** every PQ signature in consensus code is verified by
+  **two independent implementations**, e.g. vendored plus OpenSSL ≥ 3.5, or vendored plus
+  libcrux. If they ever disagree, the block is rejected, the node logs an alert and stops
+  producing blocks. Disagreement signals a bug or an attack. The extra cost is
+  acceptable (ML-DSA verification is cheap; SLH-DSA verification is a few ms).
+- Required tests: the NIST ACVP / KAT vectors for every parameter set; cross-checks
+  between the implementations; constant-time verification (e.g. with timing-leak test
+  tools) for signing code paths.
+
+### 7.2 Node software
+
+- Continuous fuzzing of all deserialization (`fc::raw::unpack`), P2P messages, operation
+  evaluators and API parsing, in the style of OSS-Fuzz.
+- CI builds with AddressSanitizer, UndefinedBehaviorSanitizer and ThreadSanitizer.
+- Use AI-assisted code audits and red-teaming **defensively**, before each hardfork. The
+  findings are fixed and re-reviewed by humans.
+- External audits by at least two independent firms: fc PQ layer, consensus changes,
+  wallet key handling.
+- A bug bounty that explicitly covers the new code.
+
+### 7.3 Supply chain and contribution integrity
+
+- Changes to `libraries/fc/src/crypto`, `vendor/`, `libraries/protocol`, `libraries/chain`
+  and `hardfork.d` need **two human reviewers**. At least one of them must be a designated
+  crypto or consensus maintainer. This applies to AI-generated code too.
+- No home-made cryptographic primitives. Vendor updates must be reviewed diff by diff.
+- Reproducible builds; releases signed by several maintainers (threshold), with the
+  signatures published. Release-signing keys move to SLH-DSA.
+- SBOM per release; dependency pinning; protected branches; signed commits for
+  maintainers.
+
+### 7.4 Performance and capacity
+
+| Transaction profile | Approx. size | Per 2 MB block |
+|---|---|---|
+| Dual (ML-DSA-65 registered + SLH-DSA-128s) | ~11.5 kB | ~170 |
+| Light (ML-DSA-65 registered) | ~3.6 kB | ~550 |
+
+Roughly 170 dual-signed transactions per 3 s block is about 57 TPS. The proposal is to
+raise `maximum_block_size` to 8 MB (≈ 230 TPS dual) after load testing. That also
+requires raising `GRAPHENE_MAX_MESSAGE_SIZE`. Witness and seed-node bandwidth
+requirements have to be published.
+
+## 8. Operational security
+
+### 8.1 Witnesses and committee
+- Signing keys in HSMs or isolated signer processes. Both PQ keys of a witness are kept
+  on separate machines (so one compromise doesn't give both halves).
+- Sentry-node architecture; diverse hosting and jurisdictions.
+- Practice key rotation and emergency switch-over regularly on the testnet.
+
+### 8.2 Users, exchanges, gateways
+- PQ-capable hardware wallets for owner and recovery keys; recovery key generated and
+  stored offline.
+- Wallets show the pending-change and recovery status prominently and send alerts when an
+  owner change or recovery starts (as a defence against AI phishing).
+- Official binaries and wallets are only distributed with signed releases (§7.3).
+  Warnings about clones are part of the migration guides.
+
+### 8.3 Monitoring and incident response
+- A named crypto-watch rota follows NIST, CIRG, IACR ePrint and BSI.
+- Severity levels with pre-defined actions:
+  - **S1**: theoretical result, no practical impact. Review only.
+  - **S2**: credible reduction in security margin. Raise parameters at the next hardfork.
+  - **S3**: practical attack plausible within 2 years. Disable the scheme via the fast
+    path; accelerate the sunset.
+  - **S4**: practical attack now. Fast-path disable within 24 h, deploy the pre-audited
+    emergency hardfork, freeze affected accounts and route them to recovery.
+- Incident playbooks are rehearsed on the testnet at least once a year.
+
+## 9. Roadmap (aligned with NIST IR 8547 and BSI 2031)
+
+| Phase | Target | Consensus | Content |
 |---|---|---|---|
-| **0 — Preparation** | Q1 2027 | none | Sign off this plan; write the BSIPs (signatures, memos, P2P, sunset); benchmarks; choose the backend; set up a PQ testnet. **Gate G0:** re-check the CIRG analysis of the lattice result and any NIST response (§2.1). |
-| **1 — fc crypto layer** | Q1–Q3 2027 | none | `fc::pq` namespace: ML-DSA, SLH-DSA, ML-KEM, an algorithm-agile `pq_public_key` / `pq_private_key` / `pq_signature`, KAT tests, fuzzing, constant-time review. |
-| **2 — Non-consensus** | late 2027 | none | Hybrid P2P handshake (ECDH + ML-KEM-768, ML-DSA node identity) negotiated by protocol version; wallet support for PQ keys and offline signing; API support for commitments. |
-| **3 — HF-PQ1 "enable"** | 2028 | **hardfork** | PQ key commitments valid in authorities, `memo_key` and `signing_key`; v2 transactions and blocks; `pq_key_register`; hybrid PQ memos; new fee parameters; HTLC with SHA-256 / SHA3-256 only for new contracts. ECDSA is still fully valid. |
-| **4 — Migration campaign** | 2028–2030 | none | Witnesses and committee members migrate first (hybrid authorities). Then gateways, exchanges and large holders. Reference UI, `bitsharesjs`, `python-bitshares` and other libraries ship PQ support. Public dashboard of the share of accounts and stake under PQ-protected authorities. Fee discount for authority updates that add PQ keys. |
-| **5 — HF-PQ2 "require"** | **≤ 2030** (NIST deprecation) | **hardfork** | New accounts and authority updates must include a PQ key in owner and active, and owner authorities must use two different PQ families or SLH-DSA. Witnesses must sign blocks with PQ. New blinded / stealth operations are disabled; remaining blinded balances can only be withdrawn to transparent balances. Pure ECDH memos are rejected. |
-| **6 — HF-PQ3 "sunset"** | committee decision, **by end of 2031** (BSI recommendation; well before NIST's 2035 cut-off), or earlier in an emergency | **hardfork** | ECDSA signatures are no longer accepted for authorization. Authorities left with only ECDSA keys are frozen. Recovery is handled as in §7.4. |
+| **0 — Preparation** | Q1 2027 | — | Sign off this plan; write the BSIPs; benchmarks; set up review rules, fuzzing and sanitizer CI; testnet. Decision gate G0: re-check the CIRG / NIST assessment of the lattice result. |
+| **1 — fc crypto layer** | Q1–Q3 2027 | — | `fc::pq`: ML-DSA, SLH-DSA, ML-KEM (later HQC), dual verification, KATs, fuzzing, first audit. |
+| **2 — Non-consensus** | Q4 2027 | — | P2P triple-hybrid KEM + dual node identity; wallet: PQ keys, recovery key generation, offline signing; API support for commitments. |
+| **3 — HF-PQ1 "enable"** | H1 2028 | **HF** | PQ commitments in authorities; v2 transactions and blocks; dual-family witness signatures (optional); recovery commitments + owner change delay; `disabled_pq_schemes` + fast path; key registry; memo v2; history anchor; HTLC v2; new fee parameters. ECDSA still valid. |
+| **4 — Migration** | 2028–2030 | — | Witnesses and committee first, then gateways, exchanges and large holders, then everyone. Public dashboard of the share of stake under dual-family authorities with a recovery key. Fee discount for upgrading. |
+| **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family required for owner, active (or light profile with limits) and witnesses; recovery commitment required for new accounts; no new blinding; memo v2 only; block size increase. |
+| **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. |
+| **Emergency** | any time | **HF** | Pre-audited contingency hardforks (§6.3) activated via the fast path. |
 
-### Algorithm emergency path
+## 10. Accounts that never migrate
 
-If one PQ scheme is broken in practice, the committee raises a proposal to add it to
-`disabled_pq_schemes`. This is a parameter change, not a code change, so it takes effect
-within the usual proposal review period. Accounts with a key from another family keep
-working. Witnesses switch to their registered SLH-DSA fallback key.
-
-### Emergency path
-
-If a CRQC appears sooner than expected, *HF-PQ3* must be deployable fast. Keep the sunset
-code merged, tested and audited behind a hardfork time that is not yet set, so the
-committee and witnesses only need to agree on a date.
-
-## 7. Workstreams in detail
-
-### 7.1 bitshares-fc
-1. `include/fc/crypto/pq.hpp`: scheme enum, key and signature classes, `sign`, `verify`,
-   `keygen_from_seed`, ML-KEM `encaps` / `decaps`, plus a hybrid KEM combiner following
-   SP 800-227 (ECDH secret ‖ ML-KEM secret → KDF).
-2. CMake option `FC_PQ_IMPL={vendored,openssl}`; a vendored copy is mandatory for nodes.
-3. Reflection and serialization (`FC_REFLECT`, `fc::raw::pack`) for the new types, with
-   size limits enforced during unpacking (DoS protection).
-4. Tests: ACVP / KAT vectors, round trips, malformed-input tests, fuzz targets, and
-   benchmarks in `tests/`.
-5. Keep `fc::ecc` unchanged for history replay.
-
-### 7.2 bitshares-core: protocol and chain
-1. `public_key_type`: classification helpers (`is_ecdsa()`, `is_pq_commitment()`,
-   `scheme()`), base58 `BTSPQ` prefix, validation.
-2. `pq_signature`, `signature_variant`, `signed_transaction_v2`; a replacement for
-   `get_signature_keys()` that returns the *verified* keys (commitments) instead of
-   recovered ones; update `verify_authority`.
-3. `signed_block_header` v2 with a PQ witness signature; `validate_signee()` for commitments.
-4. `pq_key_register_operation` + evaluator + index.
-5. Memo v2: `{ from, to, kem_ciphertext, nonce, aes_gcm_ciphertext }`. The recipient's ML-KEM
-   key is published in `account_options.extensions` (`memo_pq_key`); hybrid with ECDH until
-   HF-PQ2.
-6. Hardfork files `hardfork.d/PQ1.hf`, `PQ2.hf`, `PQ3.hf`, with `HARDFORK_PQ*_TIME` checks in
-   the evaluators, `_apply_block` and transaction validation.
-7. Chain parameters (in extensions): `max_pq_signatures_per_trx`, `pq_signature_fee_per_kb`,
-   `pq_key_register_fee`.
-8. HTLC: from HF-PQ1 on, reject `ripemd160` / `hash160` for new HTLCs (add SHA3-256).
-9. Confidential: changes needed for HF-PQ2 (block new blinding, allow withdrawals only).
-
-### 7.3 bitshares-core: net, wallet, API, plugins
-1. `stcp_socket`: hybrid KEM handshake; `hello_message` v2 with an ML-DSA node signature.
-   Old peers keep working until HF-PQ2.
-2. `cli_wallet`: `suggest_pq_brain_key`, `add_pq_key_to_authority`, `upgrade_account_to_pq`
-   (one command that adds PQ owner, active and memo keys in hybrid mode), PQ memo
-   encryption and decryption, and keys encrypted at rest with AES-256 (as today).
-3. `database_api`: `get_required_signatures` / `get_potential_signatures` work with
-   commitments; `get_pq_key(commitment)`; extend `get_key_references`.
-4. Witness plugin: config option `pq-private-key`; sign blocks in hybrid mode.
-5. Elasticsearch / ES-objects and history plugins: serialize the new types.
-
-### 7.4 Accounts and balances that never migrate
-- After HF-PQ3, authorities with only ECDSA keys are frozen, so funds can't be moved.
-- **Unclaimed genesis balances and address authorities**: announce a claim deadline before
+- After HF-PQ3, ECDSA-only authorities are frozen. Nothing is confiscated.
+- Unclaimed genesis balances / address authorities get a published claim deadline before
   HF-PQ3.
-- Research item: a PQ-safe recovery path where the owner proves, with a hash-based
-  (STARK-style) zero-knowledge proof, knowledge of the brain key or seed that produced the
-  ECDSA key, and installs a PQ authority that way. This only works for keys derived by
-  hashing (BitShares brain keys are).
-- The committee decides what happens to frozen funds (they stay frozen; no confiscation
-  is proposed).
+- Research item: a PQ-safe late recovery for keys derived from brain keys. The owner
+  proves knowledge of the brain-key preimage with a hash-based zero-knowledge proof
+  (STARK) and installs a dual-family authority, subject to a long delay (e.g. 90 days).
 
-## 8. Testing and assurance
-- Unit tests for each scheme and each hardfork boundary (before / at / after
-  `HARDFORK_PQ*_TIME`), following the existing `tests/tests/*_hardfork_tests.cpp` style.
-- Replay of the full mainnet chain with the new binaries (history must validate unchanged).
-- Long-running public PQ testnet with mixed ECDSA / hybrid / PQ-only accounts.
-- Load tests at maximum block size with PQ transactions.
-- External audits: the fc PQ integration (side channels, serialization), consensus changes,
-  wallet key derivation.
+## 11. Testing
+
+- Unit tests at every hardfork boundary (before / at / after `HARDFORK_PQ*_TIME`).
+- Full mainnet replay with the new binaries.
+- Long-running public testnet with mixed ECDSA / light / dual accounts. Emergency drills:
+  disable ML-DSA, disable SLH-DSA-SHA2, mass recovery.
+- Load tests at 8 MB blocks with dual-signed transactions.
 - Interop tests against at least one independent client library (JS or Python).
 
-## 9. Governance and communication
-- One BSIP per hardfork (PQ1, PQ2, PQ3), plus one informational BSIP for this plan.
-- Committee votes on the fee parameters; witnesses signal readiness before each hardfork.
-- Migration guides for users, exchanges, gateways and witnesses; wallet UI warnings for
-  ECDSA-only accounts from HF-PQ1 on.
-- Publish migration progress metrics regularly.
+## 12. Residual risks (stated honestly)
 
-## 10. Open questions
-1. Gate G0: does the final CIRG / NIST assessment confirm keeping ML-DSA and ML-KEM as
-   defaults?
-2. Should `disabled_pq_schemes` take effect immediately or after a review period?
-   Speed matters in an emergency, but a misused parameter could lock accounts.
-3. Memo encryption until HQC is standardised: is ECDH + ML-KEM acceptable as an interim,
-   given the harvest-now-decrypt-later risk?
-4. Exact HF-PQ3 date, and a measurable threshold that triggers it (e.g. ≥ 95 % of stake
-   migrated, or credible CRQC progress).
-5. Confidential transfers: deprecate for good, or replace later with a PQ-secure design
-   (e.g. lattice- or hash-based commitments)?
-6. Block and transaction ids: move from `ripemd160` to a 256-bit hash in v2 formats?
+- **Simultaneous break of lattices and the hash functions in use.** There is no remaining
+  defence beyond the recovery key, which uses different hash functions. This is considered
+  very unlikely: SHA-2 and SHA-3 have decades of analysis and Grover gives only a
+  quadratic speed-up.
+- **Compromise of a majority of witnesses or the committee** (any cause). This is a
+  governance risk and is out of scope for cryptography. It is mitigated by delays and by
+  public monitoring.
+- **Users who lose their recovery key and whose owner key is compromised** can lose
+  funds. Education and wallet UX are critical.
+- **Throughput:** dual signatures cost capacity. The light profile limits that cost
+  without exposing large balances.
+
+## 13. Open questions
+
+1. Is the dual-signature default for active authorities worth roughly 3× fewer
+   transactions per block, or should the light profile with limits be the default for
+   small accounts?
+2. Exact delay values (owner change, recovery, vault) and whether users may shorten them.
+3. Fast-path thresholds and review period for `disabled_pq_schemes`.
+4. Swap ML-DSA for FN-DSA once FIPS 206 is final? Smaller, but the floating-point
+   signing is harder to implement safely.
+5. When to add HQC to the KEM combiner, and whether Classic McEliece (ISO, not NIST) should
+   be offered as an option.
+6. A long-term replacement for confidential transfers (hash-based proofs).

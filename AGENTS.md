@@ -20,3 +20,16 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   (`libraries/chain/hardfork.d/`) and must not change how historical blocks validate.
 - Consensus-critical PQ verification must use the pinned, vendored implementation, never
   whatever system library version happens to be installed.
+
+## Security rules for agents (AI- and quantum-resilience)
+- Never implement cryptographic primitives yourself. Use only the vendored, pinned
+  implementations, through `fc::pq` / `fc::ecc`.
+- Changes to crypto code, `vendor/`, `libraries/protocol`, `libraries/chain` or
+  `hardfork.d` must be marked for **two human reviewers**. Agent-generated changes in
+  these areas are drafts until a human has reviewed them.
+- Every new key or signature format must carry a scheme id (crypto-agility). Never
+  hard-code a single algorithm.
+- New hashes in protocol formats must be 256 bits or longer.
+- Every parser must enforce size limits before it allocates memory. Add a fuzz target
+  for every new deserializer.
+- Never log, print or serialize private keys or seeds unencrypted.
