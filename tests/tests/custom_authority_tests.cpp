@@ -67,7 +67,7 @@ bool operator==(const restriction& a, const restriction& b) {
 
 BOOST_FIXTURE_TEST_SUITE(custom_authority_tests, database_fixture)
 
-// Regression for F-012: out-of-range restriction function types must be
+// Regression: out-of-range restriction function types must be
 // rejected before being loaded as an enum value.
 BOOST_AUTO_TEST_CASE( invalid_restriction_function_type_throws )
 { try {
