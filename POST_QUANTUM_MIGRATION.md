@@ -792,6 +792,47 @@ One BSIP per independently reviewable piece:
 | PQ-E | Memo v2 / hybrid KEM, HTLC v2 (key registry only if needed) | HF-PQ1b |
 | PQ-F | Require (HF-PQ2) and sunset (HF-PQ3) | HF-PQ2 / PQ3 |
 
+### 9.2 Effort and schedule estimate (basis for the Phase 0 worker proposal)
+
+These are estimates from the plan's scope, not measurements. They assume experienced
+Graphene / C++ developers, include testing (about 30 %), and are uncertain by about
+±50 %.
+
+| Work package | Effort (person-months) |
+|---|---|
+| Phase 0: BSIPs, benchmarks, source verification, library selection | ~6 |
+| fc crypto layer: ML-DSA, SLH-DSA, ML-KEM, two implementations each, KATs, fuzzing, cross-architecture CI | 6–9 |
+| **HF-PQ1** (PQ-A/B/C): commitments, `pq_signature`, v2 formats, signature checking without key recovery, dual-family rule, size limits, agility, canaries, delays, history anchor, fees, witness signing, liveness rules, APIs, basic wallet | **18–30** |
+| HF-PQ1b (PQ-D/E): account-security state machine with formal model, vault accounts, memo v2 / hybrid KEM, HTLC v2 | 15–24 |
+| Ecosystem: JS / Python libraries, test vectors, signing daemon, reference UI, exchange support | 12–18 |
+| HF-PQ2 / HF-PQ3 | 4–8 |
+| **Total** | **~60–95 (5–8 person-years)** |
+
+External audits come on top: two firms per hardfork, each about 2–3 months of calendar
+time.
+
+**Calendar time with 3 developers, starting Q1 2027:**
+
+| Milestone | Duration | Expected |
+|---|---|---|
+| Phase 0 | 3–4 months | mid-2027 |
+| fc + HF-PQ1 development | 12–15 months | |
+| Audits + 3 months of public testnet | 4–6 months | |
+| **HF-PQ1 live** | ~20–27 months after start | **Q3 2028 – Q1 2029** |
+| **HF-PQ1b live** | +12–15 months | **late 2029 – early 2030** |
+| HF-PQ2 / HF-PQ3 | fixed by the calendar | 2030 / end of 2031 |
+
+The roadmap's H2 2028 target for HF-PQ1 is at the **optimistic end** of this range, so
+there is little slack before the 2031 sunset.
+
+Sensitivities:
+- **One developer instead of three** roughly doubles the engineering time. HF-PQ1 would
+  slip towards 2030 and the 2031 sunset would be at risk (gate G1, §12).
+- **AI-assisted coding** can shorten implementation and testing. It does not shorten the
+  real bottlenecks: the mandatory human reviews (§7.3), the audits and the testnet period.
+- **Emergency path:** if a CRQC appears early, only HF-PQ1 and the emergency sunset are
+  essential. That is about 2 years from a funded start.
+
 ## 10. Accounts that never migrate
 
 - After HF-PQ3, ECDSA-only authorities are frozen. Nothing is confiscated.
