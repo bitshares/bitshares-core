@@ -266,9 +266,9 @@ PQ schemes cannot recover a public key from a signature, so every signature name
 ```cpp
 struct pq_signature {
    uint8_t            scheme;       // enum, see fc::pq::scheme
-   std::vector<char>  public_key;   // full key (empty only if a key registry is ever added, §6.4)
-   fc::sha256         key_hash;     // SHA3-256 commitment when public_key is empty
+   std::vector<char>  public_key;   // full key; hashed and matched against the commitment
    std::vector<char>  signature;
+   extensions_type    extensions;   // room for a key reference if a registry is ever added (§6.4)
 };
 ```
 
@@ -826,9 +826,9 @@ One BSIP per independently reviewable piece:
 - **Dispute-freeze griefing:** a thief holding one factor can freeze an account
   indefinitely if no guardians are set. That is a deliberate trade (a freeze instead of
   theft); wallets should encourage setting up guardians.
-- **Stolen active key without vault mode** can spend liquid funds, as today. Vault mode
-  and the light profile's limits are the mitigation; wallets should push users to use
-  them for larger balances.
+- **Stolen active key** can spend the funds of a normal (non-vault) account, as today.
+  Vault accounts are the mitigation; wallets should push users to keep larger balances
+  in one.
 - **Same-device compromise** defeats dual-family signatures, which only protect against
   cryptanalysis.
 - **Silent cryptanalysis:** an attacker who never claims a canary is detected only by
