@@ -1482,9 +1482,9 @@ void database::perform_chain_maintenance( const signed_block& next_block )
 
    modify(gpo, [&dgpo](global_property_object& p) {
       // Remove scaling of account registration fee
-      // F-019: the shift count is a uint64_t product and can exceed the width
-      // of the shifted type (observed value 364 on mainnet genesis). Masking
-      // to 64 bits reproduces the effective x86-64 shift count deterministically
+      // The shift count is a uint64_t product and can exceed the width of the
+      // shifted type (a value of 364 was observed on mainnet genesis). Mask it
+      // to 63 to reproduce the effective 64-bit shift count deterministically
       // instead of invoking undefined behavior.
       p.parameters.get_mutable_fees().get<account_create_operation>().basic_fee >>=
             (p.parameters.account_fee_scale_bitshifts *
