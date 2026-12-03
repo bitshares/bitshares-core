@@ -12,7 +12,7 @@ Guidance for AI coding agents working in this repository (bitshares-core).
 - Tests are Boost.Test based and live under `tests/`.
 
 ## Ongoing work: post-quantum migration
-- Plan: `POST_QUANTUM_MIGRATION.md` in bitshares-core; fc-specific notes in `POST_QUANTUM.md`
+- Plan: `POST_QUANTUM_MIGRATION.md` (review log: `POST_QUANTUM_REVIEWS.md`) in bitshares-core; fc-specific notes in `POST_QUANTUM.md`
   in bitshares-fc.
 - Follow NIST standards only: FIPS 203 (ML-KEM), FIPS 204 (ML-DSA), FIPS 205 (SLH-DSA),
   FIPS 206 (FN-DSA, once final), SP 800-227 (hybrid KEM), and the NIST IR 8547 timeline.
