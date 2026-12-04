@@ -592,16 +592,19 @@ seed is never stored in the wallet file.
 
 ### 7.1 Crypto implementations
 
-- **Consensus nodes** use pinned, vendored implementations with formal guarantees where
-  available, at fixed commits under `vendor/`:
-  - PQ Code Package `mldsa-native` / `mlkem-native` (machine-checked proofs for core
-    routines). Phase 0 has to confirm they are production-ready; the alternative is
-    PQClean.
-  - An SLH-DSA implementation chosen in Phase 0.
+- **Consensus nodes** use pinned implementations with formal guarantees where available:
+  - Primary, vendored at fixed commits under fc's `vendor/`: PQ Code Package
+    `mldsa-native` v2.1.0 / `mlkem-native` v2.1.0 (machine-checked proofs for core
+    routines) and `slhdsa-c`. Phase 0 has to confirm they are production-ready; the
+    alternative is PQClean.
+  - Secondary: **OpenSSL >= 3.5** (an independent code base with its own ML-DSA, SLH-DSA
+    and ML-KEM), pinned to one release (3.5.10, LTS until April 2030) and linked
+    statically. fc builds it with `scripts/build-openssl-pq.sh`; consensus builds set
+    `FC_PQ_REQUIRE_PINNED_OPENSSL=ON`.
 - **N-version verification:** every PQ signature in consensus code is verified by **two
-  independent, vendored and pinned implementations**. The system OpenSSL is never used in
-  consensus code. Otherwise a distribution update could make nodes disagree and split
-  the chain.
+  independent, pinned implementations**. Whatever OpenSSL version the operating system
+  ships is never used in consensus code. Otherwise a distribution update could make nodes
+  disagree and split the chain.
   - A signature counts as valid only if **both** implementations accept it. Every node runs
     the same pinned pair, so the outcome stays deterministic.
   - On a disagreement, the signature is treated as invalid on every node, the node raises
@@ -777,6 +780,13 @@ assets.
 | **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family (or light profile) authorities required for all new accounts, authority updates and witnesses; recovery commitment required; memo v2 only; withdrawal-only mode for blinded balances. |
 | **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. Pending proposals with ECDSA approvals expire. |
 | **Emergency** | any time | **HF** | Pre-audited contingency hardforks (§6.3) activated via the fast path. |
+
+**Implementation status (December 2026):** a first draft of the Phase 1 fc layer exists
+in bitshares-fc (`fc::pq`; see its `POST_QUANTUM.md`). It provides ML-DSA-65/87, the four
+SLH-DSA parameter sets, ML-KEM-1024, dual verification against OpenSSL 3.5, commitments,
+canaries, key derivation and serialization, and passes NIST ACVP vectors and OpenSSL
+cross-checks. It still needs human review, fuzzing, sanitizer CI and an audit. Phases
+2–6, the hybrid KEM and HQC have not started. bitshares-core does not use `fc::pq` yet.
 
 ### 9.1 BSIP breakdown
 

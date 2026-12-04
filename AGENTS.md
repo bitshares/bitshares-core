@@ -10,6 +10,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
 ## Build
 - CMake project; out-of-source build: `mkdir build && cd build && cmake .. && make -j$(nproc)`.
 - Tests are Boost.Test based and live under `tests/`.
+- fc (in `libraries/fc`) requires **OpenSSL >= 3.5** for its post-quantum layer. Build the
+  pinned release with `libraries/fc/scripts/build-openssl-pq.sh <prefix>` and configure with
+  `-DOPENSSL_ROOT_DIR=<prefix>`; consensus builds add `-DFC_PQ_REQUIRE_PINNED_OPENSSL=ON`.
+  See the BitShares build tutorials (https://docs.bitshares.dev/en/master/bts_guide/tutorials/index.html)
+  for the remaining dependencies.
 
 ## Ongoing work: post-quantum migration
 - Plan: `POST_QUANTUM_MIGRATION.md` (review log: `POST_QUANTUM_REVIEWS.md`) in bitshares-core; fc-specific notes in `POST_QUANTUM.md`
@@ -18,8 +23,9 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   FIPS 206 (FN-DSA, once final), SP 800-227 (hybrid KEM), and the NIST IR 8547 timeline.
 - Consensus rules: every protocol change must sit behind a hardfork time
   (`libraries/chain/hardfork.d/`) and must not change how historical blocks validate.
-- Consensus-critical PQ verification must use the two pinned, vendored implementations, never
-  whatever system library version happens to be installed.
+- Consensus-critical PQ verification must use the two pinned implementations (vendored PQ
+  Code Package and the pinned OpenSSL release), never whatever system library version
+  happens to be installed.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned
