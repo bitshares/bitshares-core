@@ -4360,20 +4360,46 @@ namespace graphene { namespace net { namespace detail {
         // (it may not be due to ip address, but we'll detect that in the next step)
       }
 
-      _tcp_server.set_reuse_address();
-      try
+      // The port can still be taken between the check above and the call below (see the race
+      // described above). A failed attempt is therefore retried a few times on a fresh socket;
+      // after that, a node that may not wait falls back to a random port, as the check above
+      // would have done, and any other node reports the error as before.
+      // (fc does not allow yielding inside a catch block, hence the flag.)
+      constexpr uint32_t max_listen_attempts = 5;
+      for( uint32_t attempt = 1; ; ++attempt )
       {
-        if( listen_endpoint.get_address() != fc::ip::address() )
-          _tcp_server.listen( listen_endpoint );
-        else
-          _tcp_server.listen( listen_endpoint.port() );
-        _actual_listening_endpoint = _tcp_server.get_local_endpoint();
-        ilog( "listening for connections on endpoint ${endpoint} (our first choice)",
-              ( "endpoint", _actual_listening_endpoint ) );
-      }
-      catch ( fc::exception& e )
-      {
-        FC_RETHROW_EXCEPTION( e, error, "unable to listen on ${endpoint}", ("endpoint",listen_endpoint ) );
+        bool retry = false;
+        try
+        {
+          _tcp_server.set_reuse_address();
+          if( listen_endpoint.get_address() != fc::ip::address() )
+            _tcp_server.listen( listen_endpoint );
+          else
+            _tcp_server.listen( listen_endpoint.port() );
+          _actual_listening_endpoint = _tcp_server.get_local_endpoint();
+          ilog( "listening for connections on endpoint ${endpoint} (our first choice)",
+                ( "endpoint", _actual_listening_endpoint ) );
+          break;
+        }
+        catch ( fc::exception& e )
+        {
+          _tcp_server.close();
+          if( listen_endpoint.port() != 0 && attempt < max_listen_attempts )
+          {
+            wlog( "unable to listen on ${endpoint} (attempt ${n}), retrying",
+                  ( "endpoint", listen_endpoint )( "n", attempt ) );
+            retry = true;
+          }
+          else if( listen_endpoint.port() != 0 && !_node_configuration.wait_if_endpoint_is_busy )
+          {
+            wlog( "unable to listen on ${endpoint}, using a random port instead", ( "endpoint", listen_endpoint ) );
+            listen_endpoint.set_port( 0 );
+          }
+          else
+            FC_RETHROW_EXCEPTION( e, error, "unable to listen on ${endpoint}", ("endpoint",listen_endpoint ) );
+        }
+        if( retry )
+          fc::usleep( fc::milliseconds( 100 * attempt ) );
       }
     }
 
