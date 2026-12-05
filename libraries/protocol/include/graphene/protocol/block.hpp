@@ -26,6 +26,21 @@
 
 namespace graphene { namespace protocol {
 
+   /// The v2 signatures of one transaction of a block (BSIP PQ-A sections 4 and 5)
+   struct trx_v2_signatures
+   {
+      uint32_t              trx_in_block = 0;   ///< index into signed_block::transactions
+      vector<any_signature> signatures;
+   };
+
+   struct block_header_extensions
+   {
+      /// Segregated signatures of the v2 transactions in the block, strictly ordered by
+      /// trx_in_block (HF-PQ1). Part of the header, so the witness signature and the block id
+      /// cover them.
+      optional< vector<trx_v2_signatures> > v2_signatures;
+   };
+
    class block_header
    {
    public:
@@ -37,7 +52,8 @@ namespace graphene { namespace protocol {
       checksum_type                 transaction_merkle_root;
       // Note: when we need to add data to `extensions`, remember to review `database::_generate_block()`.
       //       More info in https://github.com/bitshares/bitshares-core/issues/1136
-      extensions_type               extensions;
+      /// Binary compatible with the former extensions_type while empty (a single zero byte)
+      extension<block_header_extensions> extensions;
 
       virtual ~block_header() = default;
 
@@ -66,12 +82,33 @@ namespace graphene { namespace protocol {
    public:
       const checksum_type& calculate_merkle_root()const;
       vector<processed_transaction> transactions;
+
+      /// Moves the v2 signatures of the transactions into the header extension (block producer).
+      void store_v2_signatures();
+
+      /// Checks the header extension (strict order, valid indexes, non-empty lists, no v1
+      /// signatures on v2 transactions) and copies it into the transactions' v2_signatures,
+      /// clearing them for all other transactions.
+      void attach_v2_signatures();
+
+      /// true if the header extension carries v2 signatures
+      bool has_v2_signatures()const;
    protected:
       mutable checksum_type   _calculated_merkle_root;
    };
 
 } } // graphene::protocol
 
+namespace fc {
+   /// Keep the JSON form of an empty block extension as before ("extensions": [])
+   template<>
+   void to_variant<graphene::protocol::block_header_extensions>(
+                    const graphene::protocol::extension<graphene::protocol::block_header_extensions>& value,
+                    fc::variant& var, uint32_t max_depth );
+}
+
+FC_REFLECT( graphene::protocol::trx_v2_signatures, (trx_in_block)(signatures) )
+FC_REFLECT( graphene::protocol::block_header_extensions, (v2_signatures) )
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block, (graphene::protocol::signed_block_header), (transactions) )

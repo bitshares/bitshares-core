@@ -49,5 +49,8 @@ namespace chain {
          bool                             _is_proposed_trx = false;
          bool                             skip_fee_schedule_check = false;
          bool                             skip_limit_order_price_check = false; // Used in limit_order_update_op
+         /// Post-quantum signature fee of a v2 transaction (BSIP PQ-A section 7), added to the
+         /// required fee of the first operation and then reset to zero
+         share_type                       pq_signature_fee = 0;
    };
 } } // namespace graphene::chain

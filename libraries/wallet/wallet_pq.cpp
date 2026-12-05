@@ -36,6 +36,7 @@
 #include <fc/io/raw.hpp>
 
 #include <graphene/protocol/account.hpp>
+#include <graphene/protocol/transaction_v2.hpp>
 
 #include "wallet_api_impl.hpp"
 #include <graphene/wallet/wallet.hpp>
@@ -383,6 +384,88 @@ string wallet_api::pq_decrypt_message( const string& role, uint32_t index, const
    string result( plain.begin(), plain.end() );
    wipe( plain );
    return result;
+}
+
+namespace {
+   struct add_to_fee
+   {
+      typedef void result_type;
+      share_type amount;
+      template<typename Op>
+      void operator()( Op& op )const
+      {
+         FC_ASSERT( op.fee.asset_id == asset_id_type(),
+                    "The post-quantum signature fee is added to the first operation's fee, which must be in the core asset" );
+         op.fee.amount += amount;
+      }
+   };
+}
+
+signed_transaction wallet_api::pq_set_dual_family_authority( const string& account, const string& role, uint32_t index,
+                                                             bool broadcast )const
+{
+   FC_ASSERT( role == "active" || role == "owner", "role must be active or owner" );
+   const auto keys = pq_get_dual_family_keys( role, index );
+   authority auth( 2, pq_commitment_key( keys[0].public_key ), 1, pq_commitment_key( keys[1].public_key ), 1 );
+
+   account_update_operation op;
+   op.account = my->get_account( account ).get_id();
+   if( role == "active" )
+      op.active = auth;
+   else
+      op.owner = auth;
+
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+}
+
+signed_transaction_v2 wallet_api::pq_sign_transaction_v2( transaction tx, const string& role, uint32_t index,
+                                                          bool broadcast )const
+{
+   FC_ASSERT( !tx.operations.empty(), "No operations" );
+   const auto keys = pq_get_dual_family_keys( role, index );
+   const auto params = my->_remote_db->get_global_properties().parameters;
+   const auto dyn = my->_remote_db->get_dynamic_global_properties();
+   if( tx.ref_block_num == 0 && tx.ref_block_prefix == 0 )
+      tx.set_reference_block( dyn.head_block_id );
+   if( tx.expiration == fc::time_point_sec() )
+      tx.set_expiration( dyn.time + fc::seconds( 30 ) );
+
+   // PQ-A section 7: the signature fee goes on top of the first operation's fee
+   if( params.extensions.value.pq_options.valid() )
+   {
+      std::map<fc::pq::scheme, uint32_t> per_scheme;
+      ++per_scheme[ keys[0].scheme ];
+      ++per_scheme[ keys[1].scheme ];
+      const share_type fee = pq_signature_fee( per_scheme, params.extensions.value.pq_options->signature_fees );
+      if( fee > 0 )
+         tx.operations.front().visit( add_to_fee{ fee } );
+   }
+   tx.validate();
+
+   signed_transaction_v2 result( tx );
+   const auto chain_id = my->_chain_id;
+   for( const auto& k : keys )
+      result.sign( my->pq_derive_signing_key( k.scheme, role, index ), chain_id );
+
+   if( broadcast )
+      my->_remote_net_broadcast->broadcast_transaction_v2( result );
+   return result;
+}
+
+signed_transaction_v2 wallet_api::pq_sign_builder_transaction_v2( transaction_handle_type handle, const string& role,
+                                                                  uint32_t index, bool broadcast )const
+{
+   return pq_sign_transaction_v2( preview_builder_transaction( handle ), role, index, broadcast );
+}
+
+transaction_id_type wallet_api::broadcast_transaction_v2( const signed_transaction_v2& tx )const
+{
+   my->_remote_net_broadcast->broadcast_transaction_v2( tx );
+   return tx.id();
 }
 
 } } // graphene::wallet

@@ -349,6 +349,14 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
 
 const flat_set<public_key_type>& signed_transaction::get_signature_keys( const chain_id_type& chain_id )const
 { try {
+   if( !v2_signatures.empty() )
+   {
+      // v2: all signatures are segregated and sign the v2 digest. Chain limits (count, size,
+      // disabled schemes) are checked by the database before the authority check.
+      FC_ASSERT( signatures.empty(), "A v2 transaction carries all signatures in v2_signatures" );
+      _signees = get_v2_signature_keys( *this, v2_signatures, chain_id, v2_signature_limits::unlimited() );
+      return _signees;
+   }
    auto d = sig_digest( chain_id );
    flat_set<public_key_type> result;
    for( const auto&  sig : signatures )

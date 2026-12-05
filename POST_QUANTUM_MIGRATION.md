@@ -831,7 +831,8 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     (the stcp ECDH is unauthenticated, as before), so this protects against "record now,
     decrypt later", not against an active man in the middle; identity pinning per peer would
     be needed for that. The transport stays AES-256-CBC without a MAC, as before.
-- Not done yet in Phase 2: offline signing of transactions (needs the v2 format of PQ-A).
+- Offline signing: `pq_sign_transaction_v2( tx, role, index, false )` returns a signed v2
+  transaction that can be carried to an online node and sent with `broadcast_transaction_v2`.
 - Timing on ARM64: the differences first seen on GitHub's ARM64 runners were analysed in fc
   (`POST_QUANTUM.md`): a measurement artifact for ML-KEM, and a by-design dependence on public
   values for SLH-DSA signing. No secret-dependent leak was found. An aarch64 review on
@@ -848,16 +849,27 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     `any_signature` entries (ECDSA or `pq_signature`), the v2 digest
     `SHA-256(chain_id ‖ "BTS-TX/v2" ‖ trx)`, key collection (limits first, then ECDSA, ML-DSA,
     SLH-DSA) and the unchanged authority check on the provided keys.
+  - v2 transactions in the chain: a v2 transaction keeps the v1 layout with empty
+    `signatures`; its signature list travels in memory with the transaction
+    (`signed_transaction::v2_signatures`) and is stored in the block header extension
+    `v2_signatures` (covered by the witness signature and the block id; the empty extension
+    serializes as before, so historical block ids do not change). Mempool, block production,
+    pop and fork switching carry the signatures. `pq_options` limits and the signature fee
+    (added to the first operation's required fee) are enforced. P2P message
+    `trx_message_v2` (1002), API `broadcast_transaction_v2[_synchronous]`, CLI wallet
+    `pq_set_dual_family_authority`, `pq_sign_transaction_v2`,
+    `pq_sign_builder_transaction_v2` (online and offline signing) and
+    `broadcast_transaction_v2`.
   - PQ-B hard limits 1 and 2: at most one family disabled; a committee proposal cannot add
     hash-based ids (checked at creation and execution).
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
-  - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests` and
-    `confidential_tests/confidential_disabled_after_pq1`.
-  - Not done yet: v2 transactions in blocks, storage, P2P v2 messages and APIs, v2 blocks,
-    wiring the dual-family check into account updates, charging the signature fee,
-    owner-change delays, the HF-PQ1 history checkpoint, the PQ-B fee cap and fast path, and
-    witness PQ signing keys.
+  - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
+    `pq_chain_v2_tests` and `confidential_tests/confidential_disabled_after_pq1`;
+    `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
+  - Not done yet: witness PQ signing keys (v2 blocks), owner-change delays and the history
+    anchor (PQ-C), the PQ-B fee cap, canaries and fast path, parallel signature
+    pre-computation for v2 transactions in blocks.
 
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
 standard yet), the rest of HF-PQ1 listed above, and Phases 4–6 (HF-PQ1b, HF-PQ2, HF-PQ3).

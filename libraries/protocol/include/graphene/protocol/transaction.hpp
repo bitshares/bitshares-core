@@ -23,6 +23,7 @@
  */
 #pragma once
 #include <graphene/protocol/operations.hpp>
+#include <graphene/protocol/pq.hpp>
 
 namespace graphene { namespace protocol {
    struct predicate_result;
@@ -216,11 +217,21 @@ namespace graphene { namespace protocol {
       /** Signatures */
       vector<signature_type> signatures;
 
+      /**
+       * v2 signatures (BSIP PQ-A section 4) over v2_sig_digest(). A v2 transaction has an empty
+       * @ref signatures field and at least one entry here. This field is not part of the v1
+       * wire format: blocks carry it in the block header extension, P2P and APIs carry it in
+       * signed_transaction_v2.
+       */
+      vector<any_signature> v2_signatures;
+
+      bool is_v2()const { return !v2_signatures.empty(); }
+
       /** Removes all operations and signatures */
-      void clear() { operations.clear(); signatures.clear(); }
+      void clear() { operations.clear(); signatures.clear(); v2_signatures.clear(); }
 
       /** Removes all signatures */
-      void clear_signatures() { signatures.clear(); }
+      void clear_signatures() { signatures.clear(); v2_signatures.clear(); }
    protected:
       /** Public keys extracted from signatures */
       mutable flat_set<public_key_type> _signees;
@@ -275,6 +286,34 @@ namespace graphene { namespace protocol {
                           bool allow_committee = false,
                           const flat_set<account_id_type>& active_approvals = flat_set<account_id_type>(),
                           const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>() );
+
+   /// Limits for the signatures of a v2 transaction, from pq_chain_options (PQ-A section 4).
+   struct v2_signature_limits
+   {
+      uint16_t          max_pq_signatures = 16;
+      uint32_t          max_signature_bytes = 65536;
+      flat_set<uint8_t> disabled_pq_schemes;
+
+      static v2_signature_limits from_options( const fc::optional<pq_chain_options>& o );
+      /// No count or size limit and no disabled scheme, for checks that already ran
+      static v2_signature_limits unlimited();
+   };
+
+   /// SHA-256( chain_id || "BTS-TX/v2" || pack(trx) )
+   digest_type v2_sig_digest( const transaction& trx, const chain_id_type& chain_id );
+
+   /// Cheap checks of a v2 signature list: not empty, count and size limits, structure of each
+   /// pq_signature, no disabled scheme.
+   void validate_v2_signatures( const vector<any_signature>& sigs, const v2_signature_limits& limits );
+
+   /**
+    * Keys provided by v2 signatures: validate_v2_signatures(), then ECDSA recovery, then ML-DSA,
+    * then SLH-DSA verification (cheap before expensive). Throws tx_duplicate_sig for a key
+    * provided twice and tx_irrelevant_sig for a post-quantum signature that does not verify.
+    */
+   flat_set<public_key_type> get_v2_signature_keys( const transaction& trx, const vector<any_signature>& sigs,
+                                                    const chain_id_type& chain_id,
+                                                    const v2_signature_limits& limits );
 
    /**
     *  @brief captures the result of evaluating the operations contained in the transaction

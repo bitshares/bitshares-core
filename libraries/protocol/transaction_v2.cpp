@@ -26,6 +26,8 @@
 
 #include <fc/io/raw.hpp>
 
+#include <limits>
+
 namespace graphene { namespace protocol {
 
 namespace {
@@ -44,13 +46,107 @@ v2_signature_limits v2_signature_limits::from_options( const fc::optional<pq_cha
    return l;
 }
 
-digest_type signed_transaction_v2::sig_digest_v2( const chain_id_type& chain_id )const
+v2_signature_limits v2_signature_limits::unlimited()
+{
+   v2_signature_limits l;
+   l.max_pq_signatures = std::numeric_limits<uint16_t>::max();
+   l.max_signature_bytes = std::numeric_limits<uint32_t>::max();
+   return l;
+}
+
+digest_type v2_sig_digest( const transaction& trx, const chain_id_type& chain_id )
 {
    digest_type::encoder enc;
    fc::raw::pack( enc, chain_id );
    enc.write( v2_domain, sizeof( v2_domain ) - 1 );
-   fc::raw::pack( enc, static_cast<const transaction&>( *this ) );
+   fc::raw::pack( enc, trx );
    return enc.result();
+}
+
+void validate_v2_signatures( const vector<any_signature>& sigs, const v2_signature_limits& limits )
+{
+   FC_ASSERT( !sigs.empty(), "A v2 transaction needs at least one signature" );
+   uint32_t pq_count = 0;
+   for( const auto& s : sigs )
+      if( s.is_type<pq_signature>() )
+         ++pq_count;
+   FC_ASSERT( pq_count <= limits.max_pq_signatures, "Too many post-quantum signatures: ${n} > ${max}",
+              ("n", pq_count)("max", limits.max_pq_signatures) );
+   const uint64_t bytes = fc::raw::pack_size( sigs );
+   FC_ASSERT( bytes <= limits.max_signature_bytes, "Signatures too large: ${n} > ${max} bytes",
+              ("n", bytes)("max", limits.max_signature_bytes) );
+   for( const auto& s : sigs )
+   {
+      if( !s.is_type<pq_signature>() )
+         continue;
+      const auto& p = s.get<pq_signature>();
+      p.validate();
+      FC_ASSERT( limits.disabled_pq_schemes.count( static_cast<uint8_t>( p.public_key.get_scheme() ) ) == 0,
+                 "Signature of disabled post-quantum scheme ${s}",
+                 ("s", fc::pq::get_scheme_info( p.public_key.get_scheme() ).name) );
+   }
+}
+
+flat_set<public_key_type> get_v2_signature_keys( const transaction& trx, const vector<any_signature>& sigs,
+                                                 const chain_id_type& chain_id,
+                                                 const v2_signature_limits& limits )
+{ try {
+   validate_v2_signatures( sigs, limits );
+
+   const digest_type d = v2_sig_digest( trx, chain_id );
+   flat_set<public_key_type> result;
+   auto add = [&result]( const public_key_type& k ) {
+      GRAPHENE_ASSERT( result.insert( k ).second, tx_duplicate_sig, "Duplicate Signature detected" );
+   };
+
+   // ECDSA, then lattice, then hash-based: cheapest verification first
+   for( const auto& s : sigs )
+      if( s.is_type<signature_type>() )
+         add( fc::ecc::public_key( s.get<signature_type>(), d ) );
+   for( const auto fam : { fc::pq::family::lattice, fc::pq::family::hash_based } )
+   {
+      for( const auto& s : sigs )
+      {
+         if( !s.is_type<pq_signature>() )
+            continue;
+         const auto& p = s.get<pq_signature>();
+         if( fc::pq::get_scheme_info( p.public_key.get_scheme() ).fam != fam )
+            continue;
+         const auto k = p.provided_key( d, limits.disabled_pq_schemes );
+         GRAPHENE_ASSERT( k.valid(), tx_irrelevant_sig, "Invalid post-quantum signature" );
+         add( *k );
+      }
+   }
+   return result;
+} FC_CAPTURE_AND_RETHROW() }
+
+std::map<fc::pq::scheme, uint32_t> pq_signatures_per_scheme( const vector<any_signature>& sigs )
+{
+   std::map<fc::pq::scheme, uint32_t> result;
+   for( const auto& s : sigs )
+      if( s.is_type<pq_signature>() )
+         ++result[ s.get<pq_signature>().public_key.get_scheme() ];
+   return result;
+}
+
+signed_transaction_v2 signed_transaction_v2::from_signed_transaction( const signed_transaction& trx )
+{
+   FC_ASSERT( trx.signatures.empty(), "Not a v2 transaction: it has v1 signatures" );
+   signed_transaction_v2 result( static_cast<const transaction&>( trx ) );
+   result.signatures = trx.v2_signatures;
+   return result;
+}
+
+signed_transaction signed_transaction_v2::to_signed_transaction()const
+{
+   signed_transaction result( static_cast<const transaction&>( *this ) );
+   result.v2_signatures = signatures;
+   return result;
+}
+
+digest_type signed_transaction_v2::sig_digest_v2( const chain_id_type& chain_id )const
+{
+   return v2_sig_digest( *this, chain_id );
 }
 
 void signed_transaction_v2::sign( const private_key_type& key, const chain_id_type& chain_id )
@@ -74,64 +170,14 @@ uint64_t signed_transaction_v2::signature_bytes()const
 
 std::map<fc::pq::scheme, uint32_t> signed_transaction_v2::pq_signatures_per_scheme()const
 {
-   std::map<fc::pq::scheme, uint32_t> result;
-   for( const auto& s : signatures )
-      if( s.is_type<pq_signature>() )
-         ++result[ s.get<pq_signature>().public_key.get_scheme() ];
-   return result;
+   return graphene::protocol::pq_signatures_per_scheme( signatures );
 }
 
 flat_set<public_key_type> signed_transaction_v2::get_signature_keys( const chain_id_type& chain_id,
                                                                      const v2_signature_limits& limits )const
-{ try {
-   // 1. sizes and counts, before any cryptography
-   uint32_t pq_count = 0;
-   for( const auto& s : signatures )
-      if( s.is_type<pq_signature>() )
-         ++pq_count;
-   FC_ASSERT( pq_count <= limits.max_pq_signatures, "Too many post-quantum signatures: ${n} > ${max}",
-              ("n", pq_count)("max", limits.max_pq_signatures) );
-   FC_ASSERT( signature_bytes() <= limits.max_signature_bytes, "Signatures too large: ${n} > ${max} bytes",
-              ("n", signature_bytes())("max", limits.max_signature_bytes) );
-
-   // 2. structure and disabled schemes
-   for( const auto& s : signatures )
-   {
-      if( !s.is_type<pq_signature>() )
-         continue;
-      const auto& p = s.get<pq_signature>();
-      p.validate();
-      FC_ASSERT( limits.disabled_pq_schemes.count( static_cast<uint8_t>( p.public_key.get_scheme() ) ) == 0,
-                 "Signature of disabled post-quantum scheme ${s}",
-                 ("s", fc::pq::get_scheme_info( p.public_key.get_scheme() ).name) );
-   }
-
-   const digest_type d = sig_digest_v2( chain_id );
-   flat_set<public_key_type> result;
-   auto add = [&result]( const public_key_type& k ) {
-      GRAPHENE_ASSERT( result.insert( k ).second, tx_duplicate_sig, "Duplicate Signature detected" );
-   };
-
-   // 3. ECDSA, 4. lattice, 5. hash-based: cheapest verification first
-   for( const auto& s : signatures )
-      if( s.is_type<signature_type>() )
-         add( fc::ecc::public_key( s.get<signature_type>(), d ) );
-   for( const auto fam : { fc::pq::family::lattice, fc::pq::family::hash_based } )
-   {
-      for( const auto& s : signatures )
-      {
-         if( !s.is_type<pq_signature>() )
-            continue;
-         const auto& p = s.get<pq_signature>();
-         if( fc::pq::get_scheme_info( p.public_key.get_scheme() ).fam != fam )
-            continue;
-         const auto k = p.provided_key( d, limits.disabled_pq_schemes );
-         GRAPHENE_ASSERT( k.valid(), tx_irrelevant_sig, "Invalid post-quantum signature" );
-         add( *k );
-      }
-   }
-   return result;
-} FC_CAPTURE_AND_RETHROW() }
+{
+   return get_v2_signature_keys( *this, signatures, chain_id, limits );
+}
 
 void signed_transaction_v2::verify_authority( const chain_id_type& chain_id, const v2_signature_limits& limits,
                                               const std::function<const authority*(account_id_type)>& get_active,

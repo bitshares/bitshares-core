@@ -287,7 +287,10 @@ namespace graphene { namespace net {
         virtual void  broadcast( const message& item_to_broadcast ) const;
         virtual void  broadcast_transaction( const signed_transaction& trx ) const
         {
-           broadcast( trx_message(trx) );
+           if( trx.is_v2() )
+              broadcast( trx_message_v2( graphene::protocol::signed_transaction_v2::from_signed_transaction( trx ) ) );
+           else
+              broadcast( trx_message(trx) );
         }
 
         /**

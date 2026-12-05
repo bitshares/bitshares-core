@@ -84,6 +84,9 @@ namespace graphene { namespace protocol {
       { return a.public_key == b.public_key && a.signature == b.signature; }
    };
 
+   /// One entry of a v2 transaction's or block's signature list (PQ-A section 4)
+   typedef fc::static_variant< signature_type, pq_signature > any_signature;
+
    /**
     * Dual-family rule (PQ-A section 6), a linear sufficient condition: an authority is
     * dual-family if neither the lattice family alone nor the hash-based family alone can

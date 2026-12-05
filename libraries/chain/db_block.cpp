@@ -23,6 +23,7 @@
  */
 
 #include <graphene/chain/database.hpp>
+#include <graphene/protocol/transaction_v2.hpp>
 #include <graphene/chain/db_with.hpp>
 #include <graphene/chain/hardfork.hpp>
 
@@ -270,7 +271,8 @@ void database::update_witnesses( fork_item& fork_entry )const
 processed_transaction database::push_transaction( const precomputable_transaction& trx, uint32_t skip )
 { try {
    // see https://github.com/bitshares/bitshares-core/issues/1573
-   FC_ASSERT( fc::raw::pack_size( trx ) < (1024 * 1024), "Transaction exceeds maximum transaction size." );
+   FC_ASSERT( fc::raw::pack_size( trx ) + fc::raw::pack_size( trx.v2_signatures ) < (1024 * 1024),
+              "Transaction exceeds maximum transaction size." );
    processed_transaction result;
    detail::with_skip_flags( *this, skip, [&]()
    {
@@ -447,9 +449,17 @@ signed_block database::_generate_block(
    _pending_tx_session = _undo_db.start_undo_session();
 
    uint64_t postponed_tx_count = 0;
+   bool has_v2_transactions = false;
+   // v2 signatures go into the block header extension: count them with their transaction.
+   // 8 bytes once for the extension's count, index and vector length.
+   auto v2_size = [&has_v2_transactions]( const processed_transaction& t ) -> size_t {
+      if( !t.is_v2() )
+         return 0;
+      return fc::raw::pack_size( trx_v2_signatures{ 0, t.v2_signatures } ) + ( has_v2_transactions ? 0 : 8 );
+   };
    for( const processed_transaction& tx : _pending_tx )
    {
-      size_t new_total_size = total_block_size + fc::raw::pack_size( tx );
+      size_t new_total_size = total_block_size + fc::raw::pack_size( tx ) + v2_size( tx );
 
       // postpone transaction if it would make block too big
       if( new_total_size > maximum_block_size )
@@ -469,7 +479,7 @@ signed_block database::_generate_block(
          // We have to recompute pack_size(ptx) because it may be different
          // than pack_size(tx) (i.e. if one or more results increased
          // their size)
-         new_total_size = total_block_size + fc::raw::pack_size( ptx );
+         new_total_size = total_block_size + fc::raw::pack_size( ptx ) + v2_size( ptx );
          // postpone transaction if it would make block too big
          if( new_total_size > maximum_block_size )
          {
@@ -480,6 +490,7 @@ signed_block database::_generate_block(
          temp_session.merge();
 
          total_block_size = new_total_size;
+         has_v2_transactions = has_v2_transactions || ptx.is_v2();
          pending_block.transactions.push_back( ptx );
       }
       catch ( const fc::exception& e )
@@ -502,6 +513,7 @@ signed_block database::_generate_block(
    // However, the push_block() call below will re-create the
    // _pending_tx_session.
 
+   pending_block.store_v2_signatures();
    pending_block.previous = head_block_id();
    pending_block.timestamp = when;
    pending_block.transaction_merkle_root = pending_block.calculate_merkle_root();
@@ -533,9 +545,11 @@ void database::pop_block()
       FC_ASSERT( fork_db_head, "Trying to pop() block that's not in fork database!?" );
    }
    pop_undo();
+   signed_block popped( fork_db_head->data );
+   popped.attach_v2_signatures();   // keep v2 signatures with the transactions that go back to pending
    _popped_tx.insert( _popped_tx.begin(),
-                      fork_db_head->data.transactions.begin(),
-                      fork_db_head->data.transactions.end() );
+                      popped.transactions.begin(),
+                      popped.transactions.end() );
 } FC_CAPTURE_AND_RETHROW() } // GCOVR_EXCL_LINE
 
 void database::clear_pending()
@@ -626,6 +640,11 @@ void database::_apply_block( const signed_block& next_block )
    _issue_453_affected_assets.clear();
 
    signed_block processed_block( next_block ); // make a copy
+   if( processed_block.has_v2_signatures() )
+   {
+      FC_ASSERT( HARDFORK_PQ1_PASSED( head_block_time() ), "v2 transactions are not allowed before HF-PQ1" );
+   }
+   processed_block.attach_v2_signatures(); // also clears any v2 signatures not backed by the header
    for( auto& trx : processed_block.transactions )
    {
       /* We do not need to push the undo state for each transaction
@@ -713,6 +732,18 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    transaction_evaluation_state eval_state(this);
    const chain_parameters& chain_parameters = get_global_properties().parameters;
    eval_state._trx = &trx;
+
+   if( trx.is_v2() )
+   {
+      // BSIP PQ-A sections 4 and 7: v2 transactions from HF-PQ1 on, chain limits, signature fee
+      FC_ASSERT( HARDFORK_PQ1_PASSED( head_block_time() ), "v2 transactions are not allowed before HF-PQ1" );
+      FC_ASSERT( trx.signatures.empty(), "A v2 transaction carries all signatures in v2_signatures" );
+      const auto& pq_options = chain_parameters.extensions.value.pq_options;
+      validate_v2_signatures( trx.v2_signatures, v2_signature_limits::from_options( pq_options ) );
+      if( pq_options.valid() )
+         eval_state.pq_signature_fee = pq_signature_fee( pq_signatures_per_scheme( trx.v2_signatures ),
+                                                         pq_options->signature_fees );
+   }
 
    if( 0 == (skip & skip_transaction_signatures) )
    {

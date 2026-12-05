@@ -934,6 +934,54 @@ class wallet_api
        */
       string pq_decrypt_message( const string& role, uint32_t index, const string& sealed_message )const;
 
+      /** Set an account's active or owner authority to the dual-family key pair of
+       * pq_get_dual_family_keys( role, index ) (2-of-2, one lattice and one hash-based key).
+       * Signed with the account's current keys in this wallet. After this, the account signs with
+       * v2 transactions only (from HF-PQ1 on).
+       *
+       * @param account the account name or id
+       * @param role "active" or "owner"
+       * @param index key index
+       * @param broadcast true to broadcast the transaction
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_dual_family_authority( const string& account, const string& role, uint32_t index,
+                                                       bool broadcast )const;
+
+      /** Sign a transaction as v2 (BSIP PQ-A) with the dual-family key pair of a role. Sets the
+       * reference block and expiration if missing, and adds the post-quantum signature fee of the
+       * chain parameters to the first operation's fee (which must be paid in the core asset).
+       * With broadcast = false this is offline signing: broadcast the result later with
+       * broadcast_transaction_v2.
+       *
+       * @param tx the transaction (operations with fees set)
+       * @param role the role of the keys, e.g. active
+       * @param index key index
+       * @param broadcast true to broadcast the transaction
+       * @return the signed v2 transaction
+       */
+      signed_transaction_v2 pq_sign_transaction_v2( transaction tx, const string& role, uint32_t index,
+                                                    bool broadcast )const;
+
+      /** Like pq_sign_transaction_v2, for a builder transaction (fees set with
+       * set_fees_on_builder_transaction).
+       *
+       * @param handle the builder transaction handle
+       * @param role the role of the keys
+       * @param index key index
+       * @param broadcast true to broadcast the transaction
+       * @return the signed v2 transaction
+       */
+      signed_transaction_v2 pq_sign_builder_transaction_v2( transaction_handle_type handle, const string& role,
+                                                            uint32_t index, bool broadcast )const;
+
+      /** Broadcast a v2 transaction signed earlier (e.g. offline).
+       *
+       * @param tx the signed v2 transaction
+       * @return the transaction id
+       */
+      transaction_id_type broadcast_transaction_v2( const signed_transaction_v2& tx )const;
+
       /** Sign a message using an account's memo key. The signature is generated as in
        *    https://github.com/xeroc/python-graphenelib/blob/d9634d74/graphenecommon/message.py#L64 .
        *
@@ -2073,6 +2121,10 @@ FC_API( graphene::wallet::wallet_api,
         (pq_get_hybrid_public_key)
         (pq_encrypt_message)
         (pq_decrypt_message)
+        (pq_set_dual_family_authority)
+        (pq_sign_transaction_v2)
+        (pq_sign_builder_transaction_v2)
+        (broadcast_transaction_v2)
         (sign_message)
         (verify_message)
         (verify_signed_message)

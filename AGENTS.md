@@ -54,6 +54,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   - Every new chain parameter goes into `chain_parameters::ext` with a validation in
     `chain_parameters::validate` and a hardfork guard in `proposal_evaluator.cpp`.
   - New consensus behaviour needs tests before, at and after the hardfork time.
+  - v2 transactions: `signed_transaction::v2_signatures` is in memory only. Anything that
+    serializes a transaction in the v1 layout drops it: use `signed_transaction_v2` on the
+    wire and the block header extension in blocks. Any code path that takes transactions out
+    of a block (pop, fork switch, re-apply) must call `signed_block::attach_v2_signatures()`;
+    `database::_apply_block` does this itself and treats the header as the only source.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned

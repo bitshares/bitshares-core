@@ -118,19 +118,27 @@ struct signed_transaction_v2 : transaction {
 
 ## 5. v2 blocks
 
-- `signed_block_header_v2` carries a vector of `any_signature` for the witness, so that a
-  witness with a dual-family signing authority signs with both keys.
+- **Transactions in blocks:** a v2 transaction is stored in `signed_block::transactions` in the
+  v1 layout with an empty `signatures` field. Its `any_signature` list is stored in the block
+  header extension `v2_signatures`: a list of `{trx_in_block, signatures}`, strictly ordered
+  by `trx_in_block`, each list non-empty, each index pointing at a transaction without v1
+  signatures. A block with this extension before HF-PQ1 is invalid.
+- Because the extension is part of the header, the witness signature and the **block id**
+  cover the signatures; `transaction_merkle_root` keeps covering the transactions (now
+  without the segregated signatures). The empty extension serializes as before (one zero
+  byte), so all historical block ids stay the same, and its JSON form stays `[]`.
+- **P2P:** new message type `trx_message_v2` (1002) carries `signed_transaction_v2`;
+  `block_message` is unchanged. **API:** `broadcast_transaction_v2` and
+  `broadcast_transaction_v2_synchronous`.
 - `witness_object` gains an optional `pq_signing_keys` extension (commitments). A witness
-  with PQ signing keys MUST sign with all of them.
-- **Block id:** `SHA-256(pack(header without signatures))` with the block number in the
-  first four bytes, as today.
-- `transaction_merkle_root` covers transaction ids (without signatures). A new
-  `signature_merkle_root` covers the signatures of all transactions in block order.
-- **Pruning:** nodes MAY drop signatures of irreversible blocks older than a configurable
-  age. Validated state never depends on pruned data. At least five independent public
-  archive nodes are a deployment requirement (plan §6.4).
-- P2P: new message types `trx_message_v2` and `block_message_v2`; `MAX_MESSAGE_SIZE` in
-  `net/config.hpp` is raised in a release **before** HF-PQ1 activates.
+  with PQ signing keys MUST also sign the block with all of them (*not implemented yet*).
+- **Pruning:** keeping the signatures in the header means they cannot be pruned without
+  changing block ids. This trades the pruning option of an earlier draft
+  (`signature_merkle_root` plus a separate signature section) for a much smaller change to
+  block storage, P2P and APIs. If pruning becomes necessary, a later hardfork can move the
+  signatures out of the header behind a merkle root.
+- `MAX_MESSAGE_SIZE` in `net/config.hpp` (2 MiB) is above the default `maximum_block_size`;
+  raise both together if needed.
 
 ## 6. Dual-family authorities
 
@@ -225,9 +233,10 @@ replaced once a date is scheduled): commitments and their text form, `pq_signatu
 dual-family check (section 6), the signature fee calculation (section 7), section 8 and the
 chain parameters (section 9) and the protocol type `signed_transaction_v2` (section 4: v2
 digest, key collection with limits and verification order, authority check), all with unit
-tests. Not implemented yet: v2 transactions in blocks, the database, P2P and the APIs,
-v2 blocks (section 5), wiring the dual-family check into authority updates, charging
-the signature fee, the PQ-B fee cap and fast path.
+tests. v2 transactions are wired into the chain (blocks, mempool, pop and fork switching,
+signature fee and limits), P2P (`trx_message_v2`), the network broadcast API and the CLI
+wallet (dual-family authority setup, online and offline v2 signing). Not implemented yet:
+witness PQ signing keys (section 5), the PQ-B fee cap and fast path.
 
 # Copyright
 

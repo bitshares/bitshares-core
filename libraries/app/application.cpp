@@ -707,8 +707,17 @@ bool application_impl::handle_block(const graphene::net::block_message& blk_msg,
          // during sync, it is unlikely that we'll see any old
          contained_transaction_msg_ids.reserve( contained_transaction_msg_ids.size()
                                                     + blk_msg.block.transactions.size() );
-         for (const processed_transaction& ptrx : blk_msg.block.transactions)
+         signed_block with_v2( blk_msg.block );
+         with_v2.attach_v2_signatures();
+         for (const processed_transaction& ptrx : with_v2.transactions)
          {
+            if( ptrx.is_v2() )
+            {
+               graphene::net::trx_message_v2 transaction_message(
+                     graphene::protocol::signed_transaction_v2::from_signed_transaction( ptrx ) );
+               contained_transaction_msg_ids.emplace_back(graphene::net::message(transaction_message).id());
+               continue;
+            }
             graphene::net::trx_message transaction_message(ptrx);
             contained_transaction_msg_ids.emplace_back(graphene::net::message(transaction_message).id());
          }
@@ -751,6 +760,12 @@ void application_impl::handle_transaction(const graphene::net::trx_message& tran
 
 void application_impl::handle_message(const message& message_to_process)
 {
+   if( message_to_process.msg_type.value() == graphene::net::trx_message_v2_type )
+   {
+      const auto v2 = message_to_process.as<graphene::net::trx_message_v2>();
+      handle_transaction( graphene::net::trx_message( v2.trx.to_signed_transaction() ) );
+      return;
+   }
    // not a transaction, not a block
    FC_THROW( "Invalid Message Type" );
 }
@@ -835,7 +850,10 @@ message application_impl::get_item(const item_id& id)
       // ilog("Serving up block #${num}", ("num", opt_block->block_num()));
       return block_message(std::move(*opt_block));
    }
-   return trx_message( _chain_db->get_recent_transaction( id.item_hash ) );
+   const auto& trx = _chain_db->get_recent_transaction( id.item_hash );
+   if( id.item_type == graphene::net::trx_message_v2_type )
+      return graphene::net::trx_message_v2( graphene::protocol::signed_transaction_v2::from_signed_transaction( trx ) );
+   return trx_message( trx );
 } FC_CAPTURE_AND_RETHROW( (id) ) } // GCOVR_EXCL_LINE
 
 chain_id_type application_impl::get_chain_id() const

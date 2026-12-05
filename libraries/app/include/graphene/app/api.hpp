@@ -26,6 +26,7 @@
 #include <graphene/app/database_api.hpp>
 
 #include <graphene/protocol/types.hpp>
+#include <graphene/protocol/transaction_v2.hpp>
 
 #include <graphene/market_history/market_history_plugin.hpp>
 #include <graphene/grouped_orders/grouped_orders_plugin.hpp>
@@ -366,6 +367,19 @@ namespace graphene { namespace app {
           * @return info about the block including the transaction
           */
          fc::variant broadcast_transaction_synchronous(const precomputable_transaction& trx);
+
+         /**
+          * @brief Broadcast a v2 transaction (BSIP PQ-A, from HF-PQ1) with segregated ECDSA and / or
+          *        post-quantum signatures over the v2 digest
+          * @param trx The transaction to broadcast
+          */
+         void broadcast_transaction_v2( const signed_transaction_v2& trx );
+
+         /** Like broadcast_transaction_synchronous, for a v2 transaction.
+          * @param trx the transaction
+          * @return info about the block including the transaction
+          */
+         fc::variant broadcast_transaction_v2_synchronous( const signed_transaction_v2& trx );
 
          /**
           * @brief Broadcast a signed block to the network
@@ -864,6 +878,8 @@ FC_API(graphene::app::network_broadcast_api,
        (broadcast_transaction)
        (broadcast_transaction_with_callback)
        (broadcast_transaction_synchronous)
+       (broadcast_transaction_v2)
+       (broadcast_transaction_v2_synchronous)
        (broadcast_block)
      )
 FC_API(graphene::app::network_node_api,

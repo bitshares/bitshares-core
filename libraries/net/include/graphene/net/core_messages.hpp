@@ -23,6 +23,7 @@
  */
 #pragma once
 
+#include <graphene/protocol/transaction_v2.hpp>
 #include <graphene/net/config.hpp>
 
 #include <fc/crypto/ripemd160.hpp>
@@ -68,6 +69,7 @@ namespace graphene { namespace net {
   {
     trx_message_type                             = 1000,
     block_message_type                           = 1001,
+    trx_message_v2_type                          = 1002,  ///< v2 transaction (BSIP PQ-A), from HF-PQ1
     core_message_type_first                      = 5000,
     item_ids_inventory_message_type              = 5001,
     blockchain_item_ids_inventory_message_type   = 5002,
@@ -102,6 +104,24 @@ namespace graphene { namespace net {
         trx(signed_trx)
       {}
    };
+
+   /// v2 transaction with segregated signatures (BSIP PQ-A section 4)
+   struct trx_message_v2
+   {
+      static const core_message_type_enum type;
+
+      graphene::protocol::signed_transaction_v2 trx;
+      trx_message_v2() = default;
+      explicit trx_message_v2(const graphene::protocol::signed_transaction_v2& signed_trx) :
+        trx(signed_trx)
+      {}
+   };
+
+   /// true for the item types that carry a transaction
+   inline bool is_transaction_item_type( uint32_t item_type )
+   {
+      return item_type == trx_message_type || item_type == trx_message_v2_type;
+   }
 
    struct block_message
    {
@@ -428,6 +448,7 @@ namespace graphene { namespace net {
 FC_REFLECT_ENUM( graphene::net::core_message_type_enum,
                  (trx_message_type)
                  (block_message_type)
+                 (trx_message_v2_type)
                  (core_message_type_first)
                  (item_ids_inventory_message_type)
                  (blockchain_item_ids_inventory_message_type)
@@ -468,6 +489,7 @@ FC_REFLECT_ENUM(graphene::net::firewall_check_result, (unable_to_check)
 
 FC_REFLECT_TYPENAME( graphene::net::trx_message )
 FC_REFLECT_TYPENAME( graphene::net::block_message )
+FC_REFLECT_TYPENAME( graphene::net::trx_message_v2 )
 FC_REFLECT_TYPENAME( graphene::net::item_id )
 FC_REFLECT_TYPENAME( graphene::net::item_ids_inventory_message )
 FC_REFLECT_TYPENAME( graphene::net::blockchain_item_ids_inventory_message )
@@ -492,6 +514,7 @@ FC_REFLECT_TYPENAME( graphene::net::get_current_connections_reply_message )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::trx_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::block_message )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::trx_message_v2 )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::item_id )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::item_ids_inventory_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::blockchain_item_ids_inventory_message )

@@ -2503,6 +2503,85 @@ BOOST_FIXTURE_TEST_CASE( cli_pq_hybrid_messages, cli_fixture )
    }
 }
 
+BOOST_FIXTURE_TEST_CASE( cli_pq_v2_transactions, cli_fixture )
+{
+   try
+   {
+      INVOKE(upgrade_nathan_account);   // imports nathan's balance
+      auto& w = *con.wallet_api_ptr;
+      w.pq_create_master_seed( false );
+
+      auto core_balance = [&w]( const string& account ) -> int64_t {
+         for( const auto& b : w.list_account_balances( account ) )
+            if( b.asset_id == asset_id_type() )
+               return b.amount.value;
+         return 0;
+      };
+
+      BOOST_TEST_MESSAGE( "Give nathan a dual-family active authority (signed with the legacy owner key)" );
+      w.pq_set_dual_family_authority( "nathan", "active", 0, true );
+      BOOST_CHECK( generate_block( app1 ) );
+      const auto keys = w.pq_get_dual_family_keys( "active", 0 );
+      const auto nathan = w.get_account( "nathan" );
+      BOOST_CHECK( nathan.active.key_auths.count( pq_commitment_key( keys[0].public_key ) ) );
+      BOOST_CHECK( nathan.active.key_auths.count( pq_commitment_key( keys[1].public_key ) ) );
+      BOOST_CHECK_EQUAL( nathan.active.weight_threshold, 2u );
+
+      transfer_operation op;
+      op.from = nathan.get_id();
+      op.to = w.get_account( "init0" ).get_id();
+      op.amount = asset( 12345 );
+
+      BOOST_TEST_MESSAGE( "v2 transactions are refused before HF-PQ1" );
+      {
+         auto handle = w.begin_builder_transaction();
+         w.add_operation_to_builder_transaction( handle, op );
+         w.set_fees_on_builder_transaction( handle, "1.3.0" );
+         BOOST_CHECK_THROW( w.pq_sign_builder_transaction_v2( handle, "active", 0, true ), fc::exception );
+      }
+
+      generate_blocks( app1, HARDFORK_PQ1_TIME );
+      BOOST_CHECK( generate_block( app1 ) );
+
+      BOOST_TEST_MESSAGE( "Transfer with a v2 transaction from the builder" );
+      const int64_t before = core_balance( "init0" );
+      {
+         auto handle = w.begin_builder_transaction();
+         w.add_operation_to_builder_transaction( handle, op );
+         w.set_fees_on_builder_transaction( handle, "1.3.0" );
+         const auto signed_v2 = w.pq_sign_builder_transaction_v2( handle, "active", 0, true );
+         BOOST_CHECK_EQUAL( signed_v2.signatures.size(), 2u );
+      }
+      BOOST_CHECK( generate_block( app1 ) );
+      BOOST_CHECK_EQUAL( core_balance( "init0" ), before + 12345 );
+
+      BOOST_TEST_MESSAGE( "Offline signing, broadcast later" );
+      {
+         signed_transaction tx;
+         op.amount = asset( 111 );
+         tx.operations.push_back( op );
+         for( auto& o : tx.operations )
+            app1->chain_database()->current_fee_schedule().set_fee( o );
+         const auto offline = w.pq_sign_transaction_v2( tx, "active", 0, false );
+         BOOST_CHECK( !offline.signatures.empty() );
+         // the JSON form survives a round trip, as when it is carried to an online computer
+         const auto carried = fc::json::from_string( fc::json::to_string( offline ) )
+               .as<signed_transaction_v2>( GRAPHENE_MAX_NESTED_OBJECTS );
+         BOOST_CHECK( w.broadcast_transaction_v2( carried ) == offline.id() );
+      }
+      BOOST_CHECK( generate_block( app1 ) );
+      BOOST_CHECK_EQUAL( core_balance( "init0" ), before + 12345 + 111 );
+
+      // Note: nathan's owner authority is still the legacy key, and an owner authority can also
+      // satisfy active requirements; pq_set_dual_family_authority( ..., "owner", ... ) closes that.
+   }
+   catch( fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
 BOOST_FIXTURE_TEST_CASE( cli_pq_light_profile, cli_fixture )
 {
    try

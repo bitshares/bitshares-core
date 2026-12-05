@@ -24,18 +24,19 @@
 #pragma once
 
 /**
- * v2 transactions (BSIP PQ-A section 4), protocol layer only.
+ * Wire format of v2 transactions (BSIP PQ-A section 4) for P2P and APIs.
  *
  * - Signatures are segregated: the transaction id is the hash of the transaction without
  *   signatures (as for v1, transaction::id()).
  * - The signature digest is SHA-256( chain_id || "BTS-TX/v2" || pack(transaction) ). The
- *   domain string keeps v1 and v2 signatures apart: a v1 signature never verifies as v2 and
- *   vice versa.
+ *   domain string keeps v1 and v2 signatures apart.
  * - Each entry is either a compact ECDSA signature (key recovered as today) or a pq_signature
  *   (provides the commitment of its key). The provided keys feed the unchanged
  *   graphene::protocol::verify_authority.
  *
- * Not yet wired into blocks, the database, the P2P layer or the APIs.
+ * Inside the node a v2 transaction is a signed_transaction with an empty signatures field and
+ * the entries in signed_transaction::v2_signatures; blocks carry the entries in the block
+ * header extension (block_header_extensions::v2_signatures).
  */
 
 #include <graphene/protocol/pq.hpp>
@@ -43,25 +44,18 @@
 
 namespace graphene { namespace protocol {
 
-   typedef fc::static_variant< signature_type, pq_signature > any_signature;
-
-   /// Limits for collecting the keys of a v2 transaction, from pq_chain_options.
-   struct v2_signature_limits
-   {
-      uint16_t          max_pq_signatures = 16;
-      uint32_t          max_signature_bytes = 65536;
-      flat_set<uint8_t> disabled_pq_schemes;
-
-      static v2_signature_limits from_options( const fc::optional<pq_chain_options>& o );
-   };
-
    class signed_transaction_v2 : public transaction
    {
    public:
       signed_transaction_v2() = default;
       explicit signed_transaction_v2( const transaction& trx ) : transaction( trx ) {}
+      /// From the in-node form; the v1 signatures field must be empty.
+      static signed_transaction_v2 from_signed_transaction( const signed_transaction& trx );
 
       vector<any_signature> signatures;
+
+      /// The in-node form: empty v1 signatures, entries in v2_signatures.
+      signed_transaction to_signed_transaction()const;
 
       /// SHA-256( chain_id || "BTS-TX/v2" || pack(transaction) )
       digest_type sig_digest_v2( const chain_id_type& chain_id )const;
@@ -77,14 +71,7 @@ namespace graphene { namespace protocol {
       /// Number of post-quantum signatures per scheme, for pq_signature_fee().
       std::map<fc::pq::scheme, uint32_t> pq_signatures_per_scheme()const;
 
-      /**
-       * Keys provided by the signatures. Checks, in this order: signature count and size
-       * limits, structure, no disabled scheme (a signature of a disabled scheme makes the
-       * transaction invalid instead of silently providing nothing, PQ-B section 1), then
-       * ECDSA recovery, then ML-DSA, then SLH-DSA verification (cheap before expensive).
-       * Throws tx_duplicate_sig for a key provided twice and tx_irrelevant_sig for a
-       * post-quantum signature that does not verify.
-       */
+      /// See get_v2_signature_keys().
       flat_set<public_key_type> get_signature_keys( const chain_id_type& chain_id,
                                                     const v2_signature_limits& limits )const;
 
@@ -97,6 +84,9 @@ namespace graphene { namespace protocol {
                              bool ignore_custom_operation_required_auths,
                              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
    };
+
+   /// Number of post-quantum signatures per scheme in a signature list.
+   std::map<fc::pq::scheme, uint32_t> pq_signatures_per_scheme( const vector<any_signature>& sigs );
 
 } } // graphene::protocol
 

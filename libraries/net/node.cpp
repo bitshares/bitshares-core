@@ -696,7 +696,7 @@ namespace graphene { namespace net { namespace detail {
               if (peer_iter->item_ids.size() < GRAPHENE_NET_MAX_ITEMS_PER_PEER_DURING_NORMAL_OPERATION &&
                   peer->inventory_peer_advertised_to_us.find(item_iter->item) != peer->inventory_peer_advertised_to_us.end())
               {
-                if (item_iter->item.item_type == graphene::net::trx_message_type && peer->is_transaction_fetching_inhibited())
+                if (is_transaction_item_type(item_iter->item.item_type) && peer->is_transaction_fetching_inhibited())
                   next_peer_unblocked_time = std::min(peer->transaction_fetching_inhibited_until, next_peer_unblocked_time);
                 else
                 {
@@ -808,7 +808,7 @@ namespace graphene { namespace net { namespace detail {
                 peer->inventory_advertised_to_peer.insert(
                          peer_connection::timestamped_item_id(item_to_advertise, fc::time_point::now()));
                 ++total_items_to_send;
-                if (item_to_advertise.item_type == trx_message_type)
+                if (is_transaction_item_type(item_to_advertise.item_type))
                   testnetlog("advertising transaction ${id} to peer ${endpoint}",
                              ("id", item_to_advertise.item_hash)("endpoint", peer->get_remote_endpoint()));
                 dlog("advertising item ${id} to peer ${endpoint}",
@@ -3010,7 +3010,7 @@ namespace graphene { namespace net { namespace detail {
           // if the peer has flooded us with transactions, don't add these to the inventory to prevent our
           // inventory list from growing without bound.  We try to allow fetching blocks even when
           // we've stopped fetching transactions.
-          if ((item_ids_inventory_message_received.item_type == graphene::net::trx_message_type &&
+          if ((is_transaction_item_type(item_ids_inventory_message_received.item_type) &&
                originating_peer->is_inventory_advertised_to_us_list_full_for_transactions()) ||
               originating_peer->is_inventory_advertised_to_us_list_full())
             break;
@@ -3538,6 +3538,7 @@ namespace graphene { namespace net { namespace detail {
           {
             /*size_t items_erased =*/
             _items_to_fetch.get<item_id_index>().erase(item_id(trx_message_type, transaction_message_hash));
+            _items_to_fetch.get<item_id_index>().erase(item_id(trx_message_v2_type, transaction_message_hash));
             // there are two ways we could behave here: we could either act as if we received
             // the transaction outside the block and offer it to our peers, or we could just
             // forget about it (we would still advertise this block to our peers so they should
@@ -5114,6 +5115,12 @@ namespace graphene { namespace net { namespace detail {
         graphene::net::trx_message transaction_message_to_broadcast = item_to_broadcast.as<graphene::net::trx_message>();
         hash_of_message_contents = transaction_message_to_broadcast.trx.id(); // for debugging
         dlog( "broadcasting trx: ${trx}", ("trx", transaction_message_to_broadcast) );
+      }
+      else if( item_to_broadcast.msg_type.value() == graphene::net::trx_message_v2_type )
+      {
+        graphene::net::trx_message_v2 transaction_message_to_broadcast = item_to_broadcast.as<graphene::net::trx_message_v2>();
+        hash_of_message_contents = transaction_message_to_broadcast.trx.id(); // for debugging
+        dlog( "broadcasting v2 trx: ${trx}", ("trx", transaction_message_to_broadcast.trx.id()) );
       }
       message_hash_type hash_of_item_to_broadcast = item_to_broadcast.id();
 

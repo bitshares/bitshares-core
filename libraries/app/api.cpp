@@ -178,6 +178,16 @@ namespace graphene { namespace app {
        return fc::future<fc::variant>(prom).wait();
     }
 
+    void network_broadcast_api::broadcast_transaction_v2( const signed_transaction_v2& trx )
+    {
+       broadcast_transaction( precomputable_transaction( trx.to_signed_transaction() ) );
+    }
+
+    fc::variant network_broadcast_api::broadcast_transaction_v2_synchronous( const signed_transaction_v2& trx )
+    {
+       return broadcast_transaction_synchronous( precomputable_transaction( trx.to_signed_transaction() ) );
+    }
+
     void network_broadcast_api::broadcast_block( const signed_block& b )
     {
        FC_ASSERT( _app.p2p_node() != nullptr, "Not connected to P2P network, can't broadcast!" );

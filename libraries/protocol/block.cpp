@@ -98,7 +98,68 @@ namespace graphene { namespace protocol {
       }
       return _calculated_merkle_root;
    }
+
+   void signed_block::store_v2_signatures()
+   {
+      vector<trx_v2_signatures> sidecar;
+      for( uint32_t i = 0; i < transactions.size(); ++i )
+      {
+         if( !transactions[i].is_v2() )
+            continue;
+         FC_ASSERT( transactions[i].signatures.empty(), "A v2 transaction carries all signatures in v2_signatures" );
+         sidecar.push_back( trx_v2_signatures{ i, transactions[i].v2_signatures } );
+      }
+      if( sidecar.empty() )
+         extensions.value.v2_signatures.reset();
+      else
+         extensions.value.v2_signatures = std::move( sidecar );
+   }
+
+   void signed_block::attach_v2_signatures()
+   {
+      for( auto& trx : transactions )
+         trx.v2_signatures.clear();
+      if( !extensions.value.v2_signatures.valid() )
+         return;
+      const auto& sidecar = *extensions.value.v2_signatures;
+      FC_ASSERT( !sidecar.empty(), "Empty v2 signature extension" );
+      int64_t last = -1;
+      for( const auto& entry : sidecar )
+      {
+         FC_ASSERT( static_cast<int64_t>( entry.trx_in_block ) > last,
+                    "v2 signatures must be strictly ordered by transaction index" );
+         last = entry.trx_in_block;
+         FC_ASSERT( entry.trx_in_block < transactions.size(), "v2 signatures for a missing transaction" );
+         FC_ASSERT( !entry.signatures.empty(), "Empty v2 signature list" );
+         auto& trx = transactions[ entry.trx_in_block ];
+         FC_ASSERT( trx.signatures.empty(), "A v2 transaction must not carry v1 signatures" );
+         trx.v2_signatures = entry.signatures;
+      }
+   }
+
+   bool signed_block::has_v2_signatures()const
+   {
+      return extensions.value.v2_signatures.valid();
+   }
 } }
+
+namespace fc {
+   template<>
+   void to_variant<graphene::protocol::block_header_extensions>(
+                    const graphene::protocol::extension<graphene::protocol::block_header_extensions>& value,
+                    fc::variant& var, uint32_t max_depth )
+   {
+      if( !value.value.v2_signatures.valid() )
+      {
+         var = fc::variants();
+         return;
+      }
+      graphene_extension_to_variant_visitor<graphene::protocol::block_header_extensions>
+            vtor( value.value, max_depth );
+      fc::reflector<graphene::protocol::block_header_extensions>::visit( vtor );
+      var = vtor.mvo;
+   }
+}
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::block_header)
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::signed_block_header)

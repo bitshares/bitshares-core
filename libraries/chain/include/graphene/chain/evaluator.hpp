@@ -150,9 +150,12 @@ namespace graphene { namespace chain {
          const auto& op = o.get<typename DerivedEvaluator::operation_type>();
 
          prepare_fee(op.fee_payer(), op.fee);
+         // the post-quantum signature fee (zero for v1 transactions) applies to the first operation only
+         const share_type pq_signature_fee = trx_state->pq_signature_fee;
+         trx_state->pq_signature_fee = 0;
          if( !trx_state->skip_fee_schedule_check )
          {
-            share_type required_fee = calculate_fee_for_operation(op);
+            share_type required_fee = calculate_fee_for_operation(op) + pq_signature_fee;
             GRAPHENE_ASSERT( core_fee_paid >= required_fee,
                        insufficient_fee,
                        "Insufficient Fee Paid",

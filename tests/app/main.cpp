@@ -25,6 +25,9 @@
 #include <graphene/app/config_util.hpp>
 
 #include <graphene/chain/balance_object.hpp>
+#include <graphene/net/core_messages.hpp>
+#include <graphene/net/message.hpp>
+#include <graphene/protocol/transaction_v2.hpp>
 
 #include <graphene/utilities/tempdir.hpp>
 
@@ -469,6 +472,52 @@ BOOST_AUTO_TEST_CASE( three_node_network )
 }
 
 /// a contrived example to test the breaking out of application_impl to a header file
+// v2 transactions on the wire (BSIP PQ-A): trx_message_v2 keeps all segregated signatures and
+// converts to and from the node's in-memory form
+BOOST_AUTO_TEST_CASE( trx_message_v2_round_trip )
+{ try {
+   using namespace graphene::protocol;
+   const chain_id_type chain_id = fc::sha256::hash( std::string( "p2p-v2-test" ) );
+   const auto pq_key = fc::pq::private_key::from_seed( fc::pq::scheme::ml_dsa_65,
+                                                      fc::sha256::hash( std::string( "p2p-v2-key" ) ) );
+   const auto ec_key = fc::ecc::private_key::regenerate( fc::sha256::hash( std::string( "p2p-v2-ec" ) ) );
+
+   transfer_operation op;
+   op.from = account_id_type( 17 );
+   op.to = account_id_type( 18 );
+   op.amount = asset( 5 );
+   signed_transaction_v2 trx;
+   trx.operations.push_back( op );
+   trx.set_expiration( fc::time_point_sec( 1700000000 ) );
+   trx.sign( ec_key, chain_id );
+   trx.sign( pq_key, chain_id );
+
+   const graphene::net::message msg{ graphene::net::trx_message_v2{ trx } };
+   BOOST_CHECK_EQUAL( msg.msg_type.value(), static_cast<uint32_t>( graphene::net::trx_message_v2_type ) );
+   BOOST_CHECK( graphene::net::is_transaction_item_type( msg.msg_type.value() ) );
+   BOOST_CHECK( graphene::net::is_transaction_item_type( graphene::net::trx_message_type ) );
+   BOOST_CHECK( !graphene::net::is_transaction_item_type( graphene::net::block_message_type ) );
+   BOOST_CHECK_LT( msg.size.value(), static_cast<uint32_t>( MAX_MESSAGE_SIZE ) );
+
+   const auto back = msg.as<graphene::net::trx_message_v2>();
+   BOOST_CHECK( back.trx.id() == trx.id() );
+   BOOST_REQUIRE_EQUAL( back.trx.signatures.size(), 2u );
+
+   // in-memory form used by the database and back
+   const signed_transaction internal = back.trx.to_signed_transaction();
+   BOOST_CHECK( internal.is_v2() );
+   BOOST_CHECK( internal.signatures.empty() );
+   const auto keys = internal.get_signature_keys( chain_id );
+   BOOST_CHECK_EQUAL( keys.size(), 2u );
+   BOOST_CHECK( keys.count( pq_commitment_key( pq_key.get_public_key() ) ) );
+   BOOST_CHECK( keys.count( public_key_type( ec_key.get_public_key() ) ) );
+   const auto again = signed_transaction_v2::from_signed_transaction( internal );
+   BOOST_CHECK( graphene::net::message( graphene::net::trx_message_v2( again ) ).id() == msg.id() );
+
+   // a v1 message of the same transaction body has a different message id
+   BOOST_CHECK( graphene::net::message( graphene::net::trx_message( signed_transaction( trx ) ) ).id() != msg.id() );
+} FC_LOG_AND_RETHROW() }
+
 BOOST_AUTO_TEST_CASE(application_impl_breakout) {
 
    static graphene::app::application my_app;
