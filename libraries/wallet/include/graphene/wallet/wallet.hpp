@@ -1010,6 +1010,39 @@ class wallet_api
        */
       vector<string> pq_get_witness_key_config( uint32_t index )const;
 
+      /** Set the hybrid memo key of an account (BSIP PQ-E section 1, from HF-PQ1): ML-KEM-1024
+       * plus secp256k1-ECDH, derived from the wallet's master seed with role "memo". Other
+       * account options are kept. Takes effect after the 48 hour delay of BSIP PQ-C.
+       *
+       * @param account the name or id of the account
+       * @param index key index
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_memo_key( const string& account, uint32_t index, bool broadcast );
+
+      /** Transfer with a memo encrypted to the recipient's memo_pq_key (memo_data_v2, BSIP PQ-E
+       * section 3, from HF-PQ1). Only the recipient can decrypt the memo; the sender cannot.
+       *
+       * @param from the name or id of the sending account
+       * @param to the name or id of the receiving account; it must have a memo_pq_key
+       * @param amount the amount to send (in nominal units)
+       * @param asset_symbol the symbol or id of the asset to send
+       * @param memo the memo text (required)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_transfer( const string& from, const string& to, const string& amount,
+                                      const string& asset_symbol, const string& memo, bool broadcast );
+
+      /** Decrypt a memo_data_v2 sent to a memo key of this wallet (see pq_set_memo_key).
+       *
+       * @param memo the memo_v2 object of the transfer operation
+       * @param index key index used in pq_set_memo_key
+       * @return the memo text
+       */
+      string pq_read_memo( const memo_data_v2& memo, uint32_t index )const;
+
       /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
        *
        * @param account the name or id of the account
@@ -2166,6 +2199,9 @@ FC_API( graphene::wallet::wallet_api,
         (pq_get_pending_changes)
         (pq_set_witness_signing_keys)
         (pq_get_witness_key_config)
+        (pq_set_memo_key)
+        (pq_transfer)
+        (pq_read_memo)
         (pq_cancel_pending_change)
         (sign_message)
         (verify_message)

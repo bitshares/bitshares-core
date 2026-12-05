@@ -32,6 +32,9 @@ share_type transfer_operation::calculate_fee( const fee_params_t& schedule )cons
    share_type core_fee_required = schedule.fee;
    if( memo )
       core_fee_required += calculate_data_fee( fc::raw::pack_size(memo), schedule.price_per_kbyte );
+   if( extensions.value.memo_v2.valid() )
+      core_fee_required += calculate_data_fee( fc::raw::pack_size( *extensions.value.memo_v2 ),
+                                               schedule.price_per_kbyte );
    return core_fee_required;
 }
 
@@ -41,6 +44,11 @@ void transfer_operation::validate()const
    FC_ASSERT( fee.amount >= 0 );
    FC_ASSERT( from != to );
    FC_ASSERT( amount.amount > 0 );
+   if( extensions.value.memo_v2.valid() )
+   {
+      FC_ASSERT( !memo.valid(), "A transfer may carry memo or memo_v2, not both" );
+      extensions.value.memo_v2->validate();
+   }
 }
 
 

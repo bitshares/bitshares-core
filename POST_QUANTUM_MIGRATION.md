@@ -890,15 +890,24 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     other per account; special and canary accounts are exempt. Database API
     `get_pending_authority_changes`, CLI wallet `pq_get_pending_changes`,
     `pq_cancel_pending_change`.
+  - Memo v2 (PQ-E §1–3, gated by HF-PQ1 for now): account option extension `memo_pq_key`
+    (hybrid ML-KEM-1024 + optional ECDH key, FIPS 203 check, change delayed 48 h) and
+    `transfer_operation` extension `memo_v2` (`memo_data_v2`: sender and recipient key
+    commitments plus the sealed message; AAD binds chain id and both commitments). Consensus
+    checks that the memo is encrypted to the recipient's current key with exactly its
+    components. Former `extensions_type` fields keep their serialization (`null_ext`). CLI
+    wallet `pq_set_memo_key`, `pq_transfer`, `pq_read_memo`.
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
-    `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests`, `pq_witness_tests` and
+    `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests`, `pq_witness_tests`,
+    `pq_memo_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
   - Not done yet: the history anchor and liveness rules (PQ-C §6–7), the 72 h delays of
     PQ-B §4 for accounts that lost a family, the block signing part of the emergency ECDSA
-    sunset, parallel signature pre-computation for v2 transactions in blocks.
+    sunset, parallel signature pre-computation for v2 transactions in blocks, memo v2 in
+    other operations than `transfer` (e.g. `override_transfer`, HTLC), HTLC v2.
 
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
 standard yet), the rest of HF-PQ1 listed above, and Phases 4–6 (HF-PQ1b, HF-PQ2, HF-PQ3).

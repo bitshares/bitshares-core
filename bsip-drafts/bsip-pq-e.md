@@ -61,11 +61,21 @@ K = HKDF-SHA-512(salt = empty,
 
 ```
 memo_data_v2 {
+   from            : 32 bytes, commitment of the sender's memo_pq_key (zero if none)
+   to              : 32 bytes, commitment of the recipient's memo_pq_key
    kem_ciphertexts : count (1 byte, 1..3) ‖ [id (1 byte) ‖ ct (fixed size)] strictly ascending, unique ids
    ciphertext      : canonical varint length (< MAX_ARRAY_ALLOC_SIZE) ‖ bytes
    tag             : 16 bytes
 }
 ```
+
+- `memo_data_v2` is carried in the extension `memo_v2` of `transfer_operation`. The former
+  `extensions_type` fields of `transfer_operation` and `account_options` become
+  `extension<ext>` types whose first member is `null_ext` (`optional<void_t>`), so that any
+  historical encoding (empty, or one `void_t` entry) parses and re-serializes unchanged.
+- Consensus checks: `to` equals the commitment of the recipient's current `memo_pq_key`,
+  and the KEM components are exactly the components of that key (no downgrade).
+- Unlike v1, a v2 memo can only be decrypted by the recipient.
 
 - AAD: `"BTS-MEMO-v2" ‖ chain_id ‖ from_commitment ‖ to_commitment` *(where the
   commitments are the sender's and recipient's `memo_pq_key` commitments)*.
@@ -121,8 +131,14 @@ HF-PQ2.
 serialization, constant-time ECDH), with tests, fuzz targets and timing tests. The cli
 wallet exposes it as `pq_encrypt_message` / `pq_decrypt_message` for off-chain messages
 (Phase 2). HQC waits for the NIST standard: as of December 2026 NIST has selected HQC
-(March 2025) but has not yet published the draft standard. The protocol parts (memo
-operation fields, HTLC v2) are not implemented.
+(March 2025) but has not yet published the draft standard.
+
+bitshares-core implements sections 1–3 for `transfer_operation`, gated by HF-PQ1 until
+HF-PQ1b is scheduled: `account_options` extension `memo_pq_key`, `transfer_operation`
+extension `memo_v2`, consensus checks, the PQ-C delay for memo key changes, CLI wallet
+`pq_set_memo_key` / `pq_transfer` / `pq_read_memo`, and `chain_test/pq_memo_tests`. Not
+implemented: memo v2 in other operations, HTLC v2 (section 4; the HF-PQ2 restriction is part
+of PQ-F).
 
 # Copyright
 

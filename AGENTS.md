@@ -73,6 +73,10 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     `signed_block_header::pq_digest()` (header without the PQ signatures) and are added
     before the ECDSA signature. Keys of schemes in `database::pq_disabled_schemes()` are not
     required. The witness node reads `pq-private-key` options; never log those seeds.
+  - Memo v2 (PQ-E): `account_options::ext::memo_pq_key`, `transfer_operation::ext::memo_v2`.
+    When turning an `extensions_type` field into `extension<ext>`, keep
+    `optional<void_t> null_ext` as the first member so that historical encodings re-serialize
+    byte for byte.
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
 

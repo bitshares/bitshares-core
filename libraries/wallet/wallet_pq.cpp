@@ -504,6 +504,56 @@ vector<string> wallet_api::pq_get_witness_key_config( uint32_t index )const
    return result;
 }
 
+signed_transaction wallet_api::pq_set_memo_key( const string& account, uint32_t index, bool broadcast )
+{ try {
+   const account_object acct = my->get_account( account );
+   account_update_operation op;
+   op.account = acct.get_id();
+   op.new_options = acct.options;
+   op.new_options->extensions.value.memo_pq_key = my->pq_derive_hybrid_key( "memo", index, true ).get_public_key();
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(index)(broadcast) ) }
+
+signed_transaction wallet_api::pq_transfer( const string& from, const string& to, const string& amount,
+                                            const string& asset_symbol, const string& memo, bool broadcast )
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   FC_ASSERT( !memo.empty(), "pq_transfer needs a memo; use transfer without one" );
+   const auto asset_obj = my->get_asset( asset_symbol );
+   const account_object from_account = my->get_account( from );
+   const account_object to_account = my->get_account( to );
+   const auto& to_key = to_account.options.extensions.value.memo_pq_key;
+   FC_ASSERT( to_key.valid(), "${to} has no memo_pq_key", ("to", to) );
+
+   transfer_operation op;
+   op.from = from_account.get_id();
+   op.to = to_account.get_id();
+   op.amount = asset_obj.amount_from_string( amount );
+   op.extensions.value.memo_v2 = seal_memo_v2( my->_wallet.chain_id,
+                                               from_account.options.extensions.value.memo_pq_key, *to_key, memo );
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (from)(to)(amount)(asset_symbol)(broadcast) ) }
+
+string wallet_api::pq_read_memo( const memo_data_v2& memo, uint32_t index )const
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   for( const bool with_ecdh : { true, false } )
+   {
+      const auto key = my->pq_derive_hybrid_key( "memo", index, with_ecdh );
+      if( key.get_public_key().commitment() == memo.to )
+         return open_memo_v2( my->_wallet.chain_id, key, memo );
+   }
+   FC_THROW( "The memo is not for memo key ${i} of this wallet", ("i", index) );
+} FC_CAPTURE_AND_RETHROW( (index) ) }
+
 signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
                                                          pending_authority_change_id_type change, bool broadcast )
 { try {

@@ -38,6 +38,7 @@ list(APPEND SOURCES account.cpp
                     worker.cpp
                     htlc.cpp
                     pq.cpp
+                    pq_memo.cpp
                     transaction_v2.cpp)
 
 

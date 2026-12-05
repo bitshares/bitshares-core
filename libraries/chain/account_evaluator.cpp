@@ -140,6 +140,8 @@ void_result account_create_evaluator::do_evaluate( const account_create_operatio
    if( op.extensions.value.buyback_options.valid() )
       evaluate_buyback_account_options( d, *op.extensions.value.buyback_options );
    verify_account_votes( d, op.options );
+   if( op.options.extensions.value.memo_pq_key.valid() )
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
 
    auto& acnt_indx = d.get_index_type<account_index>();
    if( op.name.size() )
@@ -279,6 +281,8 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
 
    if( o.extensions.value.owner_change_delay.valid() )
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "owner_change_delay is not allowed before HF-PQ1" );
+   if( o.new_options.valid() && o.new_options->extensions.value.memo_pq_key.valid() )
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
 
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }

@@ -352,8 +352,21 @@ struct proposal_operation_hardfork_visitor
    // BSIP PQ-C
    void operator()(const graphene::chain::account_update_operation& op) const {
       if( !HARDFORK_PQ1_PASSED(block_time) )
+      {
          FC_ASSERT( !op.extensions.value.owner_change_delay.valid(),
                     "owner_change_delay is not allowed before HF-PQ1" );
+         FC_ASSERT( !op.new_options.valid() || !op.new_options->extensions.value.memo_pq_key.valid(),
+                    "memo_pq_key is not allowed before HF-PQ1" );
+      }
+   }
+   // BSIP PQ-E
+   void operator()(const graphene::chain::account_create_operation& op) const {
+      if( !HARDFORK_PQ1_PASSED(block_time) )
+         FC_ASSERT( !op.options.extensions.value.memo_pq_key.valid(), "memo_pq_key is not allowed before HF-PQ1" );
+   }
+   void operator()(const graphene::chain::transfer_operation& op) const {
+      if( !HARDFORK_PQ1_PASSED(block_time) )
+         FC_ASSERT( !op.extensions.value.memo_v2.valid(), "memo_v2 is not allowed before HF-PQ1" );
    }
    void operator()(const graphene::chain::pending_change_cancel_operation&) const {
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );

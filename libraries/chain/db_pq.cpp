@@ -186,6 +186,15 @@ void database::pq_detect_canary( const transaction_evaluation_state& eval_state,
 }
 
 namespace {
+   bool memo_pq_key_changed( const account_options& before, const account_options& after )
+   {
+      const auto& a = before.extensions.value.memo_pq_key;
+      const auto& b = after.extensions.value.memo_pq_key;
+      if( a.valid() != b.valid() )
+         return true;
+      return a.valid() && a->commitment() != b->commitment();
+   }
+
    struct classify_visitor
    {
       typedef fc::optional<pq_delayed_change> result_type;
@@ -218,7 +227,8 @@ namespace {
             return c;
          }
          if( op.active.valid() || ext.active_special_authority.valid()
-             || ( op.new_options.valid() && op.new_options->memo_key != acct.options.memo_key ) )
+             || ( op.new_options.valid() && op.new_options->memo_key != acct.options.memo_key )
+             || ( op.new_options.valid() && memo_pq_key_changed( acct.options, *op.new_options ) ) )
             return spending( op.account );
          return {};   // votes, raising owner_change_delay: immediate
       }

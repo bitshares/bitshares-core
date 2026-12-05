@@ -168,6 +168,8 @@ void account_options::validate() const
 
    FC_ASSERT( needed_witnesses == 0 && needed_committee == 0,
               "May not specify fewer witnesses or committee members than the number voted for.");
+   if( extensions.value.memo_pq_key.valid() )
+      validate_memo_pq_key( *extensions.value.memo_pq_key );
 }
 
 share_type account_create_operation::calculate_fee( const fee_params_t& k )const

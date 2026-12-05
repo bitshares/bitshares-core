@@ -29,6 +29,7 @@
 #include <graphene/protocol/buyback.hpp>
 #include <graphene/protocol/special_authority.hpp>
 #include <graphene/protocol/vote.hpp>
+#include <graphene/protocol/pq_memo.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -56,7 +57,15 @@ namespace graphene { namespace protocol {
       /// This is the list of vote IDs this account votes for. The weight of these votes is determined by this
       /// account's balance of core asset.
       flat_set<vote_id_type> votes;
-      extensions_type        extensions;
+
+      struct ext
+      {
+         /// Keeps the serialization of an (unused) void_t entry of the former extensions_type
+         optional< void_t >            null_ext;
+         /// BSIP PQ-E section 1, HF-PQ1: hybrid key for memo_data_v2
+         optional< memo_pq_key_type >  memo_pq_key;
+      };
+      extension< ext >       extensions;
 
       /// Whether this account is voting
       inline bool is_voting() const
@@ -284,6 +293,8 @@ namespace graphene { namespace protocol {
 
 } } // graphene::protocol
 
+FC_REFLECT(graphene::protocol::account_options::ext, (null_ext)(memo_pq_key) )
+FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_options::ext>)
 FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions))
 FC_REFLECT_ENUM( graphene::protocol::account_whitelist_operation::account_listing,
                 (no_listing)(white_listed)(black_listed)(white_and_black_listed))
