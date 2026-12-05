@@ -47,12 +47,15 @@ jobs:
                      libboost-context-dev \
                      libboost-regex-dev \
                      libboost-coroutine-dev \
-                     libcurl4-openssl-dev
+                     libcurl4-openssl-dev \
+                     libbz2-dev \
+                     liblzma-dev \
+                     libzstd-dev
         sudo apt-get auto-remove -y
         sudo apt-get clean -y
         df -h
-        sudo du -hs /mnt/*
-        sudo ls -alr /mnt/
+        sudo du -hs /mnt/* || true
+        sudo ls -alr /mnt/ || true
     - uses: actions/checkout@v3
       with:
         submodules: recursive
