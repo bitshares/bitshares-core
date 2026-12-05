@@ -810,6 +810,10 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
   `pq_commitment` and `pq_verify`.
 - Not done yet in Phase 2: P2P hybrid KEM and dual node identity, offline signing of
   transactions (needs the v2 format of PQ-A).
+- Timing on ARM64: the differences first seen on GitHub's ARM64 runners were analysed in fc
+  (`POST_QUANTUM.md`): a measurement artifact for ML-KEM, and a by-design dependence on public
+  values for SLH-DSA signing. No secret-dependent leak was found. An aarch64 review on
+  dedicated hardware, with and without DIT, remains part of the external audit.
 
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
 standard yet), and all consensus work (Phases 3–6).
