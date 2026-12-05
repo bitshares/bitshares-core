@@ -1,0 +1,388 @@
+/*
+ * Copyright (c) 2026 BitShares contributors.
+ *
+ * The MIT License
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+// Post-quantum wallet support (POST_QUANTUM_MIGRATION.md, Phase 2, non-consensus).
+//
+// The wallet keeps one post-quantum master seed, encrypted with the wallet password into
+// wallet_data::pq_cipher_seed. All post-quantum keys are derived from it on demand with
+// fc::pq::derive_seed / fc::pq::hybrid::private_key::derive. No consensus rule uses these
+// keys yet: they can be generated, published, used to sign digests and to encrypt
+// off-chain messages, so that integrators can test before HF-PQ1.
+
+#include <fc/crypto/aes.hpp>
+#include <fc/crypto/hex.hpp>
+#include <fc/crypto/rand.hpp>
+#include <fc/io/raw.hpp>
+
+#include <graphene/protocol/account.hpp>
+
+#include "wallet_api_impl.hpp"
+#include <graphene/wallet/wallet.hpp>
+
+#include <algorithm>
+#include <cctype>
+
+namespace graphene { namespace wallet {
+
+namespace {
+
+   constexpr size_t pq_min_master_seed_size = 32;
+   constexpr size_t pq_max_master_seed_size = 64;
+   constexpr size_t pq_seed_salt_size       = 32;
+   const string     pq_seed_key_label       = "BTS-PQ-WALLET-SEED/v1";
+   const string     pq_message_aad_label    = "BTS-PQ-MSG/v1/";
+
+   void wipe( vector<char>& v )
+   {
+      volatile char* p = v.data();
+      for( size_t i = 0; i < v.size(); ++i )
+         p[i] = 0;
+      v.clear();
+   }
+
+   void wipe( string& s )
+   {
+      volatile char* p = &s[0];
+      for( size_t i = 0; i < s.size(); ++i )
+         p[i] = 0;
+      s.clear();
+   }
+
+   vector<char> random_bytes( size_t n )
+   {
+      vector<char> out( n );
+      fc::rand_bytes( out.data(), static_cast<int>( n ) );
+      return out;
+   }
+
+   string to_hex( const vector<char>& v ) { return fc::to_hex( v.data(), v.size() ); }
+
+   template<typename Array>
+   string array_to_hex( const Array& a )
+   {
+      return fc::to_hex( reinterpret_cast<const char*>( a.data() ), a.size() );
+   }
+
+   vector<char> from_hex( const string& hex, size_t max_size, const char* what )
+   {
+      FC_ASSERT( hex.size() % 2 == 0, "${w}: hex string has odd length", ("w", what) );
+      FC_ASSERT( hex.size() / 2 <= max_size, "${w}: too long", ("w", what) );
+      FC_ASSERT( std::all_of( hex.begin(), hex.end(), []( char c ) { return std::isxdigit( (unsigned char)c ) != 0; } ),
+                 "${w}: not a hex string", ("w", what) );
+      vector<char> out( hex.size() / 2 );
+      if( !out.empty() )
+         FC_ASSERT( fc::from_hex( hex, out.data(), out.size() ) == out.size(), "${w}: invalid hex", ("w", what) );
+      return out;
+   }
+
+   /// Encryption key for the seed: SHA-512( label || salt || password hash ). A fresh salt is drawn
+   /// for every encryption, so key and IV are never reused across saves.
+   fc::sha512 seed_encryption_key( const vector<char>& salt, const fc::sha512& checksum )
+   {
+      fc::sha512::encoder enc;
+      enc.write( pq_seed_key_label.data(), pq_seed_key_label.size() );
+      enc.write( salt.data(), salt.size() );
+      enc.write( checksum.data(), checksum.data_size() );
+      return enc.result();
+   }
+
+   /// Roles are free-form labels used in key derivation. "recovery" is refused: the recovery
+   /// key must never be derived from the master seed (plan section 6.12).
+   void validate_role( const string& role )
+   {
+      FC_ASSERT( !role.empty() && role.size() <= 32, "Role must have 1 to 32 characters" );
+      FC_ASSERT( std::all_of( role.begin(), role.end(), []( char c ) {
+                    return ( c >= 'a' && c <= 'z' ) || ( c >= '0' && c <= '9' ) || c == '_' || c == '-'; } ),
+                 "Role may only contain a-z, 0-9, '_' and '-'" );
+      FC_ASSERT( role != "recovery",
+                 "Recovery keys are never derived from the master seed; use pq_generate_recovery_key" );
+   }
+
+   pq_key_info make_key_info( const fc::pq::private_key& k, const string& role, uint32_t index )
+   {
+      pq_key_info info;
+      info.scheme     = k.get_scheme();
+      info.family     = fc::pq::get_scheme_info( k.get_scheme() ).fam;
+      info.role       = role;
+      info.index      = index;
+      info.public_key = k.get_public_key();
+      info.commitment = array_to_hex( k.get_public_key().commitment() );
+      return info;
+   }
+
+   /// Strict decoding: the whole input must be consumed (no trailing bytes).
+   template<typename T>
+   T unpack_exact( const vector<char>& packed, const char* what )
+   {
+      T value;
+      fc::datastream<const char*> ds( packed.data(), packed.size() );
+      fc::raw::unpack( ds, value );
+      FC_ASSERT( ds.remaining() == 0, "${w}: trailing bytes", ("w", what) );
+      return value;
+   }
+
+   vector<char> message_aad( const chain_id_type& chain_id )
+   {
+      const string aad = pq_message_aad_label + chain_id.str();
+      return vector<char>( aad.begin(), aad.end() );
+   }
+
+} // anonymous namespace
+
+namespace detail {
+
+void wallet_api_impl::pq_encrypt_seed()
+{
+   // Called from encrypt_keys() while unlocked. If no seed is loaded (none created, or the
+   // stored one could not be decrypted), the stored ciphertext is left untouched.
+   if( is_locked() || !_pq_seed.valid() )
+      return;
+   pq_plain_seed data = *_pq_seed;
+   data.checksum = _checksum;
+   vector<char> plain = fc::raw::pack( data );
+   const vector<char> salt = random_bytes( pq_seed_salt_size );
+   vector<char> cipher = fc::aes_encrypt( seed_encryption_key( salt, _checksum ), plain );
+   wipe( plain );
+   wipe( data.master_seed );
+   _wallet.pq_cipher_seed = salt;
+   _wallet.pq_cipher_seed.insert( _wallet.pq_cipher_seed.end(), cipher.begin(), cipher.end() );
+}
+
+void wallet_api_impl::pq_decrypt_seed( const fc::sha512& checksum )
+{
+   pq_wipe_seed();
+   if( _wallet.pq_cipher_seed.empty() )
+      return;
+   try
+   {
+      FC_ASSERT( _wallet.pq_cipher_seed.size() > pq_seed_salt_size );
+      const vector<char> salt( _wallet.pq_cipher_seed.begin(), _wallet.pq_cipher_seed.begin() + pq_seed_salt_size );
+      const vector<char> cipher( _wallet.pq_cipher_seed.begin() + pq_seed_salt_size, _wallet.pq_cipher_seed.end() );
+      vector<char> plain = fc::aes_decrypt( seed_encryption_key( salt, checksum ), cipher );
+      auto data = fc::raw::unpack<pq_plain_seed>( plain );
+      wipe( plain );
+      FC_ASSERT( data.checksum == checksum );
+      FC_ASSERT( data.master_seed.size() >= pq_min_master_seed_size
+                 && data.master_seed.size() <= pq_max_master_seed_size );
+      _pq_seed = std::move( data );
+   }
+   catch( const fc::exception& e )
+   {
+      // Do not lock the user out of the legacy keys because of the new, optional field.
+      elog( "The post-quantum master seed in the wallet file could not be decrypted: ${e}",
+            ("e", e.to_string()) );
+      pq_wipe_seed();
+   }
+}
+
+void wallet_api_impl::pq_wipe_seed()
+{
+   if( _pq_seed.valid() )
+   {
+      wipe( _pq_seed->master_seed );
+      wipe( _pq_seed->light_profile_account );
+      _pq_seed.reset();
+   }
+}
+
+const pq_plain_seed& wallet_api_impl::pq_require_seed()const
+{
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   FC_ASSERT( _pq_seed.valid(),
+              "No post-quantum master seed is loaded. Create one with pq_create_master_seed or "
+              "pq_import_master_seed (if the wallet file has one, it could not be decrypted: see the log)" );
+   return *_pq_seed;
+}
+
+void wallet_api_impl::pq_set_seed( pq_plain_seed seed, bool overwrite )
+{
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   FC_ASSERT( overwrite || ( !_pq_seed.valid() && _wallet.pq_cipher_seed.empty() ),
+              "The wallet already has a post-quantum master seed. Pass overwrite = true to replace it "
+              "(keys derived from the old seed are lost unless you exported it)" );
+   pq_wipe_seed();
+   seed.checksum = _checksum;
+   _pq_seed = std::move( seed );
+   save_wallet_file();
+}
+
+fc::pq::private_key wallet_api_impl::pq_derive_signing_key( fc::pq::scheme s, const string& role,
+                                                            uint32_t index )const
+{
+   validate_role( role );
+   const auto& seed = pq_require_seed();
+   if( seed.light_profile )
+      FC_ASSERT( s == fc::pq::scheme::ml_dsa_65 && role == "active",
+                 "A light-profile (password-derived) seed may only derive the ML-DSA-65 active key; "
+                 "owner, witness and memo keys need a random master seed (plan section 6.12)" );
+   return fc::pq::private_key::from_seed( s, fc::pq::derive_seed( seed.master_seed, s, role, index ) );
+}
+
+fc::pq::hybrid::private_key wallet_api_impl::pq_derive_hybrid_key( const string& role, uint32_t index,
+                                                                   bool with_ecdh )const
+{
+   validate_role( role );
+   const auto& seed = pq_require_seed();
+   FC_ASSERT( !seed.light_profile, "Encryption keys cannot be derived from a light-profile (password-derived) seed" );
+   return fc::pq::hybrid::private_key::derive( seed.master_seed, role, index, with_ecdh );
+}
+
+} // namespace detail
+
+// ---------------------------------------------------------------------------------------------
+// wallet_api
+// ---------------------------------------------------------------------------------------------
+
+void wallet_api::pq_create_master_seed( bool overwrite )const
+{
+   pq_plain_seed seed;
+   seed.master_seed = random_bytes( pq_max_master_seed_size );
+   my->pq_set_seed( std::move( seed ), overwrite );
+}
+
+string wallet_api::pq_export_master_seed()const
+{
+   const auto& seed = my->pq_require_seed();
+   FC_ASSERT( !seed.light_profile,
+              "A light-profile seed is re-derived from the password and account name; there is nothing to export" );
+   return to_hex( seed.master_seed );
+}
+
+void wallet_api::pq_import_master_seed( const string& seed_hex, bool overwrite )const
+{
+   pq_plain_seed seed;
+   seed.master_seed = from_hex( seed_hex, pq_max_master_seed_size, "Master seed" );
+   if( seed.master_seed.size() < pq_min_master_seed_size )
+   {
+      wipe( seed.master_seed );
+      FC_THROW( "The master seed must have at least 32 bytes (64 hex digits)" );
+   }
+   my->pq_set_seed( std::move( seed ), overwrite );
+}
+
+void wallet_api::pq_use_light_profile( const string& account_name, const string& password, bool overwrite )const
+{
+   FC_ASSERT( graphene::protocol::is_valid_name( account_name ), "Invalid account name" );
+   pq_plain_seed seed;
+   // Refuses weak passwords (< 80 bits estimated) before running Argon2id (1 GiB, t = 3).
+   seed.master_seed           = fc::pq::light_profile_master_seed( password, account_name );
+   seed.light_profile         = true;
+   seed.light_profile_account = account_name;
+   my->pq_set_seed( std::move( seed ), overwrite );
+}
+
+pq_key_info wallet_api::pq_get_public_key( fc::pq::scheme scheme, const string& role, uint32_t index )const
+{
+   return make_key_info( my->pq_derive_signing_key( scheme, role, index ), role, index );
+}
+
+vector<pq_key_info> wallet_api::pq_get_dual_family_keys( const string& role, uint32_t index )const
+{
+   // Algorithm profile of plan section 4.1.
+   fc::pq::scheme lattice = fc::pq::scheme::ml_dsa_65;
+   fc::pq::scheme hash    = fc::pq::scheme::slh_dsa_sha2_128s;
+   if( role == "owner" )
+   {
+      lattice = fc::pq::scheme::ml_dsa_87;
+      hash    = fc::pq::scheme::slh_dsa_sha2_192s;
+   }
+   else if( role == "witness" )
+      hash = fc::pq::scheme::slh_dsa_sha2_128f;
+   vector<pq_key_info> result;
+   result.push_back( pq_get_public_key( lattice, role, index ) );
+   result.push_back( pq_get_public_key( hash, role, index ) );
+   return result;
+}
+
+pq_recovery_key_info wallet_api::pq_generate_recovery_key()const
+{
+   // Generated independently of the master seed and never stored (plan sections 6.2, 6.12).
+   pq_recovery_key_info info;
+   vector<char> seed_bytes = random_bytes( fc::pq::seed_type::data_size() );
+   fc::pq::seed_type seed;
+   std::copy( seed_bytes.begin(), seed_bytes.end(), seed.data() );
+   wipe( seed_bytes );
+   const auto key  = fc::pq::private_key::from_seed( info.scheme, seed );
+   const auto salt = random_bytes( pq_seed_salt_size );
+   info.recovery_seed       = fc::to_hex( seed.data(), seed.data_size() );
+   info.public_key          = key.get_public_key();
+   info.salt                = to_hex( salt );
+   info.recovery_commitment = array_to_hex( fc::pq::recovery_commitment( key.get_public_key(), salt ) );
+   info.warning = "Write the recovery seed and salt down offline and keep them away from this computer. "
+                  "They are not stored in the wallet. Never enter the recovery seed during normal use: "
+                  "any such request is phishing. Only the recovery commitment is ever published.";
+   return info;
+}
+
+fc::pq::signature wallet_api::pq_sign_digest( fc::pq::scheme scheme, const string& role, uint32_t index,
+                                              const fc::sha256& digest )const
+{
+   return my->pq_derive_signing_key( scheme, role, index ).sign( digest );
+}
+
+bool wallet_api::pq_verify_signature( const fc::pq::public_key& key, const fc::sha256& digest,
+                                      const fc::pq::signature& signature )const
+{
+   if( !key.valid() || !signature.valid() || key.get_scheme() != signature.get_scheme() )
+      return false;
+   return key.verify( digest, signature );
+}
+
+pq_hybrid_key_info wallet_api::pq_get_hybrid_public_key( const string& role, uint32_t index, bool with_ecdh )const
+{
+   const auto pub = my->pq_derive_hybrid_key( role, index, with_ecdh ).get_public_key();
+   pq_hybrid_key_info info;
+   info.role       = role;
+   info.index      = index;
+   info.with_ecdh  = with_ecdh;
+   info.public_key = to_hex( fc::raw::pack( pub ) );
+   const auto c    = pub.commitment();
+   info.commitment = fc::to_hex( c.data(), c.data_size() );
+   return info;
+}
+
+string wallet_api::pq_encrypt_message( const string& recipient_public_key, const string& message )const
+{
+   const auto recipient = unpack_exact<fc::pq::hybrid::public_key>(
+         from_hex( recipient_public_key, 4096, "Recipient public key" ), "Recipient public key" );
+   const vector<char> plain( message.begin(), message.end() );
+   const auto sealed = fc::pq::hybrid::seal( recipient, plain, message_aad( my->_wallet.chain_id ) );
+   return to_hex( fc::raw::pack( sealed ) );
+}
+
+string wallet_api::pq_decrypt_message( const string& role, uint32_t index, const string& sealed_message )const
+{
+   const auto sealed = unpack_exact<fc::pq::hybrid::sealed_message>(
+         from_hex( sealed_message, 1024 * 1024, "Sealed message" ), "Sealed message" );
+   const bool with_ecdh = std::any_of( sealed.kem_ciphertexts.begin(), sealed.kem_ciphertexts.end(),
+                                       []( const fc::pq::hybrid::component_ciphertext& c ) {
+                                          return c.id == fc::pq::hybrid::component::ecdh_secp256k1; } );
+   const auto key = my->pq_derive_hybrid_key( role, index, with_ecdh );
+   vector<char> plain = fc::pq::hybrid::open( key, sealed, message_aad( my->_wallet.chain_id ) );
+   string result( plain.begin(), plain.end() );
+   wipe( plain );
+   return result;
+}
+
+} } // graphene::wallet

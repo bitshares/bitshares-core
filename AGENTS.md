@@ -15,6 +15,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   `-DOPENSSL_ROOT_DIR=<prefix>`; consensus builds add `-DFC_PQ_REQUIRE_PINNED_OPENSSL=ON`.
   See the BitShares build tutorials (https://docs.bitshares.dev/en/master/bts_guide/tutorials/index.html)
   for the remaining dependencies.
+- `libraries/fc` points to `pi314x/bitshares-fc` (branch `claude/post-quantum-migration-plan-7igkwy`).
+  Without a full submodule checkout of `docs`, configure with `-DMANUAL_SUBMODULES=1`.
+- CI (`.github/workflows/build-and-test.ubuntu-*.yml`, `sonar-scan.yml`) runs on Ubuntu 24.04 and
+  builds the pinned OpenSSL through `.github/actions/openssl-pq`. The Dockerfile builds it as
+  well and configures a consensus build (`FC_PQ_REQUIRE_PINNED_OPENSSL=ON`).
 
 ## Ongoing work: post-quantum migration
 - Plan: `POST_QUANTUM_MIGRATION.md` (review log: `POST_QUANTUM_REVIEWS.md`) in bitshares-core; fc-specific notes in `POST_QUANTUM.md`
@@ -26,6 +31,15 @@ Guidance for AI coding agents working in this repository (bitshares-core).
 - Consensus-critical PQ verification must use the two pinned implementations (vendored PQ
   Code Package and the pinned OpenSSL release), never whatever system library version
   happens to be installed.
+- BSIP drafts live in `bsip-drafts/` (PQ-0, PQ-A … PQ-F). Keep them consistent with the plan
+  when either changes.
+- Phase 2 (non-consensus) wallet code is in `libraries/wallet/wallet_pq.cpp`; tests are the
+  `cli_pq_*` cases in `tests/cli/main.cpp`. Rules there:
+  - The PQ master seed is stored only encrypted (`wallet_data::pq_cipher_seed`, separate from
+    `cipher_keys`, so older wallet files stay readable) and is wiped from memory on `lock`.
+  - Recovery keys are never derived from the master seed and never stored; the role
+    `recovery` is refused.
+  - A light-profile (password-derived) seed may only derive the ML-DSA-65 `active` key.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned
@@ -38,4 +52,7 @@ Guidance for AI coding agents working in this repository (bitshares-core).
 - New hashes in protocol formats must be 256 bits or longer.
 - Every parser must enforce size limits before it allocates memory. Add a fuzz target
   for every new deserializer.
-- Never log, print or serialize private keys or seeds unencrypted.
+- Never log, print or serialize private keys or seeds unencrypted. The only exception is an
+  explicit export command that returns a secret to the user who asked for it (e.g.
+  `dump_private_keys`, `pq_export_master_seed`, `pq_generate_recovery_key`); never write such
+  values to log files.

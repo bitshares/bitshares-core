@@ -125,6 +125,7 @@ namespace graphene { namespace wallet { namespace detail {
          data.checksum = _checksum;
          auto plain_txt = fc::raw::pack(data);
          _wallet.cipher_keys = fc::aes_encrypt( data.checksum, plain_txt );
+         pq_encrypt_seed();
       }
    }
 

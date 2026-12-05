@@ -825,6 +825,115 @@ class wallet_api
       string read_memo( const memo_data& memo )const;
 
 
+      // Post-quantum keys (non-consensus preview), POST_QUANTUM_MIGRATION.md Phase 2.
+      // No consensus rule uses them yet: they can be generated, published, used to sign
+      // digests and to encrypt off-chain messages, so that integrators can prepare for HF-PQ1.
+      // All keys are derived from one master seed that is stored encrypted in the wallet file.
+      // Wallet versions older than this one drop the seed when they save the file: export it first.
+
+      /** Create a new random 512-bit post-quantum master seed and store it, encrypted, in the wallet.
+       *
+       * @param overwrite replace an existing seed (keys derived from it are lost unless it was exported)
+       */
+      void pq_create_master_seed( bool overwrite )const;
+
+      /** Export the post-quantum master seed as hex. Keep it offline: it controls all post-quantum keys.
+       *
+       * @return the master seed, hex
+       */
+      string pq_export_master_seed()const;
+
+      /** Import a post-quantum master seed (32 to 64 bytes, hex).
+       *
+       * @param seed_hex the master seed, hex
+       * @param overwrite replace an existing seed
+       */
+      void pq_import_master_seed( const string& seed_hex, bool overwrite )const;
+
+      /** Light profile only: derive the master seed from a password with Argon2id (1 GiB, 3 passes).
+       *
+       * Password-derived keys are allowed only for the ML-DSA-65 active key of a light-profile
+       * account (plan section 6.12). Passwords with less than 80 bits of estimated entropy are refused.
+       *
+       * @param account_name the account name, used as the Argon2id salt
+       * @param password a long, random password
+       * @param overwrite replace an existing seed
+       */
+      void pq_use_light_profile( const string& account_name, const string& password, bool overwrite )const;
+
+      /** Derive a post-quantum signing key from the master seed and return its public part.
+       *
+       * @param scheme ml_dsa_65, ml_dsa_87, slh_dsa_sha2_128s, slh_dsa_sha2_128f, slh_dsa_sha2_192s or slh_dsa_shake_256s
+       * @param role a label such as owner, active or witness (a-z, 0-9, '_', '-'; not "recovery")
+       * @param index key index, for rotation
+       * @return scheme, family, public key and its 33-byte commitment
+       */
+      pq_key_info pq_get_public_key( fc::pq::scheme scheme, const string& role, uint32_t index )const;
+
+      /** Derive the dual-family key pair (lattice and hash-based) of the algorithm profile for a role:
+       * owner: ML-DSA-87 + SLH-DSA-SHA2-192s; witness: ML-DSA-65 + SLH-DSA-SHA2-128f;
+       * any other role: ML-DSA-65 + SLH-DSA-SHA2-128s.
+       *
+       * @param role the role
+       * @param index key index
+       * @return the two keys
+       */
+      vector<pq_key_info> pq_get_dual_family_keys( const string& role, uint32_t index )const;
+
+      /** Generate an SLH-DSA-SHAKE-256s recovery key, independent of the master seed.
+       * Nothing is stored in the wallet. Preferably run this on an offline computer.
+       *
+       * @return recovery seed and salt (to write down) and the recovery commitment (to publish later)
+       */
+      pq_recovery_key_info pq_generate_recovery_key()const;
+
+      /** Sign a 32-byte digest with a derived post-quantum key (hedged signing, empty context).
+       *
+       * @param scheme the scheme
+       * @param role the role
+       * @param index key index
+       * @param digest the digest, hex
+       * @return the signature as "<scheme name>:<hex>"
+       */
+      fc::pq::signature pq_sign_digest( fc::pq::scheme scheme, const string& role, uint32_t index,
+                                        const fc::sha256& digest )const;
+
+      /** Verify a post-quantum signature with both pinned implementations.
+       *
+       * @param key public key as "<scheme name>:<hex>"
+       * @param digest the digest, hex
+       * @param signature signature as "<scheme name>:<hex>"
+       * @return true if both implementations accept
+       */
+      bool pq_verify_signature( const fc::pq::public_key& key, const fc::sha256& digest,
+                                const fc::pq::signature& signature )const;
+
+      /** Derive a hybrid encryption key (secp256k1-ECDH + ML-KEM-1024) and return its public part.
+       *
+       * @param role the role, e.g. memo
+       * @param index key index
+       * @param with_ecdh include the secp256k1-ECDH component (drop it after the ECDSA sunset)
+       * @return the serialized public key and its commitment, hex
+       */
+      pq_hybrid_key_info pq_get_hybrid_public_key( const string& role, uint32_t index, bool with_ecdh )const;
+
+      /** Encrypt an off-chain message to a hybrid public key (AES-256-GCM, bound to this chain id).
+       *
+       * @param recipient_public_key the recipient's serialized hybrid public key, hex
+       * @param message the message
+       * @return the sealed message, hex
+       */
+      string pq_encrypt_message( const string& recipient_public_key, const string& message )const;
+
+      /** Decrypt a message sealed with pq_encrypt_message to one of this wallet's hybrid keys.
+       *
+       * @param role the role of the recipient key
+       * @param index the index of the recipient key
+       * @param sealed_message the sealed message, hex
+       * @return the message
+       */
+      string pq_decrypt_message( const string& role, uint32_t index, const string& sealed_message )const;
+
       /** Sign a message using an account's memo key. The signature is generated as in
        *    https://github.com/xeroc/python-graphenelib/blob/d9634d74/graphenecommon/message.py#L64 .
        *
@@ -1952,6 +2061,18 @@ FC_API( graphene::wallet::wallet_api,
         (network_get_connected_peers)
         (sign_memo)
         (read_memo)
+        (pq_create_master_seed)
+        (pq_export_master_seed)
+        (pq_import_master_seed)
+        (pq_use_light_profile)
+        (pq_get_public_key)
+        (pq_get_dual_family_keys)
+        (pq_generate_recovery_key)
+        (pq_sign_digest)
+        (pq_verify_signature)
+        (pq_get_hybrid_public_key)
+        (pq_encrypt_message)
+        (pq_decrypt_message)
         (sign_message)
         (verify_message)
         (verify_signed_message)

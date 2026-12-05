@@ -881,6 +881,21 @@ namespace graphene { namespace app {
        return fc::ecc::range_get_info( proof );
     }
 
+    string crypto_api::pq_commitment( const fc::pq::public_key& key ) const
+    {
+       FC_ASSERT( key.valid(), "Empty post-quantum public key" );
+       const auto c = key.commitment();
+       return fc::to_hex( reinterpret_cast<const char*>( c.data() ), c.size() );
+    }
+
+    bool crypto_api::pq_verify( const fc::pq::public_key& key, const fc::sha256& digest,
+                                const fc::pq::signature& signature ) const
+    {
+       if( !key.valid() || !signature.valid() || key.get_scheme() != signature.get_scheme() )
+          return false;
+       return key.verify( digest, signature );
+    }
+
     // asset_api
     asset_api::asset_api(graphene::app::application& app)
     : _app(app),

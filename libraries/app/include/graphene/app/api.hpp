@@ -40,6 +40,7 @@
 #include <fc/api.hpp>
 #include <fc/optional.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/crypto/pq.hpp>
 #include <fc/network/ip.hpp>
 
 #include <boost/container/flat_set.hpp>
@@ -540,6 +541,26 @@ namespace graphene { namespace app {
           * @return A range proof info structure with exponent, mantissa, min and max values
           */
          fc::ecc::range_proof_info range_get_info( const std::vector<char>& proof ) const;
+
+         /**
+          * @brief Computes the 33-byte on-chain commitment of a post-quantum public key:
+          * (0x10 + scheme id) || SHA3-256(public key). Informational only; no consensus rule
+          * uses post-quantum keys yet.
+          * @param key Post-quantum public key in the form "<scheme name>:<hex>", e.g. "ML-DSA-65:..."
+          * @return The commitment as a hex string (66 hex digits)
+          */
+         string pq_commitment( const fc::pq::public_key& key ) const;
+
+         /**
+          * @brief Verifies a post-quantum signature (ML-DSA, FIPS 204, or SLH-DSA, FIPS 205)
+          * over a 32-byte digest, using both pinned, independent implementations.
+          * @param key Post-quantum public key in the form "<scheme name>:<hex>"
+          * @param digest The 32-byte message digest as hex
+          * @param signature Signature in the form "<scheme name>:<hex>"
+          * @return true only if the scheme of key and signature match and both implementations accept
+          */
+         bool pq_verify( const fc::pq::public_key& key, const fc::sha256& digest,
+                         const fc::pq::signature& signature ) const;
    };
 
    /**
@@ -861,6 +882,8 @@ FC_API(graphene::app::crypto_api,
        (range_proof_sign)
        (verify_range_proof_rewind)
        (range_get_info)
+       (pq_commitment)
+       (pq_verify)
      )
 FC_API(graphene::app::asset_api,
        (get_asset_holders)

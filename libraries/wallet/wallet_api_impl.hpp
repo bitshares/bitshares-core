@@ -409,6 +409,20 @@ public:
    map<public_key_type,string> _keys;
    fc::sha512                  _checksum;
 
+   // Post-quantum support (Phase 2, non-consensus), implemented in wallet_pq.cpp.
+   /// Encrypts the loaded master seed into _wallet.pq_cipher_seed (called by encrypt_keys).
+   void pq_encrypt_seed();
+   /// Decrypts _wallet.pq_cipher_seed after unlock; logs and continues on failure.
+   void pq_decrypt_seed( const fc::sha512& checksum );
+   /// Wipes the master seed from memory (on lock).
+   void pq_wipe_seed();
+   const pq_plain_seed& pq_require_seed()const;
+   void pq_set_seed( pq_plain_seed seed, bool overwrite );
+   fc::pq::private_key pq_derive_signing_key( fc::pq::scheme s, const string& role, uint32_t index )const;
+   fc::pq::hybrid::private_key pq_derive_hybrid_key( const string& role, uint32_t index, bool with_ecdh )const;
+
+   fc::optional<pq_plain_seed> _pq_seed;   ///< only while unlocked
+
    chain_id_type           _chain_id;
    fc::api<login_api>      _remote_api;
    fc::api<database_api>   _remote_db;

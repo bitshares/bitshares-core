@@ -43,6 +43,11 @@
 #include <fc/crypto/hex.hpp>
 
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/pq.hpp>
+#include <fc/filesystem.hpp>
+#include <fc/io/fstream.hpp>
+#include <fc/io/json.hpp>
+#include <fc/io/raw.hpp>
 
 #include <thread>
 
@@ -2306,6 +2311,226 @@ BOOST_AUTO_TEST_CASE( cli_create_htlc_bsip64 )
       }
       con.wallet_api_ptr->unlock("supersecret");
 
+   } catch( fc::exception& e ) {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+///////////////////
+// Post-quantum wallet support (POST_QUANTUM_MIGRATION.md, Phase 2, non-consensus)
+///////////////////
+BOOST_FIXTURE_TEST_CASE( cli_pq_keys, cli_fixture )
+{
+   try
+   {
+      auto& w = *con.wallet_api_ptr;
+      const fc::sha256 digest = fc::sha256::hash( std::string( "BitShares post-quantum test" ) );
+
+      BOOST_TEST_MESSAGE( "No seed yet" );
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 ), fc::exception );
+
+      w.pq_create_master_seed( false );
+      BOOST_CHECK_THROW( w.pq_create_master_seed( false ), fc::exception );   // no silent overwrite
+      const string seed_hex = w.pq_export_master_seed();
+      BOOST_CHECK_EQUAL( seed_hex.size(), 128u );
+
+      BOOST_TEST_MESSAGE( "Derivation is deterministic and matches fc::pq" );
+      const auto active = w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 );
+      vector<char> seed( seed_hex.size() / 2 );
+      fc::from_hex( seed_hex, seed.data(), seed.size() );
+      const auto expected = fc::pq::private_key::from_seed(
+            fc::pq::scheme::ml_dsa_65, fc::pq::derive_seed( seed, fc::pq::scheme::ml_dsa_65, "active", 0 ) );
+      BOOST_CHECK( active.public_key == expected.get_public_key() );
+      BOOST_CHECK( active.family == fc::pq::family::lattice );
+      const auto c = expected.get_public_key().commitment();
+      BOOST_CHECK_EQUAL( active.commitment, fc::to_hex( reinterpret_cast<const char*>( c.data() ), c.size() ) );
+      BOOST_CHECK_EQUAL( active.commitment.substr( 0, 2 ), "11" );   // 0x10 + ML-DSA-65
+      BOOST_CHECK( !( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 1 ).public_key == active.public_key ) );
+
+      BOOST_TEST_MESSAGE( "Role validation" );
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "recovery", 0 ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "Active", 0 ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "", 0 ), fc::exception );
+
+      BOOST_TEST_MESSAGE( "Dual-family profiles" );
+      const auto owner = w.pq_get_dual_family_keys( "owner", 0 );
+      BOOST_REQUIRE_EQUAL( owner.size(), 2u );
+      BOOST_CHECK( owner[0].scheme == fc::pq::scheme::ml_dsa_87 );
+      BOOST_CHECK( owner[1].scheme == fc::pq::scheme::slh_dsa_sha2_192s );
+      BOOST_CHECK( owner[1].family == fc::pq::family::hash_based );
+      const auto witness = w.pq_get_dual_family_keys( "witness", 0 );
+      BOOST_CHECK( witness[0].scheme == fc::pq::scheme::ml_dsa_65 );
+      BOOST_CHECK( witness[1].scheme == fc::pq::scheme::slh_dsa_sha2_128f );
+      const auto act = w.pq_get_dual_family_keys( "active", 0 );
+      BOOST_CHECK( act[0].public_key == active.public_key );
+      BOOST_CHECK( act[1].scheme == fc::pq::scheme::slh_dsa_sha2_128s );
+
+      BOOST_TEST_MESSAGE( "Sign and verify, through the wallet and through crypto_api" );
+      graphene::app::crypto_api capi;
+      for( const auto& k : act )
+      {
+         const auto sig = w.pq_sign_digest( k.scheme, "active", 0, digest );
+         BOOST_CHECK( w.pq_verify_signature( k.public_key, digest, sig ) );
+         BOOST_CHECK( capi.pq_verify( k.public_key, digest, sig ) );
+         BOOST_CHECK( !w.pq_verify_signature( k.public_key, fc::sha256::hash( std::string( "other" ) ), sig ) );
+         BOOST_CHECK_EQUAL( capi.pq_commitment( k.public_key ), k.commitment );
+         // Signature of the other family's key does not verify.
+         BOOST_CHECK( !w.pq_verify_signature( k.public_key == act[0].public_key ? act[1].public_key
+                                                                                : act[0].public_key,
+                                              digest, sig ) );
+      }
+      // Round trip through the JSON API representation ("<scheme name>:<hex>").
+      const auto sig = w.pq_sign_digest( fc::pq::scheme::ml_dsa_65, "active", 0, digest );
+      const auto sig_v = fc::variant( sig, 2 );
+      BOOST_CHECK_EQUAL( sig_v.as_string().substr( 0, 10 ), "ML-DSA-65:" );
+      BOOST_CHECK( w.pq_verify_signature( fc::variant( active.public_key, 2 ).as<fc::pq::public_key>( 2 ), digest,
+                                          sig_v.as<fc::pq::signature>( 2 ) ) );
+
+      BOOST_TEST_MESSAGE( "The seed survives lock / unlock and a password change, and is not stored in plain text" );
+      w.save_wallet_file( con.wallet_filename );
+      string file_content;
+      fc::read_file_contents( con.wallet_filename, file_content );
+      BOOST_CHECK( file_content.find( "pq_cipher_seed" ) != string::npos );
+      BOOST_CHECK( file_content.find( seed_hex ) == string::npos );
+      BOOST_CHECK( file_content.find( seed_hex.substr( 0, 32 ) ) == string::npos );
+      const auto stored = fc::json::from_string( file_content ).as<graphene::wallet::wallet_data>( 2 * GRAPHENE_MAX_NESTED_OBJECTS );
+      BOOST_CHECK_GT( stored.pq_cipher_seed.size(), 32u );
+
+      w.lock();
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_export_master_seed(), fc::exception );
+      w.unlock( "supersecret" );
+      BOOST_CHECK( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 ).public_key == active.public_key );
+
+      w.set_password( "another-secret" );   // locks the wallet
+      BOOST_CHECK_THROW( w.unlock( "supersecret" ), fc::exception );
+      w.unlock( "another-secret" );
+      BOOST_CHECK_EQUAL( w.pq_export_master_seed(), seed_hex );
+      // The ciphertext changes on every save (fresh salt), even with the same password.
+      w.save_wallet_file( con.wallet_filename );
+      fc::read_file_contents( con.wallet_filename, file_content );
+      const auto cipher1 = fc::json::from_string( file_content )
+                              .as<graphene::wallet::wallet_data>( 2 * GRAPHENE_MAX_NESTED_OBJECTS ).pq_cipher_seed;
+      w.save_wallet_file( con.wallet_filename );
+      fc::read_file_contents( con.wallet_filename, file_content );
+      const auto cipher2 = fc::json::from_string( file_content )
+                              .as<graphene::wallet::wallet_data>( 2 * GRAPHENE_MAX_NESTED_OBJECTS ).pq_cipher_seed;
+      BOOST_CHECK( cipher1 != cipher2 );
+
+      BOOST_TEST_MESSAGE( "Import" );
+      BOOST_CHECK_THROW( w.pq_import_master_seed( seed_hex, false ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_import_master_seed( "00ff", true ), fc::exception );        // too short
+      BOOST_CHECK_THROW( w.pq_import_master_seed( "zz" + seed_hex.substr( 2 ), true ), fc::exception );
+      const string other_seed( 64, 'a' );
+      w.pq_import_master_seed( other_seed, true );
+      BOOST_CHECK_EQUAL( w.pq_export_master_seed(), other_seed );
+      BOOST_CHECK( !( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 ).public_key == active.public_key ) );
+      w.pq_import_master_seed( seed_hex, true );
+      BOOST_CHECK( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 ).public_key == active.public_key );
+
+      BOOST_TEST_MESSAGE( "Recovery key: independent, not stored, commitment recomputable" );
+      const auto rec = w.pq_generate_recovery_key();
+      BOOST_CHECK( rec.scheme == fc::pq::scheme::slh_dsa_shake_256s );
+      BOOST_CHECK_EQUAL( rec.recovery_seed.size(), 64u );
+      BOOST_CHECK_EQUAL( rec.salt.size(), 64u );
+      BOOST_CHECK_EQUAL( rec.recovery_commitment.size(), 128u );
+      fc::pq::seed_type rseed;
+      fc::from_hex( rec.recovery_seed, rseed.data(), rseed.data_size() );
+      BOOST_CHECK( fc::pq::private_key::from_seed( rec.scheme, rseed ).get_public_key() == rec.public_key );
+      vector<char> salt( 32 );
+      fc::from_hex( rec.salt, salt.data(), salt.size() );
+      const auto rc = fc::pq::recovery_commitment( rec.public_key, salt );
+      BOOST_CHECK_EQUAL( rec.recovery_commitment, fc::to_hex( reinterpret_cast<const char*>( rc.data() ), rc.size() ) );
+      BOOST_CHECK( !( w.pq_generate_recovery_key().public_key == rec.public_key ) );
+      w.save_wallet_file( con.wallet_filename );
+      fc::read_file_contents( con.wallet_filename, file_content );
+      BOOST_CHECK( file_content.find( rec.recovery_seed ) == string::npos );
+   } catch( fc::exception& e ) {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+BOOST_FIXTURE_TEST_CASE( cli_pq_hybrid_messages, cli_fixture )
+{
+   try
+   {
+      auto& w = *con.wallet_api_ptr;
+      w.pq_create_master_seed( false );
+      const auto hybrid = w.pq_get_hybrid_public_key( "memo", 0, true );
+      BOOST_CHECK( hybrid.with_ecdh );
+      BOOST_CHECK_EQUAL( hybrid.commitment.size(), 64u );
+      const string text = "Post-quantum hello \xE2\x9C\x93";
+      const string sealed = w.pq_encrypt_message( hybrid.public_key, text );
+      BOOST_CHECK_EQUAL( w.pq_decrypt_message( "memo", 0, sealed ), text );
+      // Wrong recipient key: authentication fails.
+      BOOST_CHECK_THROW( w.pq_decrypt_message( "memo", 1, sealed ), fc::exception );
+      // Modified ciphertext: authentication fails.
+      string tampered = sealed;
+      tampered[tampered.size() - 40] = ( tampered[tampered.size() - 40] == '0' ? '1' : '0' );
+      BOOST_CHECK_THROW( w.pq_decrypt_message( "memo", 0, tampered ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_decrypt_message( "memo", 0, sealed.substr( 0, sealed.size() - 2 ) ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_decrypt_message( "memo", 0, sealed + "00" ), fc::exception );   // trailing bytes
+      BOOST_CHECK_THROW( w.pq_encrypt_message( "00", text ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_encrypt_message( hybrid.public_key + "00", text ), fc::exception );
+
+      // ML-KEM only (the form used after the ECDSA sunset).
+      const auto pq_only = w.pq_get_hybrid_public_key( "memo", 0, false );
+      BOOST_CHECK( pq_only.public_key != hybrid.public_key );
+      const string sealed2 = w.pq_encrypt_message( pq_only.public_key, "" );
+      BOOST_CHECK_EQUAL( w.pq_decrypt_message( "memo", 0, sealed2 ), "" );
+
+      // Messages are bound to the chain id through the AAD.
+      graphene::wallet::wallet_data other_chain;
+      other_chain.chain_id = fc::sha256::hash( std::string( "another chain" ) );
+      vector<char> packed( sealed.size() / 2 );
+      fc::from_hex( sealed, packed.data(), packed.size() );
+      const auto msg = fc::raw::unpack<fc::pq::hybrid::sealed_message>( packed );
+      vector<char> seed( 64 );
+      const string seed_hex = w.pq_export_master_seed();
+      fc::from_hex( seed_hex, seed.data(), seed.size() );
+      const auto key = fc::pq::hybrid::private_key::derive( seed, "memo", 0, true );
+      const string good_aad = "BTS-PQ-MSG/v1/" + app1->chain_database()->get_chain_id().str();
+      const string bad_aad  = "BTS-PQ-MSG/v1/" + other_chain.chain_id.str();
+      const auto plain = fc::pq::hybrid::open( key, msg, vector<char>( good_aad.begin(), good_aad.end() ) );
+      BOOST_CHECK_EQUAL( string( plain.begin(), plain.end() ), text );
+      BOOST_CHECK_THROW( fc::pq::hybrid::open( key, msg, vector<char>( bad_aad.begin(), bad_aad.end() ) ),
+                         fc::exception );
+   } catch( fc::exception& e ) {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+BOOST_FIXTURE_TEST_CASE( cli_pq_light_profile, cli_fixture )
+{
+   try
+   {
+      auto& w = *con.wallet_api_ptr;
+      // Weak passwords are refused before any key is derived.
+      BOOST_CHECK_THROW( w.pq_use_light_profile( "nathan", "password123", false ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_use_light_profile( "Not A Name", "Xq7#vL2!pR9@mK4$wT6&zB8*", false ), fc::exception );
+
+      const string password = "Xq7#vL2!pR9@mK4$wT6&zB8*nH3^";
+      w.pq_use_light_profile( "nathan", password, false );   // Argon2id, 1 GiB
+      const auto active = w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 );
+      const auto expected_seed = fc::pq::light_profile_master_seed( password, "nathan" );
+      BOOST_CHECK( active.public_key == fc::pq::private_key::from_seed( fc::pq::scheme::ml_dsa_65,
+                      fc::pq::derive_seed( expected_seed, fc::pq::scheme::ml_dsa_65, "active", 0 ) ).get_public_key() );
+
+      // Only the ML-DSA-65 active key may come from a password (plan section 6.12).
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_87, "owner", 0 ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::slh_dsa_sha2_128s, "active", 0 ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_get_dual_family_keys( "active", 0 ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_get_hybrid_public_key( "memo", 0, true ), fc::exception );
+      BOOST_CHECK_THROW( w.pq_export_master_seed(), fc::exception );
+
+      // The flag survives lock / unlock.
+      w.lock();
+      w.unlock( "supersecret" );
+      BOOST_CHECK_THROW( w.pq_get_public_key( fc::pq::scheme::ml_dsa_87, "owner", 0 ), fc::exception );
+      BOOST_CHECK( w.pq_get_public_key( fc::pq::scheme::ml_dsa_65, "active", 0 ).public_key == active.public_key );
    } catch( fc::exception& e ) {
       edump((e.to_detail_string()));
       throw;

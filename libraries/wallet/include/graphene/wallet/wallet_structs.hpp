@@ -23,6 +23,8 @@
  */
 #pragma once
 
+#include <fc/crypto/pq.hpp>
+
 #include <string>
 #include <vector>
 
@@ -40,6 +42,52 @@ struct plain_keys
 {
    map<public_key_type, string>  keys;
    fc::sha512                    checksum;
+};
+
+/**
+ * Post-quantum master seed (plan section 6.13). It is encrypted separately from @ref plain_keys
+ * (into wallet_data::pq_cipher_seed), so wallet files written by older versions stay readable
+ * and older versions simply ignore the new field. All post-quantum keys are derived from the
+ * seed when needed; the expanded keys (up to 4 kB each) are never stored.
+ */
+struct pq_plain_seed
+{
+   fc::sha512    checksum;               ///< hash of the wallet password, as in plain_keys
+   vector<char>  master_seed;            ///< 32 to 64 bytes
+   bool          light_profile = false;  ///< true if derived from a password (light profile only)
+   string        light_profile_account;  ///< account name used as Argon2id salt
+};
+
+/// A post-quantum signing key derived from the wallet's master seed.
+struct pq_key_info
+{
+   fc::pq::scheme      scheme = fc::pq::scheme::unknown;
+   fc::pq::family      family = fc::pq::family::lattice;
+   string              role;
+   uint32_t            index = 0;
+   fc::pq::public_key  public_key;
+   string              commitment;   ///< 33-byte on-chain commitment, hex
+};
+
+/// A freshly generated recovery key. Nothing of it is stored in the wallet.
+struct pq_recovery_key_info
+{
+   fc::pq::scheme      scheme = fc::pq::scheme::slh_dsa_shake_256s;
+   string              recovery_seed;         ///< 32-byte secret seed, hex: write it down offline
+   fc::pq::public_key  public_key;
+   string              salt;                  ///< 32 bytes, hex: store it with the seed
+   string              recovery_commitment;   ///< SHA-256(pk||salt) || SHA3-256(pk||salt), hex
+   string              warning;
+};
+
+/// A hybrid KEM public key (secp256k1-ECDH + ML-KEM-1024) for encrypted messages.
+struct pq_hybrid_key_info
+{
+   string    role;
+   uint32_t  index = 0;
+   bool      with_ecdh = true;
+   string    public_key;   ///< serialized hybrid public key, hex
+   string    commitment;   ///< SHA3-256 recipient commitment, hex
 };
 
 struct brain_key_info
@@ -194,6 +242,9 @@ struct wallet_data
    string                    ws_server = "ws://localhost:8090";
    string                    ws_user;
    string                    ws_password;
+
+   /** encrypted post-quantum master seed (pq_plain_seed), empty if none was created */
+   vector<char>              pq_cipher_seed;
 };
 
 struct exported_account_keys
@@ -340,7 +391,14 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (ws_server)
             (ws_user)
             (ws_password)
+            (pq_cipher_seed)
           )
+
+FC_REFLECT( graphene::wallet::pq_plain_seed, (checksum)(master_seed)(light_profile)(light_profile_account) )
+FC_REFLECT( graphene::wallet::pq_key_info, (scheme)(family)(role)(index)(public_key)(commitment) )
+FC_REFLECT( graphene::wallet::pq_recovery_key_info,
+            (scheme)(recovery_seed)(public_key)(salt)(recovery_commitment)(warning) )
+FC_REFLECT( graphene::wallet::pq_hybrid_key_info, (role)(index)(with_ecdh)(public_key)(commitment) )
 
 FC_REFLECT( graphene::wallet::brain_key_info,
             (brain_priv_key)

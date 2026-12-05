@@ -1258,6 +1258,7 @@ void wallet_api::lock()const
    for( auto key : my->_keys )
       key.second = key_to_wif(fc::ecc::private_key());
    my->_keys.clear();
+   my->pq_wipe_seed();
    my->_checksum = fc::sha512();
    my->self.lock_changed(true);
 } FC_CAPTURE_AND_RETHROW() }
@@ -1271,6 +1272,7 @@ void wallet_api::unlock( const string& password )const
    FC_ASSERT(pk.checksum == pw);
    my->_keys = std::move(pk.keys);
    my->_checksum = pk.checksum;
+   my->pq_decrypt_seed( pk.checksum );
    my->self.lock_changed(false);
 } FC_CAPTURE_AND_RETHROW() }
 

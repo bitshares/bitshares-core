@@ -39,6 +39,7 @@ set( SOURCES
      wallet_builder.cpp
      wallet_debug.cpp
      wallet_network.cpp
+     wallet_pq.cpp
      wallet_results.cpp
      wallet_sign.cpp
      wallet_transfer.cpp
