@@ -70,7 +70,8 @@ struct hardfork_visitor {
    using credit_deal_update_op = fc::typelist::list< protocol::credit_deal_update_operation >;
    using pq1_ops = fc::typelist::list< protocol::canary_triggered_operation,
                                        protocol::pending_change_cancel_operation,
-                                       protocol::pending_change_executed_operation >;
+                                       protocol::pending_change_executed_operation,
+                                       protocol::witness_update_pq_keys_operation >;
 
    fc::time_point_sec now;
 

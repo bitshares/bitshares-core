@@ -25,6 +25,7 @@
 
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/witness_object.hpp>
+#include <graphene/chain/hardfork.hpp>
 
 #include <graphene/utilities/key_conversion.hpp>
 
@@ -81,6 +82,10 @@ void witness_plugin::plugin_set_program_options(
           "Path to a file containing tuples of [PublicKey, WIF private key]."
           " The file has to contain exactly one tuple (i.e. private - public key pair) per line."
           " This option may be specified multiple times, thus multiple files can be provided.")
+         ("pq-private-key", bpo::value<vector<string>>()->composing()->multitoken(),
+          "Post-quantum block signing key from HF-PQ1 (BSIP PQ-A section 5): tuple of [scheme name, seed as "
+          "64 hex digits], e.g. [\"ML-DSA-65\",\"00...\"] (may specify multiple times). The CLI wallet command "
+          "pq_get_witness_key_config prints these tuples.")
          ;
    config_file_options.add(command_line_options);
 }
@@ -116,6 +121,22 @@ void witness_plugin::add_private_key(const std::string& key_id_to_wif_pair_strin
    }
 }
 
+void witness_plugin::add_pq_private_key( const std::string& scheme_and_seed )
+{
+   const auto pair = graphene::app::dejsonify<std::pair<std::string, std::string>>( scheme_and_seed, 5 );
+   fc::optional<fc::pq::scheme> scheme;
+   for( uint8_t id = 1; id < 16; ++id )
+      if( fc::pq::is_supported( id )
+          && pair.first == fc::pq::get_scheme_info( static_cast<fc::pq::scheme>( id ) ).name )
+         scheme = static_cast<fc::pq::scheme>( id );
+   FC_ASSERT( scheme.valid(), "Unknown post-quantum scheme ${s}", ("s", pair.first) );
+   FC_ASSERT( pair.second.size() == 64, "The post-quantum seed must have 64 hex digits" );
+   const auto key = fc::pq::private_key::from_seed( *scheme, fc::sha256( pair.second ) );
+   const auto commitment = chain::pq_commitment_key( key.get_public_key() );
+   ilog( "Post-quantum signing key: ${k}", ("k", commitment) );
+   _pq_private_keys[ commitment ] = key;
+}
+
 void witness_plugin::plugin_initialize(const boost::program_options::variables_map& options)
 { try {
    ilog("witness plugin:  plugin_initialize() begin");
@@ -129,6 +150,11 @@ void witness_plugin::plugin_initialize(const boost::program_options::variables_m
       {
          add_private_key(key_id_to_wif_pair_string);
       }
+   }
+   if( options.count("pq-private-key") > 0 )
+   {
+      for( const std::string& entry : options["pq-private-key"].as<std::vector<std::string>>() )
+         add_pq_private_key( entry );
    }
    if (options.count("private-key-file") > 0)
    {
@@ -359,6 +385,27 @@ block_production_condition::block_production_condition_enum witness_plugin::mayb
       return block_production_condition::no_private_key;
    }
 
+   // BSIP PQ-A section 5: a witness with post-quantum signing keys needs all of them (except
+   // those of disabled schemes), otherwise the block would be invalid
+   vector<fc::pq::private_key> pq_keys;
+   if( HARDFORK_PQ1_PASSED( scheduled_time ) )
+   {
+      const auto& pq_options = db.get_global_properties().parameters.extensions.value.pq_options;
+      for( const auto& k : scheduled_witness( db ).pq_signing_keys )
+      {
+         const auto s = chain::pq_commitment_scheme( k );
+         if( !s.valid() || ( pq_options.valid() && pq_options->disabled_pq_schemes.count( uint8_t( *s ) ) ) )
+            continue;
+         const auto itr = _pq_private_keys.find( k );
+         if( itr == _pq_private_keys.end() )
+         {
+            capture("scheduled_key", k);
+            return block_production_condition::no_private_key;
+         }
+         pq_keys.push_back( itr->second );
+      }
+   }
+
    uint32_t prate = db.witness_participation_rate();
    if( prate < _required_witness_participation )
    {
@@ -379,6 +426,7 @@ block_production_condition::block_production_condition_enum witness_plugin::mayb
       scheduled_time,
       scheduled_witness,
       private_key_itr->second,
+      pq_keys,
       _production_skip_flags
       );
    capture("n", block.block_num())("t", block.timestamp)("c", now)("x", block.transactions.size());

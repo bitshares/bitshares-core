@@ -25,6 +25,7 @@
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/pq_canary.hpp>
 #include <graphene/protocol/pq_pending_change.hpp>
+#include <graphene/protocol/pq_witness.hpp>
 
 #include <fc/io/raw.hpp>
 #include <fc/uint128.hpp>
@@ -311,6 +312,22 @@ void pending_change_cancel_operation::validate()const
    FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
 }
 
+void witness_update_pq_keys_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
+   FC_ASSERT( pq_signing_keys.size() <= 2, "At most one post-quantum signing key per family" );
+   bool lattice = false;
+   bool hash = false;
+   for( const auto& k : pq_signing_keys )
+   {
+      const auto s = pq_commitment_scheme( k );
+      FC_ASSERT( s.valid(), "Post-quantum signing keys must be commitments of a known scheme" );
+      bool& seen = fc::pq::get_scheme_info( *s ).fam == fc::pq::family::lattice ? lattice : hash;
+      FC_ASSERT( !seen, "At most one post-quantum signing key per family" );
+      seen = true;
+   }
+}
+
 bool is_value_moving_operation( const operation& op )
 {
    return op.visit( value_moving_visitor() );
@@ -322,6 +339,8 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::canary_triggered_
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_cancel_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_cancel_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_executed_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::witness_update_pq_keys_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::witness_update_pq_keys_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

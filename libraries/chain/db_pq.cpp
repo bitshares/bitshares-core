@@ -126,6 +126,12 @@ void database::process_pq_canaries()
    } );
 }
 
+flat_set<uint8_t> database::pq_disabled_schemes()const
+{
+   const auto& o = get_global_properties().parameters.extensions.value.pq_options;
+   return o.valid() ? o->disabled_pq_schemes : flat_set<uint8_t>();
+}
+
 void database::pq_check_operation_allowed( const operation& op )const
 {
    if( !HARDFORK_PQ1_PASSED( head_block_time() ) )
@@ -218,6 +224,8 @@ namespace {
       }
       result_type operator()( const witness_update_operation& op )const
       { return op.new_signing_key.valid() ? spending( op.witness_account ) : result_type(); }
+      result_type operator()( const witness_update_pq_keys_operation& op )const
+      { return spending( op.witness_account ); }
       result_type operator()( const custom_authority_create_operation& op )const { return spending( op.account ); }
       result_type operator()( const custom_authority_update_operation& op )const { return spending( op.account ); }
       result_type operator()( const withdraw_permission_create_operation& op )const

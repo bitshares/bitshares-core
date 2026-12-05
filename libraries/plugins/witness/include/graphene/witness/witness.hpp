@@ -80,6 +80,9 @@ private:
    /// Fetch signing keys of all witnesses in the cache from object database and update the cache accordingly
    void refresh_witness_key_cache();
 
+   /// Parses ["<scheme name>", "<seed as 64 hex digits>"] and adds the post-quantum key
+   void add_pq_private_key( const std::string& scheme_and_seed );
+
    boost::program_options::variables_map _options;
    bool _production_enabled = false;
    bool _shutting_down = false;
@@ -87,6 +90,8 @@ private:
    uint32_t _production_skip_flags = graphene::chain::database::skip_nothing;
 
    std::map<chain::public_key_type, fc::ecc::private_key, chain::pubkey_comparator> _private_keys;
+   /// Post-quantum block signing keys (BSIP PQ-A section 5), by commitment
+   std::map<chain::public_key_type, fc::pq::private_key, chain::pubkey_comparator> _pq_private_keys;
    std::set<chain::witness_id_type> _witnesses;
    fc::future<void> _block_production_task;
 

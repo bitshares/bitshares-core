@@ -473,6 +473,37 @@ vector<pending_authority_change_object> wallet_api::pq_get_pending_changes( cons
    return my->_remote_db->get_pending_authority_changes( account );
 }
 
+signed_transaction wallet_api::pq_set_witness_signing_keys( const string& witness_account, uint32_t index,
+                                                            bool broadcast )
+{ try {
+   const witness_object w = get_witness( witness_account );
+   witness_update_pq_keys_operation op;
+   op.witness = w.get_id();
+   op.witness_account = w.witness_account;
+   for( const auto& k : pq_get_dual_family_keys( "witness", index ) )
+      op.pq_signing_keys.insert( pq_commitment_key( k.public_key ) );
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (witness_account)(index)(broadcast) ) }
+
+vector<string> wallet_api::pq_get_witness_key_config( uint32_t index )const
+{
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   vector<string> result;
+   for( const auto s : { fc::pq::scheme::ml_dsa_65, fc::pq::scheme::slh_dsa_sha2_128f } )
+   {
+      const auto& seed = my->pq_require_seed();
+      FC_ASSERT( !seed.light_profile, "Witness keys need a random master seed" );
+      const auto key_seed = fc::pq::derive_seed( seed.master_seed, s, "witness", index );
+      result.push_back( std::string( "pq-private-key = [\"" ) + fc::pq::get_scheme_info( s ).name + "\",\""
+                        + key_seed.str() + "\"]" );
+   }
+   return result;
+}
+
 signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
                                                          pending_authority_change_id_type change, bool broadcast )
 { try {

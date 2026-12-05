@@ -152,6 +152,7 @@ void database::initialize_evaluators()
    register_evaluator<credit_deal_repay_evaluator>();
    register_evaluator<credit_deal_update_evaluator>();
    register_evaluator<pending_change_cancel_evaluator>();
+   register_evaluator<witness_update_pq_keys_evaluator>();
 }
 
 void database::initialize_indexes()

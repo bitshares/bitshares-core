@@ -39,6 +39,10 @@ namespace graphene { namespace protocol {
       /// trx_in_block (HF-PQ1). Part of the header, so the witness signature and the block id
       /// cover them.
       optional< vector<trx_v2_signatures> > v2_signatures;
+      /// Signatures of the block producer with all of its post-quantum signing keys (BSIP PQ-A
+      /// section 5, HF-PQ1), over signed_block_header::pq_digest(). The ECDSA witness signature
+      /// and the block id cover them.
+      optional< vector<pq_signature> >      pq_witness_signatures;
    };
 
    class block_header
@@ -67,6 +71,14 @@ namespace graphene { namespace protocol {
       const fc::ecc::public_key& signee()const;
       void                       sign( const fc::ecc::private_key& signer );
       bool                       validate_signee( const fc::ecc::public_key& expected_signee )const;
+
+      /// SHA-256( "BTS-BLOCK-PQ/v1" || pack(header without pq_witness_signatures) )
+      digest_type                pq_digest()const;
+      /// Sets pq_witness_signatures (call before sign(), which covers them)
+      void                       sign_pq( const vector<fc::pq::private_key>& keys );
+      /// The commitments of the keys that produced pq_witness_signatures; throws on an invalid
+      /// or duplicate signature, or one of a disabled scheme
+      flat_set<public_key_type>  pq_signees( const flat_set<uint8_t>& disabled_schemes = {} )const;
 
       signature_type             witness_signature;
 
@@ -108,7 +120,7 @@ namespace fc {
 }
 
 FC_REFLECT( graphene::protocol::trx_v2_signatures, (trx_in_block)(signatures) )
-FC_REFLECT( graphene::protocol::block_header_extensions, (v2_signatures) )
+FC_REFLECT( graphene::protocol::block_header_extensions, (v2_signatures)(pq_witness_signatures) )
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block, (graphene::protocol::signed_block_header), (transactions) )

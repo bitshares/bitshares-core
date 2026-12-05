@@ -68,6 +68,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     through `database::pq_apply_or_defer`. Chain-internal operations
     (`try_push_virtual_operation`) are never delayed. A new operation that changes spending
     power must be added to `pq_classify_change` (`libraries/chain/db_pq.cpp`).
+  - Witness PQ block keys: `witness_object::pq_signing_keys`, set via
+    `witness_update_pq_keys_operation`. Block PQ signatures cover
+    `signed_block_header::pq_digest()` (header without the PQ signatures) and are added
+    before the ECDSA signature. Keys of schemes in `database::pq_disabled_schemes()` are not
+    required. The witness node reads `pq-private-key` options; never log those seeds.
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
 

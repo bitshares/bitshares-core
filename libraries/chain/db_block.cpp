@@ -391,11 +391,22 @@ signed_block database::generate_block(
    const fc::ecc::private_key& block_signing_private_key,
    uint32_t skip /* = 0 */
    )
+{
+   return generate_block( when, witness_id, block_signing_private_key, {}, skip );
+}
+
+signed_block database::generate_block(
+   fc::time_point_sec when,
+   witness_id_type witness_id,
+   const fc::ecc::private_key& block_signing_private_key,
+   const vector<fc::pq::private_key>& pq_signing_keys,
+   uint32_t skip
+   )
 { try {
    signed_block result;
    detail::with_skip_flags( *this, skip, [&]()
    {
-      result = _generate_block( when, witness_id, block_signing_private_key );
+      result = _generate_block( when, witness_id, block_signing_private_key, pq_signing_keys );
    } );
    return result;
 } FC_CAPTURE_AND_RETHROW() } // GCOVR_EXCL_LINE
@@ -403,7 +414,8 @@ signed_block database::generate_block(
 signed_block database::_generate_block(
    fc::time_point_sec when,
    witness_id_type witness_id,
-   const fc::ecc::private_key& block_signing_private_key
+   const fc::ecc::private_key& block_signing_private_key,
+   const vector<fc::pq::private_key>& pq_signing_keys
    )
 {
    try {
@@ -522,6 +534,23 @@ signed_block database::_generate_block(
    pending_block.timestamp = when;
    pending_block.transaction_merkle_root = pending_block.calculate_merkle_root();
    pending_block.witness = witness_id;
+
+   // BSIP PQ-A section 5: sign with the witness's post-quantum keys first, the ECDSA signature
+   // covers them
+   if( HARDFORK_PQ1_PASSED( when ) )
+   {
+      const auto& required = witness_id( *this ).pq_signing_keys;
+      const auto disabled = pq_disabled_schemes();
+      vector<fc::pq::private_key> use;
+      for( const auto& k : pq_signing_keys )
+      {
+         const auto pub = k.get_public_key();
+         if( required.count( pq_commitment_key( pub ) )
+             && !disabled.count( static_cast<uint8_t>( pub.get_scheme() ) ) )
+            use.push_back( k );
+      }
+      pending_block.sign_pq( use );
+   }
 
    if( 0 == (skip & skip_witness_signature) )
       pending_block.sign( block_signing_private_key );
@@ -879,6 +908,25 @@ const witness_object& database::validate_block_header( uint32_t skip, const sign
 
    if( 0 == (skip&skip_witness_signature) )
       FC_ASSERT( next_block.validate_signee( witness.signing_key ) );
+
+   // BSIP PQ-A section 5: the producer signs with all its post-quantum keys whose scheme is not
+   // disabled (PQ-B section 4: a dual key signs with the remaining family)
+   if( !HARDFORK_PQ1_PASSED( next_block.timestamp ) )
+      FC_ASSERT( !next_block.extensions.value.pq_witness_signatures.valid(),
+                 "Post-quantum witness signatures are not allowed before HF-PQ1" );
+   else if( 0 == (skip&skip_witness_signature) )
+   {
+      const auto disabled = pq_disabled_schemes();
+      flat_set<public_key_type> expected;
+      for( const auto& k : witness.pq_signing_keys )
+      {
+         const auto s = pq_commitment_scheme( k );
+         if( s.valid() && !disabled.count( static_cast<uint8_t>( *s ) ) )
+            expected.insert( k );
+      }
+      FC_ASSERT( next_block.pq_signees( disabled ) == expected,
+                 "The block must be signed with exactly the witness's post-quantum signing keys" );
+   }
 
    if( 0 == (skip&skip_witness_schedule_check) )
    {

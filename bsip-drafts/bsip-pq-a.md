@@ -130,8 +130,15 @@ struct signed_transaction_v2 : transaction {
 - **P2P:** new message type `trx_message_v2` (1002) carries `signed_transaction_v2`;
   `block_message` is unchanged. **API:** `broadcast_transaction_v2` and
   `broadcast_transaction_v2_synchronous`.
-- `witness_object` gains an optional `pq_signing_keys` extension (commitments). A witness
-  with PQ signing keys MUST also sign the block with all of them (*not implemented yet*).
+- `witness_object` gains `pq_signing_keys` (commitments, at most one per family), set with
+  `witness_update_pq_keys_operation` (op 81; delayed 48 h like a signing key change, PQ-C §2).
+  A witness with PQ signing keys MUST also sign the block with all of them whose scheme is
+  not disabled (PQ-B §4). The signatures are stored in the header extension
+  `pq_witness_signatures` and sign `SHA-256("BTS-BLOCK-PQ/v1" ‖ header without
+  pq_witness_signatures)`; the ECDSA witness signature and the block id cover them. A block
+  of a witness without PQ keys, or any block before HF-PQ1, MUST NOT carry the extension.
+  Witness node option `pq-private-key = ["<scheme name>", "<seed hex>"]`; CLI wallet
+  `pq_set_witness_signing_keys` and `pq_get_witness_key_config`.
 - **Pruning:** keeping the signatures in the header means they cannot be pruned without
   changing block ids. This trades the pruning option of an earlier draft
   (`signature_merkle_root` plus a separate signature section) for a much smaller change to

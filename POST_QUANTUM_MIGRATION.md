@@ -876,6 +876,11 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     parameter updates cannot re-enable it), or, for the secp256k1 canary, the emergency
     ECDSA sunset for transactions starts (v1 transactions and ECDSA entries are rejected).
     While both families are disabled, value-moving operations are frozen.
+  - Witness PQ signing keys (PQ-A §5): `witness_update_pq_keys_operation` (op 81, delayed
+    48 h), header extension `pq_witness_signatures` over a domain-separated header digest,
+    validation (all keys of non-disabled schemes, nothing before HF-PQ1 or without keys),
+    block production with PQ keys (witness option `pq-private-key`), CLI wallet
+    `pq_set_witness_signing_keys` and `pq_get_witness_key_config`.
   - PQ-C §1–5 delayed authority changes: owner changes wait `max(30 d, owner_change_delay)`,
     active / memo key / witness signing key / custom authority / withdraw permission changes
     wait 48 h, both halt-safe (time and 90 % of the blocks). The fee is paid at submission;
@@ -888,13 +893,12 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
-    `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests` and
+    `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests`, `pq_witness_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
-  - Not done yet: witness PQ signing keys (v2 blocks), the history anchor and liveness
-    rules (PQ-C §6–7, need witness PQ keys), the 72 h delays of PQ-B §4 for accounts that lost a family, the block
-    signing part of the emergency ECDSA sunset (needs witness PQ keys), parallel signature
-    pre-computation for v2 transactions in blocks.
+  - Not done yet: the history anchor and liveness rules (PQ-C §6–7), the 72 h delays of
+    PQ-B §4 for accounts that lost a family, the block signing part of the emergency ECDSA
+    sunset, parallel signature pre-computation for v2 transactions in blocks.
 
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
 standard yet), the rest of HF-PQ1 listed above, and Phases 4–6 (HF-PQ1b, HF-PQ2, HF-PQ3).

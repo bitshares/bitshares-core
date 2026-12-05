@@ -41,4 +41,14 @@ namespace graphene { namespace chain {
       const pending_authority_change_object* _change = nullptr;
    };
 
+   /// BSIP PQ-A section 5
+   class witness_update_pq_keys_evaluator : public evaluator<witness_update_pq_keys_evaluator>
+   {
+   public:
+      using operation_type = witness_update_pq_keys_operation;
+
+      void_result do_evaluate( const witness_update_pq_keys_operation& op );
+      void_result do_apply( const witness_update_pq_keys_operation& op );
+   };
+
 } } // graphene::chain

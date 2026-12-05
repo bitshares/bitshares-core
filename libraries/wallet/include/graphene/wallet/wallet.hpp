@@ -989,6 +989,27 @@ class wallet_api
        */
       vector<pending_authority_change_object> pq_get_pending_changes( const string& account )const;
 
+      /** Set the post-quantum block signing keys of a witness (BSIP PQ-A section 5, from HF-PQ1):
+       * ML-DSA-65 and SLH-DSA-SHA2-128f derived from the wallet's master seed with role "witness".
+       * Takes effect after the 48 hour delay of BSIP PQ-C. Configure the node first with the
+       * lines of pq_get_witness_key_config.
+       *
+       * @param witness_account the name or id of the witness's account
+       * @param index key index
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_witness_signing_keys( const string& witness_account, uint32_t index,
+                                                      bool broadcast );
+
+      /** The witness node configuration for the post-quantum block signing keys: one
+       * "pq-private-key = [scheme, seed]" line per key. The seeds are secret.
+       *
+       * @param index key index (as for pq_set_witness_signing_keys)
+       * @return the configuration lines
+       */
+      vector<string> pq_get_witness_key_config( uint32_t index )const;
+
       /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
        *
        * @param account the name or id of the account
@@ -2143,6 +2164,8 @@ FC_API( graphene::wallet::wallet_api,
         (pq_sign_builder_transaction_v2)
         (broadcast_transaction_v2)
         (pq_get_pending_changes)
+        (pq_set_witness_signing_keys)
+        (pq_get_witness_key_config)
         (pq_cancel_pending_change)
         (sign_message)
         (verify_message)

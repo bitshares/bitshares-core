@@ -408,6 +408,10 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.account );
    }
+   void operator()( const witness_update_pq_keys_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // witness_account
+   }
 };
 
 } // namespace detail

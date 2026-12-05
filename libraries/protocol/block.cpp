@@ -62,6 +62,54 @@ namespace graphene { namespace protocol {
       witness_signature = signer.sign_compact( digest() );
    }
 
+   digest_type signed_block_header::pq_digest()const
+   {
+      static const char domain[] = "BTS-BLOCK-PQ/v1";
+      block_header h( *this );
+      h.extensions.value.pq_witness_signatures.reset();
+      digest_type::encoder enc;
+      enc.write( domain, sizeof( domain ) - 1 );
+      fc::raw::pack( enc, h );
+      return enc.result();
+   }
+
+   void signed_block_header::sign_pq( const vector<fc::pq::private_key>& keys )
+   {
+      if( keys.empty() )
+      {
+         extensions.value.pq_witness_signatures.reset();
+         return;
+      }
+      const digest_type d = pq_digest();
+      vector<pq_signature> sigs;
+      for( const auto& k : keys )
+      {
+         FC_ASSERT( k.valid(), "Empty post-quantum signing key" );
+         pq_signature s;
+         s.public_key = k.get_public_key();
+         s.signature = k.sign( d );
+         sigs.push_back( std::move( s ) );
+      }
+      extensions.value.pq_witness_signatures = std::move( sigs );
+   }
+
+   flat_set<public_key_type> signed_block_header::pq_signees( const flat_set<uint8_t>& disabled_schemes )const
+   {
+      flat_set<public_key_type> result;
+      if( !extensions.value.pq_witness_signatures.valid() )
+         return result;
+      const auto& sigs = *extensions.value.pq_witness_signatures;
+      FC_ASSERT( !sigs.empty(), "Empty post-quantum witness signature list" );
+      const digest_type d = pq_digest();
+      for( const auto& s : sigs )
+      {
+         const auto k = s.provided_key( d, disabled_schemes );
+         FC_ASSERT( k.valid(), "Invalid post-quantum witness signature" );
+         FC_ASSERT( result.insert( *k ).second, "Duplicate post-quantum witness signature" );
+      }
+      return result;
+   }
+
    bool signed_block_header::validate_signee( const fc::ecc::public_key& expected_signee )const
    {
       return signee() == expected_signee;
@@ -149,7 +197,7 @@ namespace fc {
                     const graphene::protocol::extension<graphene::protocol::block_header_extensions>& value,
                     fc::variant& var, uint32_t max_depth )
    {
-      if( !value.value.v2_signatures.valid() )
+      if( !value.value.v2_signatures.valid() && !value.value.pq_witness_signatures.valid() )
       {
          var = fc::variants();
          return;

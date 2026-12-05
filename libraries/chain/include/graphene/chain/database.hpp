@@ -587,11 +587,22 @@ namespace graphene { namespace chain {
             const fc::ecc::private_key& block_signing_private_key,
             uint32_t skip
             );
+         /// As above, also signing with the witness's post-quantum keys (BSIP PQ-A section 5);
+         /// keys whose commitment is not among the witness's pq_signing_keys, or whose scheme is
+         /// disabled, are not used
+         signed_block generate_block(
+            const fc::time_point_sec when,
+            witness_id_type witness_id,
+            const fc::ecc::private_key& block_signing_private_key,
+            const vector<fc::pq::private_key>& pq_signing_keys,
+            uint32_t skip
+            );
       private:
          signed_block _generate_block(
             const fc::time_point_sec when,
             witness_id_type witness_id,
-            const fc::ecc::private_key& block_signing_private_key
+            const fc::ecc::private_key& block_signing_private_key,
+            const vector<fc::pq::private_key>& pq_signing_keys = {}
             );
 
       public:
@@ -748,6 +759,8 @@ namespace graphene { namespace chain {
          void apply_fallen_pq_canaries( chain_parameters& params )const;
          /// Rejects value-moving operations while both post-quantum families are disabled
          void pq_check_operation_allowed( const operation& op )const;
+         /// Schemes disabled by the chain parameters (pq_options)
+         flat_set<uint8_t> pq_disabled_schemes()const;
          /// Records a canary claim if @p op required a canary account's authority
          void pq_detect_canary( const transaction_evaluation_state& eval_state, const operation& op );
          /// PQ-C: applies @p op, or stores it as a pending authority change (fee paid now)

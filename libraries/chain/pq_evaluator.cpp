@@ -25,6 +25,7 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
+#include <graphene/chain/witness_object.hpp>
 
 namespace graphene { namespace chain {
 
@@ -40,6 +41,23 @@ void_result pending_change_cancel_evaluator::do_evaluate( const pending_change_c
 void_result pending_change_cancel_evaluator::do_apply( const pending_change_cancel_operation& op )
 { try {
    db().remove( *_change );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result witness_update_pq_keys_evaluator::do_evaluate( const witness_update_pq_keys_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   FC_ASSERT( op.witness( d ).witness_account == op.witness_account, "The witness belongs to another account" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result witness_update_pq_keys_evaluator::do_apply( const witness_update_pq_keys_operation& op )
+{ try {
+   database& d = db();
+   d.modify( op.witness( d ), [&op]( witness_object& w ) {
+      w.pq_signing_keys = op.pq_signing_keys;
+   } );
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 

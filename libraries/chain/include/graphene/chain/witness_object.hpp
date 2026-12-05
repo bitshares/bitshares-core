@@ -41,6 +41,8 @@ namespace graphene { namespace chain {
          string           url;
          int64_t          total_missed = 0;
          uint32_t         last_confirmed_block_num = 0;
+         /// BSIP PQ-A section 5 (HF-PQ1): post-quantum block signing keys (commitments)
+         flat_set<public_key_type> pq_signing_keys;
    };
 
    struct by_account;
