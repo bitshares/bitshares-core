@@ -1010,16 +1010,18 @@ class wallet_api
        */
       vector<string> pq_get_witness_key_config( uint32_t index )const;
 
-      /** Set the hybrid memo key of an account (BSIP PQ-E section 1, from HF-PQ1): ML-KEM-1024
-       * plus secp256k1-ECDH, derived from the wallet's master seed with role "memo". Other
-       * account options are kept. Takes effect after the 48 hour delay of BSIP PQ-C.
+      /** Set the hybrid memo key of an account (BSIP PQ-E section 1, from HF-PQ1): ML-KEM-1024,
+       * optionally plus secp256k1-ECDH, derived from the wallet's master seed with role "memo".
+       * Other account options are kept. Takes effect after the 48 hour delay of BSIP PQ-C.
+       * Keys with ECDH are rejected from HF-PQ3 (BSIP PQ-F).
        *
        * @param account the name or id of the account
        * @param index key index
+       * @param with_ecdh true to include the secp256k1-ECDH component
        * @param broadcast true to broadcast the transaction on the network
        * @return the signed transaction
        */
-      signed_transaction pq_set_memo_key( const string& account, uint32_t index, bool broadcast );
+      signed_transaction pq_set_memo_key( const string& account, uint32_t index, bool with_ecdh, bool broadcast );
 
       /** Transfer with a memo encrypted to the recipient's memo_pq_key (memo_data_v2, BSIP PQ-E
        * section 3, from HF-PQ1). Only the recipient can decrypt the memo; the sender cannot.

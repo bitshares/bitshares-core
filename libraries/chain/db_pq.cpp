@@ -136,6 +136,7 @@ void database::pq_check_operation_allowed( const operation& op )const
 {
    if( !HARDFORK_PQ1_PASSED( head_block_time() ) )
       return;
+   pq_check_sunset_rules( op, head_block_time() );
    const auto& pq_options = get_global_properties().parameters.extensions.value.pq_options;
    if( !pq_options.valid() || !both_pq_families_disabled( pq_options->disabled_pq_schemes ) )
       return;
@@ -329,6 +330,39 @@ operation_result database::pq_apply_or_defer( transaction_evaluation_state& eval
    return result;
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 
+void database::apply_pq3_sunset()
+{
+   // PQ-F section 2.3: pending changes submitted with ECDSA signatures only are cancelled
+   const auto& changes = get_index_type<pending_authority_change_index>().indices();
+   vector<pending_authority_change_id_type> cancelled;
+   for( const auto& c : changes )
+      if( c.signed_by_ecdsa_only )
+         cancelled.push_back( c.get_id() );
+   for( const auto& id : cancelled )
+   {
+      const auto& c = id( *this );
+      pending_change_executed_operation vop;
+      vop.account = c.account;
+      vop.change = id;
+      vop.success = false;
+      remove( c );
+      push_applied_operation( vop );
+   }
+
+   // section 2.4: proposals approved with ECDSA keys expire
+   const auto& proposals = get_index_type<proposal_index>().indices();
+   vector<proposal_id_type> expired;
+   for( const auto& p : proposals )
+      for( const auto& k : p.available_key_approvals )
+         if( !is_pq_commitment( k ) )
+         {
+            expired.push_back( p.get_id() );
+            break;
+         }
+   for( const auto& id : expired )
+      remove( id( *this ) );
+}
+
 void database::process_pending_authority_changes()
 {
    const auto& idx = get_index_type<pending_authority_change_index>().indices().get<by_effective_time>();
@@ -359,6 +393,98 @@ void database::process_pending_authority_changes()
       }
       push_applied_operation( vop );
    }
+}
+
+namespace {
+   struct sunset_visitor
+   {
+      typedef void result_type;
+      bool pq3 = false;
+
+      template<typename T>
+      void operator()( const T& )const {}
+
+      void no_v1_memo( const optional<memo_data>& memo )const
+      {
+         FC_ASSERT( !memo.valid(), "New memos must use memo_data_v2 after HF-PQ2 (BSIP PQ-F section 1)" );
+      }
+      void no_ecdh_key( const account_options& options )const
+      {
+         const auto& k = options.extensions.value.memo_pq_key;
+         FC_ASSERT( !pq3 || !k.valid() || !k->ecdh.valid(),
+                    "memo_pq_key may not contain an ECDH key after HF-PQ3 (BSIP PQ-F section 2)" );
+      }
+
+      void operator()( const transfer_operation& op )const
+      {
+         no_v1_memo( op.memo );
+         const auto& m = op.extensions.value.memo_v2;
+         if( pq3 && m.valid() )
+            for( const auto& c : m->message.kem_ciphertexts )
+               FC_ASSERT( c.id != fc::pq::hybrid::component::ecdh_secp256k1,
+                          "ECDH memos can no longer be created after HF-PQ3 (BSIP PQ-F section 2)" );
+      }
+      void operator()( const override_transfer_operation& op )const        { no_v1_memo( op.memo ); }
+      void operator()( const withdraw_permission_claim_operation& op )const { no_v1_memo( op.memo ); }
+      void operator()( const asset_issue_operation& op )const               { no_v1_memo( op.memo ); }
+      void operator()( const htlc_create_operation& op )const
+      {
+         no_v1_memo( op.extensions.value.memo );
+         FC_ASSERT( op.preimage_hash.is_type<fc::sha256>(),
+                    "Only SHA-256 HTLC preimage hashes can be created after HF-PQ2 (BSIP PQ-E section 4)" );
+      }
+      void operator()( const account_create_operation& op )const { no_ecdh_key( op.options ); }
+      void operator()( const account_update_operation& op )const
+      {
+         if( op.new_options.valid() )
+            no_ecdh_key( *op.new_options );
+      }
+   };
+}
+
+void pq_check_sunset_rules( const operation& op, fc::time_point_sec now )
+{
+   if( !HARDFORK_PQ2_PASSED( now ) )
+      return;
+   sunset_visitor v;
+   v.pq3 = HARDFORK_PQ3_PASSED( now );
+   op.visit( v );
+}
+
+void pq_check_new_authority( const database& db, const authority& auth, const char* what )
+{
+   if( !HARDFORK_PQ2_PASSED( db.head_block_time() ) )
+      return;
+   const auto get_active = [&db]( account_id_type id ) -> const authority* {
+      const auto* a = db.find( id );
+      return a ? &a->active : nullptr;
+   };
+   FC_ASSERT( is_dual_family_authority( auth, get_active, db.get_global_properties().parameters.max_authority_depth ),
+              "The ${w} authority must be dual-family after HF-PQ2 (BSIP PQ-F section 1)", ("w", what) );
+}
+
+bool pq_witness_is_dual_family( const witness_object& w, const flat_set<uint8_t>& disabled )
+{
+   for( const auto fam : { fc::pq::family::lattice, fc::pq::family::hash_based } )
+   {
+      bool available = false;   // the family still has a scheme that is not disabled
+      for( uint8_t id = 1; id < 16; ++id )
+         if( fc::pq::is_supported( id ) && !disabled.count( id )
+             && fc::pq::get_scheme_info( static_cast<fc::pq::scheme>( id ) ).fam == fam )
+            available = true;
+      if( !available )
+         continue;
+      bool has_key = false;
+      for( const auto& k : w.pq_signing_keys )
+      {
+         const auto s = pq_commitment_scheme( k );
+         if( s && !disabled.count( static_cast<uint8_t>( *s ) ) && fc::pq::get_scheme_info( *s ).fam == fam )
+            has_key = true;
+      }
+      if( !has_key )
+         return false;
+   }
+   return true;
 }
 
 bool is_pq_fast_path_disable( const chain_parameters& in_force, const vector<operation>& ops )

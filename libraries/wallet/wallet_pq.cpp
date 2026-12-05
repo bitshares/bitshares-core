@@ -504,19 +504,20 @@ vector<string> wallet_api::pq_get_witness_key_config( uint32_t index )const
    return result;
 }
 
-signed_transaction wallet_api::pq_set_memo_key( const string& account, uint32_t index, bool broadcast )
+signed_transaction wallet_api::pq_set_memo_key( const string& account, uint32_t index, bool with_ecdh,
+                                                bool broadcast )
 { try {
    const account_object acct = my->get_account( account );
    account_update_operation op;
    op.account = acct.get_id();
    op.new_options = acct.options;
-   op.new_options->extensions.value.memo_pq_key = my->pq_derive_hybrid_key( "memo", index, true ).get_public_key();
+   op.new_options->extensions.value.memo_pq_key = my->pq_derive_hybrid_key( "memo", index, with_ecdh ).get_public_key();
    signed_transaction tx;
    tx.operations.push_back( op );
    my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
    tx.validate();
    return my->sign_transaction( tx, broadcast );
-} FC_CAPTURE_AND_RETHROW( (account)(index)(broadcast) ) }
+} FC_CAPTURE_AND_RETHROW( (account)(index)(with_ecdh)(broadcast) ) }
 
 signed_transaction wallet_api::pq_transfer( const string& from, const string& to, const string& amount,
                                             const string& asset_symbol, const string& memo, bool broadcast )

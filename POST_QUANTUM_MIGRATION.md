@@ -909,8 +909,17 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     sunset, parallel signature pre-computation for v2 transactions in blocks, memo v2 in
     other operations than `transfer` (e.g. `override_transfer`, HTLC), HTLC v2.
 
+**HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,
+`HARDFORK_PQ3_TIME`; details in `bsip-drafts/bsip-pq-f.md`): dual-family owner and active
+authorities for new accounts and authority updates, scheduling only of witnesses with
+dual-family PQ keys (with a liveness guard), no v1 memos and SHA-256-only HTLCs from HF-PQ2;
+from HF-PQ3 no v1 transactions or ECDSA signatures, cancellation of ECDSA-only pending
+changes, expiry of ECDSA-approved proposals, no ECDH memo components. Tests:
+`chain_test/pq_sunset_tests`.
+
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
-standard yet), the rest of HF-PQ1 listed above, and Phases 4–6 (HF-PQ1b, HF-PQ2, HF-PQ3).
+standard yet), the rest of HF-PQ1 listed above, PQ-D (account-security state machine,
+recovery, vaults), and the PQ-F parts that depend on it.
 
 ### 9.1 BSIP breakdown
 

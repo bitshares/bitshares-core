@@ -34,6 +34,8 @@
 #include <graphene/egenesis/egenesis.hpp>
 #include <graphene/wallet/wallet.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pending_authority_change_object.hpp>
+#include <graphene/chain/account_object.hpp>
 
 #include <fc/thread/thread.hpp>
 #include <fc/network/http/websocket.hpp>
@@ -2574,6 +2576,62 @@ BOOST_FIXTURE_TEST_CASE( cli_pq_v2_transactions, cli_fixture )
 
       // Note: nathan's owner authority is still the legacy key, and an owner authority can also
       // satisfy active requirements; pq_set_dual_family_authority( ..., "owner", ... ) closes that.
+   }
+   catch( fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+BOOST_FIXTURE_TEST_CASE( cli_pq_memo_v2, cli_fixture )
+{
+   try
+   {
+      INVOKE(upgrade_nathan_account);
+      auto& w = *con.wallet_api_ptr;
+      w.pq_create_master_seed( false );
+      auto db = app1->chain_database();
+
+      BOOST_TEST_MESSAGE( "memo_pq_key is refused before HF-PQ1" );
+      BOOST_CHECK_THROW( w.pq_set_memo_key( "nathan", 0, true, true ), fc::exception );
+
+      generate_blocks( app1, HARDFORK_PQ1_TIME );
+      BOOST_CHECK( generate_block( app1 ) );
+
+      BOOST_TEST_MESSAGE( "Setting the memo key is delayed by 48 hours (PQ-C)" );
+      w.pq_set_memo_key( "nathan", 0, true, true );
+      BOOST_CHECK( generate_block( app1 ) );
+      const auto pending = w.pq_get_pending_changes( "nathan" );
+      BOOST_REQUIRE_EQUAL( pending.size(), 1u );
+      BOOST_CHECK( !w.get_account( "nathan" ).options.extensions.value.memo_pq_key.valid() );
+      // let it become due without producing 0.9 * 48 h of blocks
+      db->modify( pending[0].get_id()( *db ), [&db]( graphene::chain::pending_authority_change_object& o ) {
+         o.effective_time = db->head_block_time();
+         o.effective_block_num = db->head_block_num() + 1;
+      } );
+      BOOST_CHECK( generate_block( app1 ) );
+      const auto nathan_key = w.get_account( "nathan" ).options.extensions.value.memo_pq_key;
+      BOOST_REQUIRE( nathan_key.valid() );
+      BOOST_CHECK( nathan_key->ecdh.valid() );
+
+      BOOST_TEST_MESSAGE( "Transfer with a memo v2 and read it back" );
+      BOOST_CHECK_THROW( w.pq_transfer( "nathan", "init0", "1", "1.3.0", "secret", true ), fc::exception );
+      // init0 gets the same memo key, so that this wallet can decrypt the memo
+      db->modify( w.get_account( "init0" ).get_id()( *db ), [&nathan_key]( graphene::chain::account_object& a ) {
+         a.options.extensions.value.memo_pq_key = nathan_key;
+      } );
+      const auto tx = w.pq_transfer( "nathan", "init0", "1", "1.3.0", "secret", true );
+      BOOST_CHECK( generate_block( app1 ) );
+      const auto& memo = tx.operations[0].get<transfer_operation>().extensions.value.memo_v2;
+      BOOST_REQUIRE( memo.valid() );
+      BOOST_CHECK( memo->from == nathan_key->commitment() );
+      BOOST_CHECK_EQUAL( w.pq_read_memo( *memo, 0 ), "secret" );
+      BOOST_CHECK_THROW( w.pq_read_memo( *memo, 1 ), fc::exception );
+      // the JSON form of the memo (as in the account history) works as well
+      const auto carried = fc::json::from_string( fc::json::to_string( *memo ) )
+            .as<memo_data_v2>( GRAPHENE_MAX_NESTED_OBJECTS );
+      BOOST_CHECK_EQUAL( w.pq_read_memo( carried, 0 ), "secret" );
    }
    catch( fc::exception& e )
    {

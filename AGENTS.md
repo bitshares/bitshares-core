@@ -77,6 +77,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     When turning an `extensions_type` field into `extension<ext>`, keep
     `optional<void_t> null_ext` as the first member so that historical encodings re-serialize
     byte for byte.
+  - HF-PQ2 / HF-PQ3 (PQ-F) use `HARDFORK_PQ2_TIME` / `HARDFORK_PQ3_TIME` (placeholders two and
+    three years after HF-PQ1, so that HF-PQ1 tests with delays up to 365 days do not cross
+    them). Operation-level rules belong in `pq_check_sunset_rules` (`db_pq.cpp`), which is
+    applied to top-level and proposed operations; one-time transition steps go in
+    `database::apply_pq3_sunset`.
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
 

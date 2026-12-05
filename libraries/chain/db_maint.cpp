@@ -29,6 +29,7 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/fba_accumulator_id.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
@@ -227,6 +228,22 @@ void database::update_active_witnesses()
    witness_count = std::max( ( witness_count * two ) + 1,
                              (size_t)cpo.immutable_parameters.min_witness_count );
    auto wits = sort_votable_objects<witness_index>( witness_count );
+
+   if( HARDFORK_PQ2_PASSED( head_block_time() ) )
+   {
+      // BSIP PQ-F section 1.3: only witnesses with dual-family post-quantum signing keys are
+      // scheduled. Liveness guard: if none has them, the vote-based schedule stays.
+      const auto disabled = pq_disabled_schemes();
+      const auto ranked = sort_votable_objects<witness_index>( get_index_type<witness_index>().indices().size() );
+      decltype(wits) eligible;
+      for( const witness_object& w : ranked )
+         if( eligible.size() < witness_count && pq_witness_is_dual_family( w, disabled ) )
+            eligible.push_back( std::cref( w ) );
+      if( eligible.empty() )
+         wlog( "No witness has dual-family post-quantum signing keys; keeping the vote-based schedule" );
+      else
+         wits = std::move( eligible );
+   }
 
    const global_property_object& gpo = get_global_properties();
 

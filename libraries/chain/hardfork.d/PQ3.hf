@@ -1,0 +1,8 @@
+// BSIP PQ-F (HF-PQ3 "sunset"): ECDSA signatures provide no key, v1 transactions and ECDH
+// memos are rejected, pending ECDSA-only authority changes and ECDSA-approved proposals end.
+// PLACEHOLDER: far-future time after HF-PQ2 until the BSIP is accepted and a date is scheduled
+// (no later than 2031-12-31T23:59:59Z on mainnet).
+#ifndef HARDFORK_PQ3_TIME
+#define HARDFORK_PQ3_TIME (fc::time_point_sec( 4197052800 )) // 2103-01-01T00:00:00Z, placeholder
+#define HARDFORK_PQ3_PASSED(head_block_time) (head_block_time >= HARDFORK_PQ3_TIME)
+#endif

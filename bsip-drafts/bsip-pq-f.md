@@ -98,7 +98,33 @@ JavaScript and Python, and `cli_wallet` as a signing daemon, are provided during
 
 # Reference implementation status
 
-Not implemented. Depends on PQ-A to PQ-E.
+bitshares-core implements the following behind placeholder times (`HARDFORK_PQ2_TIME` =
+2102-01-01, `HARDFORK_PQ3_TIME` = 2103-01-01, in `libraries/chain/hardfork.d/PQ2.hf` and
+`PQ3.hf`), with tests in `chain_test/pq_sunset_tests`:
+
+- §1.1: from HF-PQ2, `account_create` and `account_update` reject owner and active
+  authorities that are not dual-family (PQ-A §6). Evaluated at submission and again when a
+  delayed change (PQ-C) executes.
+- §1.3: from the first maintenance after HF-PQ2, only witnesses with a signing key of every
+  post-quantum family that still has a non-disabled scheme are scheduled. Liveness guard:
+  if no witness qualifies, the vote-based schedule stays (and is logged).
+- §1.4: from HF-PQ2, v1 memos (`memo_data`) are rejected in `transfer`,
+  `override_transfer`, `withdraw_permission_claim`, `asset_issue` and `htlc_create`, and
+  `htlc_create` accepts only SHA-256 preimage hashes.
+- §1.5: blinded transfers are already withdrawal-only from HF-PQ1 (PQ-A §8).
+- §2.1: from HF-PQ3, v1 transactions and ECDSA entries of v2 transactions are rejected (the
+  same check as the emergency sunset of §3, which the secp256k1 canary triggers).
+- §2.2: accounts that cannot sign without ECDSA are frozen as a consequence of §2.1.
+- §2.3 and §2.4: in the first block at or after HF-PQ3, pending changes with
+  `signed_by_ecdsa_only` are cancelled (`pending_change_executed_operation` with
+  `success = false`) and proposals with an ECDSA key approval are removed.
+- §2.6: from HF-PQ3, memo keys and memos with an ECDH component are rejected.
+
+Not implemented: §1.1 light profile and §1.2 recovery commitments (need PQ-D), §2.5 history
+anchor check (PQ-C §6), §2.7 genesis claim deadline (ECDSA claims already fail under §2.1),
+the block-level part of the sunset (block headers still carry an ECDSA witness signature
+next to the required post-quantum signatures), memo v2 for operations other than
+`transfer`.
 
 # Copyright
 

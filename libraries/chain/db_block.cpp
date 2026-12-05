@@ -694,12 +694,15 @@ void database::_apply_block( const signed_block& next_block )
    _current_virtual_op   = 0;
 
    const uint32_t missed = update_witness_missed_blocks( next_block );
+   const fc::time_point_sec previous_block_time = head_block_time();
    update_global_dynamic_data( next_block, missed );
    update_signing_witness(signing_witness, next_block);
    update_last_irreversible_block();
 
    process_tickets();
    process_pq_canaries(); // BSIP PQ-B section 5.3
+   if( !HARDFORK_PQ3_PASSED( previous_block_time ) && HARDFORK_PQ3_PASSED( head_block_time() ) )
+      apply_pq3_sunset(); // BSIP PQ-F sections 2.3 and 2.4
    process_pending_authority_changes(); // BSIP PQ-C section 3
 
    // Are we at the maintenance interval?
@@ -768,12 +771,12 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    const chain_parameters& chain_parameters = get_global_properties().parameters;
    eval_state._trx = &trx;
 
-   // Emergency ECDSA sunset (BSIP PQ-F section 3), triggered by the secp256k1 canary
-   if( get_global_properties().pq_state.ecdsa_sunset() )
+   // ECDSA sunset: HF-PQ3 (BSIP PQ-F section 2.1), or early when the secp256k1 canary fell (section 3)
+   if( HARDFORK_PQ3_PASSED( head_block_time() ) || get_global_properties().pq_state.ecdsa_sunset() )
    {
-      FC_ASSERT( trx.signatures.empty(), "v1 transactions are rejected after the emergency ECDSA sunset" );
+      FC_ASSERT( trx.signatures.empty(), "v1 transactions are rejected after the ECDSA sunset" );
       for( const auto& s : trx.v2_signatures )
-         FC_ASSERT( !s.is_type<signature_type>(), "ECDSA signatures are rejected after the emergency ECDSA sunset" );
+         FC_ASSERT( !s.is_type<signature_type>(), "ECDSA signatures are rejected after the ECDSA sunset" );
    }
 
    if( trx.is_v2() )

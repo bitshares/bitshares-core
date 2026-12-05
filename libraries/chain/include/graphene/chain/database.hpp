@@ -768,6 +768,8 @@ namespace graphene { namespace chain {
                                              bool is_virtual );
          /// PQ-C: applies the pending authority changes that are due
          void process_pending_authority_changes();
+         /// BSIP PQ-F sections 2.3 and 2.4, once when HF-PQ3 activates
+         void apply_pq3_sunset();
 
          void update_global_dynamic_data( const signed_block& b, const uint32_t missed_blocks );
          void update_signing_witness(const witness_object& signing_witness, const signed_block& new_block);

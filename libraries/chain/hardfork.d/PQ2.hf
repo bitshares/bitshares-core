@@ -1,0 +1,7 @@
+// BSIP PQ-F (HF-PQ2 "require"): dual-family authorities for new accounts and authority
+// updates, witnesses need dual-family post-quantum keys, memo v2 only, HTLC with SHA-256 only.
+// PLACEHOLDER: far-future time after HF-PQ1 until the BSIP is accepted and a date is scheduled.
+#ifndef HARDFORK_PQ2_TIME
+#define HARDFORK_PQ2_TIME (fc::time_point_sec( 4165516800 )) // 2102-01-01T00:00:00Z, placeholder
+#define HARDFORK_PQ2_PASSED(head_block_time) (head_block_time >= HARDFORK_PQ2_TIME)
+#endif

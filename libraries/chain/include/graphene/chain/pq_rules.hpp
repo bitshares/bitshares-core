@@ -29,6 +29,7 @@ namespace graphene { namespace chain {
 
    class database;
    class proposal_object;
+   class witness_object;
 
    /// PQ-B section 3: review period of the fast path for disabling lattice schemes
    /// (open, plan section 13 Q3)
@@ -63,5 +64,18 @@ namespace graphene { namespace chain {
    /// PQ-B section 3: at least 2/3 of the active witnesses and 2/3 of the active committee members
    /// approved @p proposal (with their accounts)
    bool has_pq_fast_path_approvals( const database& db, const proposal_object& proposal );
+
+   /// BSIP PQ-F sections 1.4 and 2.6: memo and HTLC rules of HF-PQ2 and HF-PQ3 for @p op at
+   /// block time @p now (no v1 memos and only SHA-256 HTLCs after HF-PQ2; no ECDH memo
+   /// components after HF-PQ3)
+   void pq_check_sunset_rules( const protocol::operation& op, fc::time_point_sec now );
+
+   /// BSIP PQ-F section 1.1: after HF-PQ2 a new owner or active authority must be dual-family
+   /// (PQ-A section 6). @p what names the authority in the error message.
+   void pq_check_new_authority( const database& db, const protocol::authority& auth, const char* what );
+
+   /// BSIP PQ-F section 1.3: @p w has a signing key of every post-quantum family that still has
+   /// a scheme not in @p disabled
+   bool pq_witness_is_dual_family( const witness_object& w, const flat_set<uint8_t>& disabled );
 
 } } // graphene::chain

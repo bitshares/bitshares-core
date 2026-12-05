@@ -29,6 +29,7 @@
 #include <graphene/chain/committee_member_object.hpp>
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/internal_exceptions.hpp>
 #include <graphene/chain/special_authority_evaluation.hpp>
 #include <graphene/chain/special_authority_object.hpp>
@@ -142,6 +143,8 @@ void_result account_create_evaluator::do_evaluate( const account_create_operatio
    verify_account_votes( d, op.options );
    if( op.options.extensions.value.memo_pq_key.valid() )
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
+   pq_check_new_authority( d, op.owner, "owner" );    // BSIP PQ-F section 1.1
+   pq_check_new_authority( d, op.active, "active" );
 
    auto& acnt_indx = d.get_index_type<account_index>();
    if( op.name.size() )
@@ -283,6 +286,10 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "owner_change_delay is not allowed before HF-PQ1" );
    if( o.new_options.valid() && o.new_options->extensions.value.memo_pq_key.valid() )
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
+   if( o.owner.valid() )
+      pq_check_new_authority( d, *o.owner, "owner" );    // BSIP PQ-F section 1.1
+   if( o.active.valid() )
+      pq_check_new_authority( d, *o.active, "active" );
 
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
