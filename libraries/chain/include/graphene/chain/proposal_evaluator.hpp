@@ -58,6 +58,7 @@ namespace graphene { namespace chain {
          transaction _proposed_trx;
          flat_set<account_id_type> _required_active_auths;
          flat_set<account_id_type> _required_owner_auths;
+         bool _pq_fast_path = false;   ///< BSIP PQ-B section 3
 
          hardfork_visitor_1479 vtor_1479;
    };

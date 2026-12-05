@@ -119,6 +119,13 @@ namespace graphene { namespace protocol {
    share_type pq_signature_fee( const std::map<fc::pq::scheme, uint32_t>& signatures_per_scheme,
                                 const pq_fee_parameters& params );
 
+   /// PQ-B section 6: a signature fee may not exceed this multiple of the transfer fee
+   constexpr uint32_t pq_signature_fee_cap_multiplier = 10;
+
+   /// PQ-B section 6: every fee per signature (and the default) must be at most
+   /// pq_signature_fee_cap_multiplier * @p transfer_fee (the fee of a transfer without memo).
+   void validate_pq_fee_cap( const pq_fee_parameters& params, share_type transfer_fee );
+
    /**
     * Post-quantum chain parameters (chain_parameters extension "pq_options"), settable by the
     * committee from HF-PQ1 on.
@@ -140,6 +147,34 @@ namespace graphene { namespace protocol {
    /// disabled_pq_schemes (only a hardfork or a canary proof can).
    void validate_pq_options_change( const fc::optional<pq_chain_options>& current,
                                     const fc::optional<pq_chain_options>& proposed );
+
+   /// true if @p schemes contains ids of both post-quantum families (only a canary can cause this)
+   bool both_pq_families_disabled( const flat_set<uint8_t>& schemes );
+
+   /**
+    * Canaries (PQ-B section 5). A canary is identified by the fc::pq scheme id of its key, or by
+    * pq_canary_secp256k1 for the secp256k1 canary.
+    */
+   constexpr uint8_t pq_canary_secp256k1 = 0;
+
+   /// Blocks between a canary claim and its effect (PQ-B section 5.3; open, plan section 13 Q7)
+   constexpr uint32_t pq_canary_delay_blocks = 100;
+
+   /// The published seed S of PQ-B section 5.1. Placeholder: the HF-PQ1 release fixes it, for
+   /// example as the hash of a Bitcoin block chosen in advance (open).
+   extern const char* const pq_canary_seed;
+
+   struct pq_canary
+   {
+      uint8_t         id = 0;          ///< fc::pq scheme id, or pq_canary_secp256k1
+      std::string     account_name;    ///< e.g. "canary-mldsa65"
+      public_key_type key;             ///< commitment of the canary key, or the secp256k1 key
+   };
+
+   /// The seven canaries, derived from pq_canary_seed (computed once)
+   const vector<pq_canary>& pq_canaries();
+
+   // is_value_moving_operation() is declared in operations.hpp
 
 } } // graphene::protocol
 

@@ -352,7 +352,11 @@ processed_transaction database::push_proposal(const proposal_object& proposal)
          _undo_db.set_max_size( _undo_db.size() + 1 );
       auto session = _undo_db.start_undo_session(true);
       for( auto& op : proposal.proposed_transaction.operations )
+      {
+         pq_check_operation_allowed( op );
          eval_state.operation_results.emplace_back(apply_operation(eval_state, op)); // This is a virtual operation
+         pq_detect_canary( eval_state, op );
+      }
       // Make sure there is no unpaid samet fund debt
       const auto& samet_fund_idx = get_index_type<samet_fund_index>().indices().get<by_unpaid>();
       FC_ASSERT( samet_fund_idx.empty() || samet_fund_idx.begin()->unpaid_amount == 0,
@@ -666,6 +670,7 @@ void database::_apply_block( const signed_block& next_block )
    update_last_irreversible_block();
 
    process_tickets();
+   process_pq_canaries(); // BSIP PQ-B section 5.3
 
    // Are we at the maintenance interval?
    if( maint_needed )
@@ -733,6 +738,14 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    const chain_parameters& chain_parameters = get_global_properties().parameters;
    eval_state._trx = &trx;
 
+   // Emergency ECDSA sunset (BSIP PQ-F section 3), triggered by the secp256k1 canary
+   if( get_global_properties().pq_state.ecdsa_sunset() )
+   {
+      FC_ASSERT( trx.signatures.empty(), "v1 transactions are rejected after the emergency ECDSA sunset" );
+      for( const auto& s : trx.v2_signatures )
+         FC_ASSERT( !s.is_type<signature_type>(), "ECDSA signatures are rejected after the emergency ECDSA sunset" );
+   }
+
    if( trx.is_v2() )
    {
       // BSIP PQ-A sections 4 and 7: v2 transactions from HF-PQ1 on, chain limits, signature fee
@@ -799,7 +812,9 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    for( const auto& op : ptrx.operations )
    {
       _current_virtual_op = 0;
+      pq_check_operation_allowed( op );
       eval_state.operation_results.emplace_back(apply_operation(eval_state, op, false)); // This is NOT a virtual op
+      pq_detect_canary( eval_state, op );
       ++_current_op_in_trx;
    }
    ptrx.operation_results = std::move(eval_state.operation_results);

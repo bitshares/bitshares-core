@@ -50,6 +50,9 @@ class proposal_object : public abstract_object<proposal_object, protocol_ids, pr
       flat_set<public_key_type>     available_key_approvals;
       account_id_type               proposer;
       std::string                   fail_reason;
+      /// Created with the fast-path review period of BSIP PQ-B section 3: executes only with
+      /// 2/3 of the witnesses and of the committee, otherwise the normal review period applies
+      bool                          pq_fast_path = false;
 
       bool is_authorized_to_execute(database& db) const;
 };

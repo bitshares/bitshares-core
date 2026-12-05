@@ -107,7 +107,14 @@ namespace graphene { namespace protocol {
                     "The market_fee_network_percent parameter can not exceed 30%" );
       }
       if( extensions.value.pq_options.valid() )
+      {
          extensions.value.pq_options->validate();
+         // BSIP PQ-B section 6. The whole parameter set is replaced at once, so this also
+         // covers fee schedule updates that would lower the transfer fee below the cap.
+         FC_ASSERT( current_fees, "Missing fee schedule" );
+         validate_pq_fee_cap( extensions.value.pq_options->signature_fees,
+                              current_fees->calculate_fee( transfer_operation() ).amount );
+      }
       if( extensions.value.maker_fee_discount_percent.valid() )
       {
          FC_ASSERT( *extensions.value.maker_fee_discount_percent <= GRAPHENE_100_PERCENT,

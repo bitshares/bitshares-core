@@ -59,6 +59,13 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     wire and the block header extension in blocks. Any code path that takes transactions out
     of a block (pop, fork switch, re-apply) must call `signed_block::attach_v2_signatures()`;
     `database::_apply_block` does this itself and treats the header as the only source.
+  - PQ-B canaries: detection must stay independent of signature checking (replay and
+    block production skip it). It uses the required authorities of applied operations
+    (`database::pq_detect_canary`), called for top-level and proposed operations. Canary
+    state lives in `global_property_object::pq_state`; changing object layouts needs a
+    `GRAPHENE_CURRENT_DB_VERSION` bump.
+  - New `db_*.cpp` files must also be added to the unity build in
+    `libraries/chain/database.cpp`.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned

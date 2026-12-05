@@ -395,6 +395,10 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.fee_payer() ); // account
    }
+   void operator()( const canary_triggered_operation& op )
+   {
+      _impacted.insert( op.canary_account );
+   }
 };
 
 } // namespace detail

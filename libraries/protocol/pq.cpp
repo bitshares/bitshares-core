@@ -22,6 +22,8 @@
  * THE SOFTWARE.
  */
 #include <graphene/protocol/pq.hpp>
+#include <graphene/protocol/operations.hpp>
+#include <graphene/protocol/pq_canary.hpp>
 
 #include <fc/io/raw.hpp>
 #include <fc/uint128.hpp>
@@ -140,6 +142,20 @@ share_type pq_signature_fee( const std::map<fc::pq::scheme, uint32_t>& signature
    return static_cast<int64_t>( total );
 }
 
+void validate_pq_fee_cap( const pq_fee_parameters& params, share_type transfer_fee )
+{
+   FC_ASSERT( transfer_fee >= 0, "Negative transfer fee" );
+   const fc::uint128_t cap = fc::uint128_t( transfer_fee.value ) * pq_signature_fee_cap_multiplier;
+   FC_ASSERT( params.default_fee >= 0 && fc::uint128_t( params.default_fee.value ) <= cap,
+              "Default post-quantum signature fee ${f} exceeds ${k} x transfer fee ${t} (BSIP PQ-B section 6)",
+              ("f", params.default_fee)("k", pq_signature_fee_cap_multiplier)("t", transfer_fee) );
+   for( const auto& f : params.fee_per_signature )
+      FC_ASSERT( f.second >= 0 && fc::uint128_t( f.second.value ) <= cap,
+                 "Post-quantum signature fee ${f} of scheme ${id} exceeds ${k} x transfer fee ${t} "
+                 "(BSIP PQ-B section 6)",
+                 ("f", f.second)("id", f.first)("k", pq_signature_fee_cap_multiplier)("t", transfer_fee) );
+}
+
 void pq_chain_options::validate()const
 {
    FC_ASSERT( signature_fees.default_fee >= 0 && signature_fees.default_fee <= GRAPHENE_MAX_SHARE_SUPPLY,
@@ -184,8 +200,119 @@ void validate_pq_options_change( const fc::optional<pq_chain_options>& current,
    }
 }
 
+bool both_pq_families_disabled( const flat_set<uint8_t>& schemes )
+{
+   bool lattice = false;
+   bool hash = false;
+   for( const auto id : schemes )
+   {
+      if( !fc::pq::is_supported( id ) )
+         continue;
+      if( fc::pq::get_scheme_info( static_cast<fc::pq::scheme>( id ) ).fam == fc::pq::family::lattice )
+         lattice = true;
+      else
+         hash = true;
+   }
+   return lattice && hash;
+}
+
+const char* const pq_canary_seed = "BTS-PQ1-CANARY-SEED-PLACEHOLDER";
+
+const vector<pq_canary>& pq_canaries()
+{
+   static const vector<pq_canary> canaries = []() {
+      using fc::pq::scheme;
+      const std::vector<std::pair<scheme, const char*>> pq = {
+         { scheme::ml_dsa_65,          "canary-mldsa65" },
+         { scheme::ml_dsa_87,          "canary-mldsa87" },
+         { scheme::slh_dsa_sha2_128s,  "canary-slhdsa128s" },
+         { scheme::slh_dsa_sha2_128f,  "canary-slhdsa128f" },
+         { scheme::slh_dsa_sha2_192s,  "canary-slhdsa192s" },
+         { scheme::slh_dsa_shake_256s, "canary-slhdsa256s" } };
+      vector<pq_canary> result;
+      for( const auto& e : pq )
+      {
+         pq_canary c;
+         c.id = static_cast<uint8_t>( e.first );
+         c.account_name = e.second;
+         c.key = pq_commitment_key( fc::pq::canary_public_key( e.first, pq_canary_seed ) );
+         result.push_back( std::move( c ) );
+      }
+      pq_canary c;
+      c.id = pq_canary_secp256k1;
+      c.account_name = "canary-secp256k1";
+      c.key = public_key_type( fc::pq::ecdsa_canary_public_key( pq_canary_seed ) );
+      result.push_back( std::move( c ) );
+      return result;
+   }();
+   return canaries;
+}
+
+namespace {
+   struct value_moving_visitor
+   {
+      typedef bool result_type;
+
+      template<typename Op>
+      bool operator()( const Op& )const { return false; }
+
+      bool operator()( const transfer_operation& )const { return true; }
+      bool operator()( const override_transfer_operation& )const { return true; }
+      bool operator()( const limit_order_create_operation& )const { return true; }
+      bool operator()( const limit_order_update_operation& )const { return true; }
+      bool operator()( const call_order_update_operation& )const { return true; }
+      bool operator()( const bid_collateral_operation& )const { return true; }
+      bool operator()( const asset_settle_operation& )const { return true; }
+      bool operator()( const asset_issue_operation& )const { return true; }
+      bool operator()( const asset_reserve_operation& )const { return true; }
+      bool operator()( const asset_fund_fee_pool_operation& )const { return true; }
+      bool operator()( const asset_claim_fees_operation& )const { return true; }
+      bool operator()( const asset_claim_pool_operation& )const { return true; }
+      bool operator()( const account_transfer_operation& )const { return true; }
+      bool operator()( const withdraw_permission_create_operation& )const { return true; }
+      bool operator()( const withdraw_permission_update_operation& )const { return true; }
+      bool operator()( const withdraw_permission_claim_operation& )const { return true; }
+      bool operator()( const vesting_balance_create_operation& )const { return true; }
+      bool operator()( const vesting_balance_withdraw_operation& )const { return true; }
+      bool operator()( const balance_claim_operation& )const { return true; }
+      bool operator()( const transfer_to_blind_operation& )const { return true; }
+      bool operator()( const blind_transfer_operation& )const { return true; }
+      bool operator()( const transfer_from_blind_operation& )const { return true; }
+      bool operator()( const htlc_create_operation& )const { return true; }
+      bool operator()( const htlc_redeem_operation& )const { return true; }
+      bool operator()( const ticket_create_operation& )const { return true; }
+      bool operator()( const ticket_update_operation& )const { return true; }
+      bool operator()( const liquidity_pool_deposit_operation& )const { return true; }
+      bool operator()( const liquidity_pool_withdraw_operation& )const { return true; }
+      bool operator()( const liquidity_pool_exchange_operation& )const { return true; }
+      bool operator()( const samet_fund_create_operation& )const { return true; }
+      bool operator()( const samet_fund_update_operation& )const { return true; }
+      bool operator()( const samet_fund_borrow_operation& )const { return true; }
+      bool operator()( const samet_fund_repay_operation& )const { return true; }
+      bool operator()( const credit_offer_create_operation& )const { return true; }
+      bool operator()( const credit_offer_update_operation& )const { return true; }
+      bool operator()( const credit_offer_accept_operation& )const { return true; }
+      bool operator()( const credit_deal_repay_operation& )const { return true; }
+      bool operator()( const custom_authority_create_operation& )const { return true; }
+      bool operator()( const custom_authority_update_operation& )const { return true; }
+      bool operator()( const proposal_create_operation& op )const
+      {
+         for( const auto& w : op.proposed_ops )
+            if( is_value_moving_operation( w.op ) )
+               return true;
+         return false;
+      }
+   };
+}
+
+bool is_value_moving_operation( const operation& op )
+{
+   return op.visit( value_moving_visitor() );
+}
+
 } } // graphene::protocol
 
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::canary_triggered_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

@@ -30,6 +30,23 @@
 namespace graphene { namespace chain {
 
    /**
+    * Post-quantum state that is not a committee parameter (BSIP PQ-B section 5)
+    */
+   struct pq_global_state
+   {
+      /// canary account -> canary id (fc::pq scheme id, or pq_canary_secp256k1)
+      flat_map<account_id_type, uint8_t> canary_accounts;
+      /// canary id -> block number at which its effect applies
+      flat_map<uint8_t, uint32_t>        pending_canaries;
+      /// canaries whose effect has applied; fallen post-quantum canaries stay disabled whatever
+      /// the committee sets
+      flat_set<uint8_t>                  fallen_canaries;
+
+      /// Emergency ECDSA sunset (PQ-F section 3) triggered by the secp256k1 canary
+      bool ecdsa_sunset()const { return fallen_canaries.count( protocol::pq_canary_secp256k1 ) > 0; }
+   };
+
+   /**
     * @class global_property_object
     * @brief Maintains global state information (committee_member list, current fees)
     * @ingroup object
@@ -47,6 +64,7 @@ namespace graphene { namespace chain {
          uint32_t                           next_available_vote_id = 0;
          vector<committee_member_id_type>   active_committee_members; // updated once per maintenance interval
          flat_set<witness_id_type>          active_witnesses; // updated once per maintenance interval
+         pq_global_state                    pq_state; // BSIP PQ-B section 5, from HF-PQ1
          // n.b. witness scheduling is done by witness_schedule object
    };
 
@@ -122,6 +140,7 @@ namespace graphene { namespace chain {
 MAP_OBJECT_ID_TO_TYPE(graphene::chain::dynamic_global_property_object)
 MAP_OBJECT_ID_TO_TYPE(graphene::chain::global_property_object)
 
+FC_REFLECT( graphene::chain::pq_global_state, (canary_accounts)(pending_canaries)(fallen_canaries) )
 FC_REFLECT_TYPENAME( graphene::chain::dynamic_global_property_object )
 FC_REFLECT_TYPENAME( graphene::chain::global_property_object )
 

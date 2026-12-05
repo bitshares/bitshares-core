@@ -36,6 +36,7 @@
 #include <graphene/protocol/htlc.hpp>
 #include <graphene/protocol/liquidity_pool.hpp>
 #include <graphene/protocol/market.hpp>
+#include <graphene/protocol/pq_canary.hpp>
 #include <graphene/protocol/proposal.hpp>
 #include <graphene/protocol/samet_fund.hpp>
 #include <graphene/protocol/ticket.hpp>
@@ -130,7 +131,8 @@ namespace graphene { namespace protocol {
             /* 74 */ credit_deal_expired_operation,   // VIRTUAL
             /* 75 */ liquidity_pool_update_operation,
             /* 76 */ credit_deal_update_operation,
-            /* 77 */ limit_order_update_operation
+            /* 77 */ limit_order_update_operation,
+            /* 78 */ canary_triggered_operation        // VIRTUAL
          >;
 
    /**
@@ -146,6 +148,13 @@ namespace graphene { namespace protocol {
                                             bool ignore_custom_operation_required_auths );
 
    void operation_validate( const operation& op );
+
+   /**
+    * Value-moving operations (BSIP PQ-B section 4): operations that move, lock, issue or trade
+    * value, and proposals containing any of them. Frozen while both post-quantum families are
+    * disabled (PQ-B section 5.3).
+    */
+   bool is_value_moving_operation( const operation& op );
 
    /**
     *  @brief necessary to support nested operations inside the proposal_create_operation

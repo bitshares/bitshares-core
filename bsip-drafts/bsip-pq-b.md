@@ -149,8 +149,30 @@ on historical blocks.
 
 # Reference implementation status
 
-`fc::pq::canary_public_key` and `fc::pq::ecdsa_canary_public_key` implement section 5.1 and
-are tested. Everything else is not implemented.
+Implemented in bitshares-core behind the placeholder `HARDFORK_PQ1_TIME`:
+
+- Section 2, rules 1 and 2 (`pq_chain_options::validate`, `validate_pq_options_change`).
+- Section 3: `is_pq_fast_path_disable` and `has_pq_fast_path_approvals`
+  (`graphene/chain/pq_rules.hpp`). Proposals created with the shorter review period carry
+  `proposal_object::pq_fast_path`; at expiration a proposal without the approvals, or that is
+  no longer a pure lattice disable, has its expiration moved to the end of the normal review
+  period. The parameters still apply at the next maintenance, as for every committee
+  parameter change.
+- Section 5: canary keys (`pq_canaries()`, derived with `fc::pq::canary_public_key` and
+  `fc::pq::ecdsa_canary_public_key` from the placeholder seed `pq_canary_seed`), canary
+  accounts (created at the last maintenance before HF-PQ1; a taken name gets a `-N` suffix),
+  detection through the required authorities of applied operations (also inside executed
+  proposals; independent of signature checking, so replay gives the same result),
+  `canary_triggered_operation` (virtual, op 78), the effect after `pq_canary_delay_blocks`
+  (100, placeholder), and the freeze of value-moving operations (`is_value_moving_operation`)
+  while both families are disabled. Schemes of fallen canaries stay disabled: they are
+  re-applied after every committee parameter change.
+- Section 6: the fee cap, enforced in `chain_parameters::validate`.
+
+Not implemented: the 72 h delays of section 4 (they share the pending-operation mechanism
+of PQ-C), frozen single-family accounts (PQ-D), and dual signing keys of witnesses.
+
+Tests: `chain_test` suites `pq_governance_tests` and `pq_protocol_tests`.
 
 # Copyright
 

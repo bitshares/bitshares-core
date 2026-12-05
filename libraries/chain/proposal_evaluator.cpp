@@ -25,6 +25,7 @@
 #include <graphene/chain/proposal_evaluator.hpp>
 #include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 
 namespace graphene { namespace chain {
 
@@ -178,6 +179,8 @@ struct proposal_operation_hardfork_visitor
       if (!HARDFORK_PQ1_PASSED(block_time)) {
          FC_ASSERT(!op.new_parameters.extensions.value.pq_options.valid(),
                    "Unable to set pq_options before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<canary_triggered_operation>(),
+                   "Unable to define fees for canary_triggered_operation before HF-PQ1");
       }
       else {
          // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
@@ -443,7 +446,15 @@ void_result proposal_create_evaluator::do_evaluate( const proposal_create_operat
                        proposal_create_review_period_required,
                        "Review period not given, but at least ${min} required",
                        ("min", global_parameters.committee_proposal_review_period) );
-      GRAPHENE_ASSERT( *o.review_period_seconds >= global_parameters.committee_proposal_review_period,
+      // BSIP PQ-B section 3: fast path for disabling lattice schemes (approvals checked at expiration)
+      vector<operation> proposed;
+      for( const op_wrapper& w : o.proposed_ops )
+         proposed.push_back( w.op );
+      const bool pq_fast_path = HARDFORK_PQ1_PASSED( block_time )
+            && *o.review_period_seconds >= pq_fast_path_review_period
+            && is_pq_fast_path_disable( pq_parameters_in_force( d ), proposed );
+      _pq_fast_path = pq_fast_path && *o.review_period_seconds < global_parameters.committee_proposal_review_period;
+      GRAPHENE_ASSERT( pq_fast_path || *o.review_period_seconds >= global_parameters.committee_proposal_review_period,
                        proposal_create_review_period_insufficient,
                        "Review period of ${t} specified, but at least ${min} required",
                        ("t", *o.review_period_seconds)
@@ -470,6 +481,7 @@ object_id_type proposal_create_evaluator::do_apply( const proposal_create_operat
       proposal.proposer = o.fee_paying_account;
       if( o.review_period_seconds )
          proposal.review_period_time = o.expiration_time - *o.review_period_seconds;
+      proposal.pq_fast_path = _pq_fast_path;
 
       //Populate the required approval sets
       proposal.required_owner_approvals.insert( _required_owner_auths.begin(), _required_owner_auths.end() );

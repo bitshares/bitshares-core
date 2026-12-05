@@ -374,6 +374,40 @@ BOOST_AUTO_TEST_CASE( chain_options_validation )
    cp.extensions.value.pq_options->disabled_pq_schemes = { ml65, slh_f };
    BOOST_CHECK_THROW( cp.validate(), fc::exception );
 
+   // PQ-B section 6: fee per signature capped at 10 x transfer fee
+   {
+      auto fees = std::make_shared<fee_schedule>();
+      transfer_operation::fee_params_t tp;
+      tp.fee = 100;
+      fees->parameters.insert( tp );
+      fees->scale = GRAPHENE_100_PERCENT;
+      chain_parameters cpf;
+      cpf.current_fees = fees;
+      pq_chain_options fo;
+      fo.signature_fees.default_fee = 1000;
+      fo.signature_fees.fee_per_signature[ slh_f ] = 1000;
+      cpf.extensions.value.pq_options = fo;
+      BOOST_CHECK_NO_THROW( cpf.validate() );
+      cpf.extensions.value.pq_options->signature_fees.fee_per_signature[ slh_f ] = 1001;
+      BOOST_CHECK_THROW( cpf.validate(), fc::exception );
+      cpf.extensions.value.pq_options->signature_fees.fee_per_signature[ slh_f ] = 1000;
+      cpf.extensions.value.pq_options->signature_fees.default_fee = 1001;
+      BOOST_CHECK_THROW( cpf.validate(), fc::exception );
+      cpf.extensions.value.pq_options->signature_fees.default_fee = 1000;
+      // the cap follows the scaled transfer fee: halving the scale halves the cap
+      fees->scale = GRAPHENE_100_PERCENT / 2;
+      BOOST_CHECK_THROW( cpf.validate(), fc::exception );
+      cpf.extensions.value.pq_options->signature_fees.fee_per_signature[ slh_f ] = 500;
+      cpf.extensions.value.pq_options->signature_fees.default_fee = 500;
+      BOOST_CHECK_NO_THROW( cpf.validate() );
+      // free transfers allow only free signatures
+      tp.fee = 0;
+      fees->parameters.clear();
+      fees->parameters.insert( tp );
+      BOOST_CHECK_THROW( cpf.validate(), fc::exception );
+      BOOST_CHECK_NO_THROW( validate_pq_fee_cap( pq_fee_parameters(), 0 ) );
+   }
+
    // PQ-B section 2 rule 2: a committee proposal must not add hash-based ids
    fc::optional<pq_chain_options> none;
    pq_chain_options lattice_off;  lattice_off.disabled_pq_schemes = { ml65 };

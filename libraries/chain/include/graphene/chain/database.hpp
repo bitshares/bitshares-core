@@ -739,6 +739,18 @@ namespace graphene { namespace chain {
          void update_bitasset_current_feed( const asset_bitasset_data_object& bitasset,
                                             bool skip_median_update = false );
       private:
+         //////////////////// db_pq.cpp (BSIP PQ-B) ////////////////////
+         /// Creates the canary accounts (at the last maintenance before HF-PQ1)
+         void create_pq_canary_accounts();
+         /// Applies canary effects that are due
+         void process_pq_canaries();
+         /// Re-applies fallen canaries to the parameters (after the committee changed them)
+         void apply_fallen_pq_canaries( chain_parameters& params )const;
+         /// Rejects value-moving operations while both post-quantum families are disabled
+         void pq_check_operation_allowed( const operation& op )const;
+         /// Records a canary claim if @p op required a canary account's authority
+         void pq_detect_canary( const transaction_evaluation_state& eval_state, const operation& op );
+
          void update_global_dynamic_data( const signed_block& b, const uint32_t missed_blocks );
          void update_signing_witness(const witness_object& signing_witness, const signed_block& new_block);
          void update_last_irreversible_block();

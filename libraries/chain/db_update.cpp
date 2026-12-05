@@ -29,6 +29,7 @@
 #include <graphene/chain/credit_offer_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/htlc_object.hpp>
 #include <graphene/chain/market_object.hpp>
 #include <graphene/chain/proposal_object.hpp>
@@ -159,6 +160,25 @@ void database::clear_expired_proposals()
    {
       const proposal_object& proposal = *proposal_expiration_index.begin();
       processed_transaction result;
+
+      // BSIP PQ-B section 3: a proposal created with the fast-path review period executes only with
+      // 2/3 of the witnesses and 2/3 of the committee, and only if it still is a pure lattice
+      // disable. Otherwise the normal review period applies.
+      if( proposal.pq_fast_path
+          && !( is_pq_fast_path_disable( pq_parameters_in_force( *this ), proposal.proposed_transaction.operations )
+                && has_pq_fast_path_approvals( *this, proposal ) ) )
+      {
+         const time_point_sec extended = *proposal.review_period_time
+                                       + get_global_properties().parameters.committee_proposal_review_period;
+         ilog( "Proposal ${p} lacks the approvals of the PQ fast path; normal review period until ${t}",
+               ("p", proposal.id)("t", extended) );
+         modify( proposal, [extended]( proposal_object& p ) {
+            p.pq_fast_path = false;
+            p.expiration_time = std::max( p.expiration_time, extended );
+         } );
+         continue;
+      }
+
       try {
          if( proposal.is_authorized_to_execute(*this) )
          {

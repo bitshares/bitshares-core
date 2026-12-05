@@ -1492,6 +1492,9 @@ void database::perform_chain_maintenance( const signed_block& next_block )
          p.pending_parameters.reset();
       }
    });
+   // BSIP PQ-B section 5.3: schemes of fallen canaries stay disabled whatever the committee set
+   if( !gpo.pq_state.fallen_canaries.empty() )
+      modify(gpo, [this](global_property_object& p) { apply_fallen_pq_canaries( p.parameters ); });
 
    auto next_maintenance_time = dgpo.next_maintenance_time;
    auto maintenance_interval = gpo.parameters.maintenance_interval;
@@ -1556,6 +1559,10 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    // Cancel all collateral bids on assets which disabled collateral bidding already
    if ( dgpo.next_maintenance_time <= HARDFORK_CORE_2281_TIME && next_maintenance_time > HARDFORK_CORE_2281_TIME )
       process_hf_2281(*this);
+
+   // BSIP PQ-B section 5.2: canary accounts
+   if( (dgpo.next_maintenance_time <= HARDFORK_PQ1_TIME) && (next_maintenance_time > HARDFORK_PQ1_TIME) )
+      create_pq_canary_accounts();
 
    // To check call orders and potential match them with force settlements, for hard fork core-2481
    bool match_call_orders_for_hf_2481 = false;

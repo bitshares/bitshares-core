@@ -862,13 +862,29 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     `broadcast_transaction_v2`.
   - PQ-B hard limits 1 and 2: at most one family disabled; a committee proposal cannot add
     hash-based ids (checked at creation and execution).
+  - PQ-B §6 fee cap: every fee per PQ signature is at most 10 × the transfer fee (checked
+    in `chain_parameters::validate`, so fee schedule updates are covered too).
+  - PQ-B §3 fast path: a committee proposal that only adds lattice ids to
+    `disabled_pq_schemes` may use a 24 h review period; at expiration it executes only with
+    the approvals of ≥ 2/3 of the active witnesses and ≥ 2/3 of the active committee
+    members (their accounts), otherwise its expiration moves to the end of the normal
+    review period.
+  - PQ-B §5 canaries: seven canary accounts (keys from the published seed, still a
+    placeholder) are created at the last maintenance before HF-PQ1. An applied operation
+    that needs a canary account's authority emits `canary_triggered_operation` (virtual,
+    op 78); after `N` = 100 blocks (placeholder) the scheme is disabled for good (committee
+    parameter updates cannot re-enable it), or, for the secp256k1 canary, the emergency
+    ECDSA sunset for transactions starts (v1 transactions and ECDSA entries are rejected).
+    While both families are disabled, value-moving operations are frozen.
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
-    `pq_chain_v2_tests` and `confidential_tests/confidential_disabled_after_pq1`;
+    `pq_chain_v2_tests`, `pq_governance_tests` and
+    `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
   - Not done yet: witness PQ signing keys (v2 blocks), owner-change delays and the history
-    anchor (PQ-C), the PQ-B fee cap, canaries and fast path, parallel signature
+    anchor (PQ-C), the 72 h delays of PQ-B §4 for accounts that lost a family, the block
+    signing part of the emergency ECDSA sunset (needs witness PQ keys), parallel signature
     pre-computation for v2 transactions in blocks.
 
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
