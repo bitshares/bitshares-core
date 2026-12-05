@@ -34,6 +34,10 @@ namespace graphene { namespace chain {
 void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_operation& o )
 { try {
    const auto& d = db();
+   // BSIP PQ-A section 8: blinded balances rely on secp256k1 commitments and range proofs,
+   // so no new ones are created after HF-PQ1. transfer_from_blind stays allowed for exits.
+   FC_ASSERT( !HARDFORK_PQ1_PASSED( d.head_block_time() ),
+              "transfer_to_blind is disabled after HF-PQ1, see BSIP PQ-A section 8" );
 
    const auto& atype = o.amount.asset_id(db()); 
    FC_ASSERT( atype.allow_confidential() );
@@ -124,6 +128,9 @@ void transfer_from_blind_evaluator::pay_fee()
 void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operation& o )
 { try {
    const auto& d = db();
+   // BSIP PQ-A section 8: no new blinded outputs after HF-PQ1; use transfer_from_blind to exit
+   FC_ASSERT( !HARDFORK_PQ1_PASSED( d.head_block_time() ),
+              "blind_transfer is disabled after HF-PQ1, see BSIP PQ-A section 8" );
    o.fee.asset_id(db());  // verify fee is a legit asset 
    const auto& bbi = db().get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();

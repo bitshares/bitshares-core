@@ -1,0 +1,150 @@
+/*
+ * Copyright (c) 2026 BitShares contributors.
+ *
+ * The MIT License
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+#pragma once
+
+/**
+ * Post-quantum protocol building blocks (BSIP PQ-A, HF-PQ1). None of this is used by consensus
+ * before HARDFORK_PQ1_TIME.
+ *
+ * - Key commitments: a post-quantum key is referenced on chain by a 33-byte public_key_type
+ *   whose first byte is 0x10 + scheme id, followed by SHA3-256 of the key. Compressed
+ *   secp256k1 keys start with 0x02 / 0x03, so the first byte tells the two apart. Authorities,
+ *   account objects and key indexes keep their layout.
+ * - pq_signature: carries the full public key (post-quantum schemes have no key recovery) and
+ *   provides the commitment of that key if both pinned verifiers accept the signature.
+ * - Dual-family rule (PQ-A section 6) and signature fees (section 7).
+ */
+
+#include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/base.hpp>
+#include <graphene/protocol/types.hpp>
+
+#include <fc/crypto/pq.hpp>
+
+#include <functional>
+#include <map>
+
+namespace graphene { namespace protocol {
+
+   /// Text form of a commitment: GRAPHENE_ADDRESS_PREFIX followed by this, then base58.
+   constexpr const char* pq_key_text_infix = "PQ";
+
+   /// true if the key is a post-quantum key commitment (first byte 0x11 ... 0x1f)
+   bool is_pq_commitment( const public_key_type& key );
+
+   /// The scheme of a commitment if it names a scheme known to this node, otherwise empty.
+   /// Unknown ids in the reserved range are valid commitments that no signature can provide yet.
+   fc::optional<fc::pq::scheme> pq_commitment_scheme( const public_key_type& key );
+
+   /// public_key_type holding the commitment of a post-quantum public key
+   public_key_type pq_commitment_key( const fc::pq::public_key& key );
+
+   /**
+    * Post-quantum signature of a transaction or block (PQ-A section 3). The scheme is encoded
+    * in both fields (fc::pq encoding: scheme byte, length, exact-size data) and must match.
+    * Deserialization rejects any size other than the scheme's exact size before allocating.
+    */
+   struct pq_signature
+   {
+      fc::pq::public_key public_key;
+      fc::pq::signature  signature;
+      extensions_type    extensions;   ///< must be empty under HF-PQ1
+
+      /// Structural checks: known scheme, matching schemes, no extensions.
+      void validate()const;
+
+      /// The key this signature provides for @p digest: the commitment of public_key, if the
+      /// scheme is not disabled and both pinned verifiers accept the signature. A
+      /// disagreement between them counts as invalid (fc::pq keeps the counter).
+      fc::optional<public_key_type> provided_key( const digest_type& digest,
+                                                  const flat_set<uint8_t>& disabled_schemes = {} )const;
+
+      friend bool operator==( const pq_signature& a, const pq_signature& b )
+      { return a.public_key == b.public_key && a.signature == b.signature; }
+   };
+
+   /**
+    * Dual-family rule (PQ-A section 6), a linear sufficient condition: an authority is
+    * dual-family if neither the lattice family alone nor the hash-based family alone can
+    * reach its threshold. ECDSA keys and address authorities belong to neither post-quantum
+    * family and count towards both. An account authority counts towards a family if the
+    * account's active authority can be satisfied by that family alone (recursively, up to
+    * @p max_depth); beyond the depth limit it counts towards both (conservative).
+    */
+   using authority_lookup = std::function<const authority*( account_id_type )>;
+
+   /// true if @p auth can reach its threshold with signatures of family @p fam alone
+   bool can_be_satisfied_by_family( const authority& auth, fc::pq::family fam,
+                                    const authority_lookup& get_active, uint32_t max_depth );
+
+   bool is_dual_family_authority( const authority& auth, const authority_lookup& get_active,
+                                  uint32_t max_depth );
+
+   /**
+    * Signature fees (PQ-A section 7): fee = sum over schemes of count(scheme) * fee(scheme),
+    * added to the required fee of the transaction's first operation. Sizes are fixed per
+    * scheme, so the fee is known before signing.
+    */
+   struct pq_fee_parameters
+   {
+      /// fee per signature, by scheme id; schemes not listed use default_fee
+      flat_map<uint8_t, share_type> fee_per_signature;
+      share_type                    default_fee = 0;
+   };
+
+   share_type pq_signature_fee( const std::map<fc::pq::scheme, uint32_t>& signatures_per_scheme,
+                                const pq_fee_parameters& params );
+
+   /**
+    * Post-quantum chain parameters (chain_parameters extension "pq_options"), settable by the
+    * committee from HF-PQ1 on.
+    */
+   struct pq_chain_options
+   {
+      pq_fee_parameters signature_fees;                     ///< PQ-A section 7
+      /// PQ-B section 1: a pq_signature of a scheme in this set provides no key
+      flat_set<uint8_t> disabled_pq_schemes;
+      uint16_t          max_pq_signatures_per_trx = 16;     ///< PQ-A section 4
+      uint32_t          maximum_transaction_signature_size = 65536;  ///< PQ-A section 4
+
+      /// Static checks: known scheme ids, non-negative fees, at most one family disabled
+      /// (PQ-B section 2, rule 1), non-zero limits.
+      void validate()const;
+   };
+
+   /// PQ-B section 2, rule 2: a committee proposal must not add hash-based ids to
+   /// disabled_pq_schemes (only a hardfork or a canary proof can).
+   void validate_pq_options_change( const fc::optional<pq_chain_options>& current,
+                                    const fc::optional<pq_chain_options>& proposed );
+
+} } // graphene::protocol
+
+FC_REFLECT( graphene::protocol::pq_signature, (public_key)(signature)(extensions) )
+FC_REFLECT( graphene::protocol::pq_fee_parameters, (fee_per_signature)(default_fee) )
+FC_REFLECT( graphene::protocol::pq_chain_options,
+            (signature_fees)(disabled_pq_schemes)(max_pq_signatures_per_trx)(maximum_transaction_signature_size) )
+
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

@@ -57,19 +57,25 @@ commitment = (0x10 + scheme_id) ‖ SHA3-256(pq_public_key)
 
 Compressed secp256k1 keys keep their `0x02` / `0x03` prefix, so the first byte tells the two
 apart. The base58 text form uses the prefix `BTSPQ` (testnets: the chain's address prefix
-followed by `PQ`). Code that converts `public_key_type` into an EC point MUST check the
+followed by `PQ`), followed by the same payload as legacy keys (4-byte RIPEMD-160 checksum
+and the 33 bytes). Parsers try the `PQ` form first and fall back to the legacy form. The two
+cannot be confused: the payload always takes 50 or 51 base58 characters, so a legacy string
+whose base58 part starts with `PQ` leaves at most 49 characters, too few for the payload.
+The legacy text form of commitment bytes is still accepted as input. Code that converts `public_key_type` into an EC point MUST check the
 prefix first and fail with a clear error for commitments.
 
 ## 3. `pq_signature`
 
 ```cpp
 struct pq_signature {
-   uint8_t           scheme;
-   std::vector<char> public_key;   // exact size for the scheme
-   std::vector<char> signature;    // exact size for the scheme
-   extensions_type   extensions;   // MUST be empty under HF-PQ1
+   fc::pq::public_key public_key;  // scheme byte, varint length, exact-size key
+   fc::pq::signature  signature;   // scheme byte, varint length, exact-size signature
+   extensions_type    extensions;  // MUST be empty under HF-PQ1
 };
 ```
+
+The scheme is encoded in both fields and MUST be the same. Deserialization rejects an
+unknown scheme or a length other than the scheme's exact size before allocating memory.
 
 A `pq_signature` provides the key `commitment(scheme, public_key)` if, and only if:
 1. the scheme id is known and not in `disabled_pq_schemes` (PQ-B);
@@ -93,15 +99,17 @@ struct signed_transaction_v2 : transaction {
 
 - **Transaction id:** `SHA-256(pack(transaction))`, i.e. over the transaction **without**
   signatures (segregated signatures).
-- **Signature digest:** `SHA-256(chain_id ‖ pack(transaction))`, as today, but the
-  transaction includes the v2 marker (an extension tag) so a v1 signature can never be
-  replayed as v2 and vice versa.
+- **Signature digest:** `SHA-256(chain_id ‖ "BTS-TX/v2" ‖ pack(transaction))`. The domain
+  string keeps v1 and v2 apart, so a v1 signature can never be replayed as v2 and vice versa,
+  without changing the layout of `transaction`. (An earlier draft used an extension tag in
+  the transaction; the domain string gives the same separation with less code.)
 - **Size limits:** `maximum_transaction_size` is split into
   `maximum_transaction_payload_size` (default 2048, operations etc.) and
   `maximum_transaction_signature_size` (default 65 536). `max_pq_signatures_per_trx`
   (default 16 *(open)*) limits the count independently.
 - **Key collection:** ECDSA entries are recovered as today; PQ entries provide their
-  commitment as above. Duplicate detection ("Duplicate Signature detected") and the
+  commitment as above. A PQ signature that does not verify, or whose scheme is disabled,
+  makes the transaction invalid. Duplicate detection ("Duplicate Signature detected") and the
   "unnecessary signature" check are performed on the provided keys (commitments for PQ).
 - **Verification order** (DoS protection, plan §6.7): sizes, fee payer balance and
   commitment match against the required authorities first, then the ML-DSA signatures,
@@ -152,7 +160,27 @@ scheme (sizes are fixed), so it can be computed before signing:
 ## 8. Confidential transfers
 
 From HF-PQ1 on, operations that create new blinded balances (`transfer_to_blind`,
-`blind_transfer` outputs) are rejected. Withdrawing existing balances stays possible.
+`blind_transfer`) are rejected, both when evaluated and inside new proposals. Withdrawing
+existing balances with `transfer_from_blind` stays possible.
+
+## 9. Chain parameters
+
+A new `chain_parameters` extension `pq_options`, settable from HF-PQ1 on:
+
+```cpp
+struct pq_chain_options {
+   pq_fee_parameters signature_fees;            // section 7: fee per scheme, default fee
+   flat_set<uint8_t> disabled_pq_schemes;       // PQ-B section 1
+   uint16_t          max_pq_signatures_per_trx = 16;
+   uint32_t          maximum_transaction_signature_size = 65536;
+};
+```
+
+Validation: known scheme ids only, fees between 0 and the maximum share supply, non-zero
+limits, at most one family with disabled schemes (PQ-B section 2, rule 1). A committee
+proposal that adds a hash-based id to `disabled_pq_schemes` is rejected when it is created
+and again when it executes (PQ-B section 2, rule 2). The fee cap of PQ-B section 6 is not
+enforced yet.
 
 # Rationale
 
@@ -190,7 +218,16 @@ From HF-PQ1 on, operations that create new blinded balances (`transfer_to_blind`
 `fc::pq` in bitshares-fc implements schemes 1–6, commitments, dual verification, the
 disagreement counter, size-checked serialization of `pq_public_key` / `pq_signature`, ACVP
 tests, fuzz targets and the fault-injection build. The wallet and API support of Phase 2 is
-in bitshares-core. The consensus parts (sections 4–8) are not implemented.
+in bitshares-core.
+
+bitshares-core implements, behind the placeholder `HARDFORK_PQ1_TIME` (2100-01-01, to be
+replaced once a date is scheduled): commitments and their text form, `pq_signature`, the
+dual-family check (section 6), the signature fee calculation (section 7), section 8 and the
+chain parameters (section 9) and the protocol type `signed_transaction_v2` (section 4: v2
+digest, key collection with limits and verification order, authority check), all with unit
+tests. Not implemented yet: v2 transactions in blocks, the database, P2P and the APIs,
+v2 blocks (section 5), wiring the dual-family check into authority updates, charging
+the signature fee, the PQ-B fee cap and fast path.
 
 # Copyright
 

@@ -1,0 +1,7 @@
+// BSIP PQ-A (HF-PQ1): post-quantum signatures, dual-family rule, signature fees,
+// and the end of new blinded (confidential) balances.
+// PLACEHOLDER: far-future time until the BSIP is accepted and a date is scheduled.
+#ifndef HARDFORK_PQ1_TIME
+#define HARDFORK_PQ1_TIME (fc::time_point_sec( 4102444800 )) // 2100-01-01T00:00:00Z, placeholder
+#define HARDFORK_PQ1_PASSED(head_block_time) (head_block_time >= HARDFORK_PQ1_TIME)
+#endif

@@ -1,0 +1,191 @@
+/*
+ * Copyright (c) 2026 BitShares contributors.
+ *
+ * The MIT License
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+#include <graphene/protocol/pq.hpp>
+
+#include <fc/io/raw.hpp>
+#include <fc/uint128.hpp>
+
+namespace graphene { namespace protocol {
+
+bool is_pq_commitment( const public_key_type& key )
+{
+   const uint8_t prefix = static_cast<uint8_t>( key.key_data[0] );
+   return prefix > fc::pq::commitment_prefix_base && prefix <= fc::pq::commitment_prefix_base + 0x0f;
+}
+
+fc::optional<fc::pq::scheme> pq_commitment_scheme( const public_key_type& key )
+{
+   if( !is_pq_commitment( key ) )
+      return {};
+   const uint8_t id = static_cast<uint8_t>( key.key_data[0] ) - fc::pq::commitment_prefix_base;
+   if( !fc::pq::is_supported( id ) )
+      return {};
+   return static_cast<fc::pq::scheme>( id );
+}
+
+public_key_type pq_commitment_key( const fc::pq::public_key& key )
+{
+   FC_ASSERT( key.valid(), "Empty post-quantum public key" );
+   const auto c = key.commitment();
+   fc::ecc::public_key_data data;
+   FC_ASSERT( c.size() == data.size() );
+   std::copy( c.begin(), c.end(), data.data() );
+   return public_key_type( data );
+}
+
+void pq_signature::validate()const
+{
+   FC_ASSERT( public_key.valid() && signature.valid(), "Empty post-quantum key or signature" );
+   FC_ASSERT( public_key.get_scheme() == signature.get_scheme(),
+              "Post-quantum key and signature use different schemes" );
+   FC_ASSERT( extensions.empty(), "pq_signature extensions must be empty" );
+}
+
+fc::optional<public_key_type> pq_signature::provided_key( const digest_type& digest,
+                                                          const flat_set<uint8_t>& disabled_schemes )const
+{
+   validate();
+   if( disabled_schemes.count( static_cast<uint8_t>( public_key.get_scheme() ) ) )
+      return {};
+   // fc::pq::public_key::verify runs both pinned verifiers and treats a disagreement as invalid
+   if( !public_key.verify( digest, signature ) )
+      return {};
+   return pq_commitment_key( public_key );
+}
+
+namespace {
+   bool key_counts_for_family( const public_key_type& key, fc::pq::family fam )
+   {
+      if( !is_pq_commitment( key ) )
+         return true;   // secp256k1: neither post-quantum family, counts towards both
+      const auto s = pq_commitment_scheme( key );
+      if( !s )
+         return false;  // reserved id: no signature can provide it under this node's rules
+      return fc::pq::get_scheme_info( *s ).fam == fam;
+   }
+
+   bool satisfiable( const authority& auth, fc::pq::family fam, const authority_lookup& get_active,
+                     uint32_t depth, uint32_t max_depth )
+   {
+      uint64_t weight = 0;
+      for( const auto& k : auth.key_auths )
+         if( key_counts_for_family( k.first, fam ) )
+            weight += k.second;
+      for( const auto& a : auth.address_auths )   // hashes of secp256k1 keys
+         weight += a.second;
+      for( const auto& a : auth.account_auths )
+      {
+         if( weight >= auth.weight_threshold )
+            break;
+         if( depth >= max_depth )
+         {
+            weight += a.second;   // unknown beyond the limit: assume it can (conservative)
+            continue;
+         }
+         const authority* sub = get_active( a.first );
+         if( sub == nullptr || satisfiable( *sub, fam, get_active, depth + 1, max_depth ) )
+            weight += a.second;   // missing account: also conservative
+      }
+      return weight >= auth.weight_threshold;
+   }
+}
+
+bool can_be_satisfied_by_family( const authority& auth, fc::pq::family fam,
+                                 const authority_lookup& get_active, uint32_t max_depth )
+{
+   return satisfiable( auth, fam, get_active, 0, max_depth );
+}
+
+bool is_dual_family_authority( const authority& auth, const authority_lookup& get_active, uint32_t max_depth )
+{
+   if( auth.weight_threshold == 0 )
+      return false;
+   return !can_be_satisfied_by_family( auth, fc::pq::family::lattice, get_active, max_depth )
+       && !can_be_satisfied_by_family( auth, fc::pq::family::hash_based, get_active, max_depth );
+}
+
+share_type pq_signature_fee( const std::map<fc::pq::scheme, uint32_t>& signatures_per_scheme,
+                             const pq_fee_parameters& params )
+{
+   fc::uint128_t total = 0;
+   for( const auto& entry : signatures_per_scheme )
+   {
+      const auto itr = params.fee_per_signature.find( static_cast<uint8_t>( entry.first ) );
+      const share_type per = itr != params.fee_per_signature.end() ? itr->second : params.default_fee;
+      FC_ASSERT( per >= 0, "Negative post-quantum signature fee" );
+      total += fc::uint128_t( per.value ) * entry.second;
+   }
+   FC_ASSERT( total <= fc::uint128_t( GRAPHENE_MAX_SHARE_SUPPLY ), "Post-quantum signature fee overflow" );
+   return static_cast<int64_t>( total );
+}
+
+void pq_chain_options::validate()const
+{
+   FC_ASSERT( signature_fees.default_fee >= 0 && signature_fees.default_fee <= GRAPHENE_MAX_SHARE_SUPPLY,
+              "Invalid default post-quantum signature fee" );
+   for( const auto& f : signature_fees.fee_per_signature )
+   {
+      FC_ASSERT( fc::pq::is_supported( f.first ), "Unknown post-quantum scheme id ${id} in signature fees",
+                 ("id", f.first) );
+      FC_ASSERT( f.second >= 0 && f.second <= GRAPHENE_MAX_SHARE_SUPPLY, "Invalid post-quantum signature fee" );
+   }
+   bool lattice_disabled = false;
+   bool hash_disabled = false;
+   for( const auto id : disabled_pq_schemes )
+   {
+      FC_ASSERT( fc::pq::is_supported( id ), "Unknown post-quantum scheme id ${id} in disabled_pq_schemes",
+                 ("id", id) );
+      if( fc::pq::get_scheme_info( static_cast<fc::pq::scheme>( id ) ).fam == fc::pq::family::lattice )
+         lattice_disabled = true;
+      else
+         hash_disabled = true;
+   }
+   FC_ASSERT( !( lattice_disabled && hash_disabled ),
+              "At most one post-quantum family may contain disabled schemes (BSIP PQ-B section 2)" );
+   FC_ASSERT( max_pq_signatures_per_trx > 0, "max_pq_signatures_per_trx must be positive" );
+   FC_ASSERT( maximum_transaction_signature_size > 0, "maximum_transaction_signature_size must be positive" );
+}
+
+void validate_pq_options_change( const fc::optional<pq_chain_options>& current,
+                                 const fc::optional<pq_chain_options>& proposed )
+{
+   if( !proposed.valid() )
+      return;
+   for( const auto id : proposed->disabled_pq_schemes )
+   {
+      if( !fc::pq::is_supported( id ) )
+         continue;   // rejected by pq_chain_options::validate
+      if( fc::pq::get_scheme_info( static_cast<fc::pq::scheme>( id ) ).fam != fc::pq::family::hash_based )
+         continue;
+      FC_ASSERT( current.valid() && current->disabled_pq_schemes.count( id ),
+                 "Hash-based scheme ${id} can only be disabled by a hardfork or a canary proof "
+                 "(BSIP PQ-B section 2)", ("id", id) );
+   }
+}
+
+} } // graphene::protocol
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

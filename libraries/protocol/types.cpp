@@ -40,10 +40,46 @@ namespace graphene { namespace protocol {
     public_key_type::public_key_type( const fc::ecc::public_key& pubkey )
         :key_data( pubkey ) {};
 
+    namespace {
+       // Post-quantum key commitments (BSIP PQ-A section 2) use GRAPHENE_ADDRESS_PREFIX "PQ" + base58.
+       // Same payload and checksum as legacy keys. The two text forms cannot be confused: the
+       // payload is always 37 bytes (50 or 51 base58 characters), so a legacy string that happens
+       // to start with "PQ" leaves at most 49 characters, which decode to fewer than 37 bytes.
+       bool is_commitment_prefix( char c )
+       {
+          const uint8_t p = static_cast<uint8_t>( c );
+          return p > 0x10 && p <= 0x1f;
+       }
+
+       bool try_parse_pq_text( const std::string& base58str, fc::ecc::public_key_data& out )
+       {
+          const std::string pq_prefix = std::string( GRAPHENE_ADDRESS_PREFIX ) + "PQ";
+          if( base58str.size() <= pq_prefix.size() || base58str.compare( 0, pq_prefix.size(), pq_prefix ) != 0 )
+             return false;
+          std::vector<char> bin;
+          try {
+             bin = fc::from_base58( base58str.substr( pq_prefix.size() ) );
+          } catch( const fc::exception& ) {
+             return false;
+          }
+          if( bin.size() != sizeof( fc::ecc::public_key_data ) + sizeof( uint32_t ) )
+             return false;
+          const auto bin_key = fc::raw::unpack<public_key_type::binary_key>( bin );
+          if( !is_commitment_prefix( static_cast<char>( bin_key.data[0] ) ) )
+             return false;
+          if( fc::ripemd160::hash( (char*) bin_key.data.data(), bin_key.data.size() )._hash[0].value() != bin_key.check )
+             return false;
+          out = bin_key.data;
+          return true;
+       }
+    }
+
     public_key_type::public_key_type( const std::string& base58str )
     {
       // TODO:  Refactor syntactic checks into static is_valid()
       //        to make public_key_type API more similar to address API
+       if( try_parse_pq_text( base58str, key_data ) )
+          return;
        std::string prefix( GRAPHENE_ADDRESS_PREFIX );
        const size_t prefix_len = prefix.size();
        FC_ASSERT( base58str.size() > prefix_len );
@@ -70,6 +106,8 @@ namespace graphene { namespace protocol {
        k.data = key_data;
        k.check = fc::ripemd160::hash( (char*) k.data.data(), k.data.size() )._hash[0].value();
        auto data = fc::raw::pack( k );
+       if( is_commitment_prefix( static_cast<char>( key_data[0] ) ) )
+          return std::string( GRAPHENE_ADDRESS_PREFIX ) + "PQ" + fc::to_base58( data.data(), data.size() );
        return GRAPHENE_ADDRESS_PREFIX + fc::to_base58( data.data(), data.size() );
     }
 

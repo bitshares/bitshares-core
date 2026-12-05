@@ -837,8 +837,30 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
   values for SLH-DSA signing. No secret-dependent leak was found. An aarch64 review on
   dedicated hardware, with and without DIT, remains part of the external audit.
 
+- Phase 3 start (HF-PQ1, BSIP PQ-A), behind the placeholder `HARDFORK_PQ1_TIME`
+  (`libraries/chain/hardfork.d/PQ1.hf`, 2100-01-01 until a date is scheduled):
+  - `libraries/protocol/pq.hpp`: key commitments in `public_key_type` (text form `BTSPQ…`,
+    the legacy form of the same bytes is still accepted), `pq_signature` with the
+    provided-key rule (both pinned verifiers, disabled schemes), the dual-family check
+    (§6), the signature fee calculation (§7) and `pq_chain_options` (chain parameter
+    extension `pq_options`: fees, `disabled_pq_schemes`, signature limits).
+  - `libraries/protocol/transaction_v2.hpp`: `signed_transaction_v2` with segregated
+    `any_signature` entries (ECDSA or `pq_signature`), the v2 digest
+    `SHA-256(chain_id ‖ "BTS-TX/v2" ‖ trx)`, key collection (limits first, then ECDSA, ML-DSA,
+    SLH-DSA) and the unchanged authority check on the provided keys.
+  - PQ-B hard limits 1 and 2: at most one family disabled; a committee proposal cannot add
+    hash-based ids (checked at creation and execution).
+  - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
+    proposals); `transfer_from_blind` stays allowed.
+  - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests` and
+    `confidential_tests/confidential_disabled_after_pq1`.
+  - Not done yet: v2 transactions in blocks, storage, P2P v2 messages and APIs, v2 blocks,
+    wiring the dual-family check into account updates, charging the signature fee,
+    owner-change delays, the HF-PQ1 history checkpoint, the PQ-B fee cap and fast path, and
+    witness PQ signing keys.
+
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
-standard yet), and all consensus work (Phases 3–6).
+standard yet), the rest of HF-PQ1 listed above, and Phases 4–6 (HF-PQ1b, HF-PQ2, HF-PQ3).
 
 ### 9.1 BSIP breakdown
 

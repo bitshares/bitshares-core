@@ -36,7 +36,9 @@ list(APPEND SOURCES account.cpp
                     types.cpp
                     withdraw_permission.cpp
                     worker.cpp
-                    htlc.cpp)
+                    htlc.cpp
+                    pq.cpp
+                    transaction_v2.cpp)
 
 
 list(APPEND CUSTOM_AUTHS_FILES

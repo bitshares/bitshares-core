@@ -25,6 +25,7 @@
 
 #include <memory>
 #include <graphene/protocol/base.hpp>
+#include <graphene/protocol/pq.hpp>
 
 namespace graphene { namespace protocol {
    struct fee_schedule;
@@ -85,6 +86,7 @@ namespace graphene { namespace protocol {
          optional< custom_authority_options_type > custom_authority_options;
          optional< uint16_t > market_fee_network_percent;
          optional< uint16_t > maker_fee_discount_percent;
+         optional< pq_chain_options > pq_options;   ///< BSIP PQ-A / PQ-B, from HF-PQ1
       };
 
       extension<ext> extensions;
@@ -128,6 +130,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (custom_authority_options)
       (market_fee_network_percent)
       (maker_fee_discount_percent)
+      (pq_options)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

@@ -106,6 +106,8 @@ namespace graphene { namespace protocol {
          FC_ASSERT( *extensions.value.market_fee_network_percent <= 3000, // GRAPHENE_100_PERCENT is 10000
                     "The market_fee_network_percent parameter can not exceed 30%" );
       }
+      if( extensions.value.pq_options.valid() )
+         extensions.value.pq_options->validate();
       if( extensions.value.maker_fee_discount_percent.valid() )
       {
          FC_ASSERT( *extensions.value.maker_fee_discount_percent <= GRAPHENE_100_PERCENT,

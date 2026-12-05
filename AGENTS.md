@@ -45,6 +45,15 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   hello is queued, and never require it from peers. Key changes happen only at message
   boundaries (`message_oriented_connection::schedule_send_key_change` / `set_recv_key`, the
   latter only from `on_message`). `app_test/three_node_network` covers hybrid and legacy peers.
+- HF-PQ1 consensus code uses `HARDFORK_PQ1_TIME` / `HARDFORK_PQ1_PASSED` (placeholder date
+  2100-01-01; never move it earlier without a scheduled, accepted BSIP). Protocol building
+  blocks are in `libraries/protocol/pq.hpp`. Rules:
+  - `public_key_type` stays 33 bytes; a commitment is `(0x10 + scheme id) || SHA3-256(pk)`.
+    Do not change `operator fc::ecc::public_key()` or any existing validation path for
+    legacy keys.
+  - Every new chain parameter goes into `chain_parameters::ext` with a validation in
+    `chain_parameters::validate` and a hardfork guard in `proposal_evaluator.cpp`.
+  - New consensus behaviour needs tests before, at and after the hardfork time.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned

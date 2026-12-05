@@ -175,6 +175,15 @@ struct proposal_operation_hardfork_visitor
          FC_ASSERT(!op.new_parameters.extensions.value.maker_fee_discount_percent.valid(),
                    "Unable to set maker_fee_discount_percent before hardfork BSIP 85");
       }
+      if (!HARDFORK_PQ1_PASSED(block_time)) {
+         FC_ASSERT(!op.new_parameters.extensions.value.pq_options.valid(),
+                   "Unable to set pq_options before HF-PQ1");
+      }
+      else {
+         // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
+         validate_pq_options_change( db.get_global_properties().parameters.extensions.value.pq_options,
+                                     op.new_parameters.extensions.value.pq_options );
+      }
       if (!HARDFORK_BSIP_86_PASSED(block_time)) {
          FC_ASSERT(!op.new_parameters.extensions.value.market_fee_network_percent.valid(),
                    "Unable to set market_fee_network_percent before hardfork BSIP 86");
@@ -321,6 +330,14 @@ struct proposal_operation_hardfork_visitor
    // Note: credit_deal_expired_operation is a virtual operation thus no need to add code here
    void operator()(const graphene::chain::credit_deal_update_operation&) const {
       FC_ASSERT( HARDFORK_CORE_2595_PASSED(block_time), "Not allowed until the core-2595 hardfork" );
+   }
+
+   // BSIP PQ-A section 8: no new blinded balances after HF-PQ1 (transfer_from_blind stays allowed)
+   void operator()(const graphene::chain::transfer_to_blind_operation&) const {
+      FC_ASSERT( !HARDFORK_PQ1_PASSED(block_time), "transfer_to_blind is disabled after HF-PQ1" );
+   }
+   void operator()(const graphene::chain::blind_transfer_operation&) const {
+      FC_ASSERT( !HARDFORK_PQ1_PASSED(block_time), "blind_transfer is disabled after HF-PQ1" );
    }
 
    // loop and self visit in proposals

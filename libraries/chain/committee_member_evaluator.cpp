@@ -77,6 +77,18 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
 { try {
    FC_ASSERT(trx_state->_is_proposed_trx);
 
+   const auto& new_pq = o.new_parameters.extensions.value.pq_options;
+   if( new_pq.valid() )
+   {
+      FC_ASSERT( HARDFORK_PQ1_PASSED( db().head_block_time() ), "Unable to set pq_options before HF-PQ1" );
+      // BSIP PQ-B section 2: checked when the proposal is created and again when it executes,
+      // against the parameters in force (pending parameters count as in force)
+      const auto& gpo = db().get_global_properties();
+      const auto& in_force = gpo.pending_parameters.valid() ? gpo.pending_parameters->extensions.value.pq_options
+                                                            : gpo.parameters.extensions.value.pq_options;
+      validate_pq_options_change( in_force, new_pq );
+   }
+
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
 
