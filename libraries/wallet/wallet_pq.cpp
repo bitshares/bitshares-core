@@ -36,6 +36,7 @@
 #include <fc/io/raw.hpp>
 
 #include <graphene/protocol/account.hpp>
+#include <graphene/protocol/pq_recovery.hpp>
 #include <graphene/protocol/transaction_v2.hpp>
 
 #include "wallet_api_impl.hpp"
@@ -586,6 +587,105 @@ signed_transaction wallet_api::pq_confirm_recovery_commitment( const string& acc
    tx.validate();
    return my->sign_transaction( tx, broadcast );
 } FC_CAPTURE_AND_RETHROW( (account)(broadcast) ) }
+
+namespace {
+   fc::pq::private_key recovery_key_from_seed( string& recovery_seed )
+   {
+      fc::pq::seed_type seed;
+      vector<char> bytes = from_hex( recovery_seed, seed.data_size(), "recovery seed" );
+      wipe( recovery_seed );
+      FC_ASSERT( bytes.size() == seed.data_size(), "A recovery seed has ${n} bytes", ("n", seed.data_size()) );
+      std::copy( bytes.begin(), bytes.end(), seed.data() );
+      wipe( bytes );
+      auto key = fc::pq::private_key::from_seed( fc::pq::scheme::slh_dsa_shake_256s, seed );
+      std::fill( seed.data(), seed.data() + seed.data_size(), 0 );
+      return key;
+   }
+
+   fc::sha256 recovery_salt_from_hex( const string& salt )
+   {
+      fc::sha256 result;
+      const auto bytes = from_hex( salt, result.data_size(), "salt" );
+      FC_ASSERT( bytes.size() == result.data_size(), "A salt has 32 bytes" );
+      std::copy( bytes.begin(), bytes.end(), result.data() );
+      return result;
+   }
+}
+
+/// BSIP PQ-D: a v2 transaction signed by the fee payer's single active ECDSA key and the recovery key
+signed_transaction_v2 detail::wallet_api_impl::pq_sign_with_recovery_key( transaction trx,
+      const account_object& fee_payer, const fc::pq::private_key& recovery_key, bool broadcast )
+{
+   signed_transaction tx( trx );
+   const auto params = _remote_db->get_global_properties().parameters;
+   const auto dyn = _remote_db->get_dynamic_global_properties();
+   set_operation_fees( tx, params.get_current_fees() );
+   if( params.extensions.value.pq_options.valid() )
+   {
+      std::map<fc::pq::scheme, uint32_t> per_scheme;
+      ++per_scheme[ fc::pq::scheme::slh_dsa_shake_256s ];
+      const share_type fee = pq_signature_fee( per_scheme, params.extensions.value.pq_options->signature_fees );
+      if( fee > 0 )
+         tx.operations.front().visit( add_to_fee{ fee } );
+   }
+   tx.set_reference_block( dyn.head_block_id );
+   tx.set_expiration( dyn.time + fc::seconds( 30 ) );
+   tx.validate();
+
+   signed_transaction_v2 result( static_cast<const transaction&>( tx ) );
+   result.sign( get_private_key_for_account( fee_payer ), _chain_id );
+   result.sign( recovery_key, _chain_id );
+   if( broadcast )
+      _remote_net_broadcast->broadcast_transaction_v2( result );
+   return result;
+}
+
+signed_transaction_v2 wallet_api::pq_recover_account( const string& fee_payer, const string& account,
+      string recovery_seed, const string& salt, const public_key_type& new_owner_key,
+      const public_key_type& new_active_key, bool broadcast )
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   const auto key = recovery_key_from_seed( recovery_seed );
+   const auto payer = my->get_account( fee_payer );
+   account_recovery_operation op;
+   op.fee_paying_account = payer.get_id();
+   op.account = my->get_account( account ).get_id();
+   op.new_owner = authority( 1, new_owner_key, 1 );
+   op.new_active = authority( 1, new_active_key, 1 );
+   op.recovery_key = key.get_public_key();
+   op.salt = recovery_salt_from_hex( salt );
+   transaction tx;
+   tx.operations.push_back( op );
+   return my->pq_sign_with_recovery_key( tx, payer, key, broadcast );
+} FC_CAPTURE_AND_RETHROW( (fee_payer)(account)(new_owner_key)(new_active_key)(broadcast) ) }
+
+signed_transaction_v2 wallet_api::pq_withdraw_recovery( const string& fee_payer, const string& account,
+      string recovery_seed, const string& salt, bool broadcast )
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   const auto key = recovery_key_from_seed( recovery_seed );
+   const auto payer = my->get_account( fee_payer );
+   recovery_withdraw_operation op;
+   op.fee_paying_account = payer.get_id();
+   op.account = my->get_account( account ).get_id();
+   op.recovery_key = key.get_public_key();
+   op.salt = recovery_salt_from_hex( salt );
+   transaction tx;
+   tx.operations.push_back( op );
+   return my->pq_sign_with_recovery_key( tx, payer, key, broadcast );
+} FC_CAPTURE_AND_RETHROW( (fee_payer)(account)(broadcast) ) }
+
+signed_transaction wallet_api::pq_contest_recovery( const string& account, bool withdraw_contest, bool broadcast )
+{ try {
+   recovery_contest_operation op;
+   op.account = my->get_account( account ).get_id();
+   op.withdraw_contest = withdraw_contest;
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(withdraw_contest)(broadcast) ) }
 
 signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
                                                          pending_authority_change_id_type change, bool broadcast )

@@ -39,6 +39,9 @@ namespace graphene { namespace protocol {
    /// Converts the fc representation
    pq_recovery_commitment_type to_recovery_commitment( const fc::pq::recovery_commitment_type& c );
 
+   /// The commitment of a revealed recovery key and salt
+   pq_recovery_commitment_type recovery_commitment_of( const fc::pq::public_key& key, const fc::sha256& salt );
+
    /// true if @p c is not the all-zero value
    bool is_set( const pq_recovery_commitment_type& c );
 
@@ -64,10 +67,124 @@ namespace graphene { namespace protocol {
       void get_required_active_authorities( flat_set<account_id_type>& )const override {}
    };
 
+   /// BSIP PQ-D section 3: shortest time between a recovery and its new authorities (hard floor)
+   constexpr uint32_t pq_min_recovery_delay = 14 * 24 * 60 * 60;
+
+   /**
+    * @brief Start the recovery of an account with its hidden recovery key (BSIP PQ-D section 3)
+    * @ingroup operations
+    *
+    * Reveals the SLH-DSA-SHAKE-256s recovery key and the salt of the account's confirmed
+    * commitment. The recovery key must sign the (v2) transaction: the operation requires its key
+    * commitment as an additional authority. The account's own authorities are not needed; any
+    * account can pay the fee. The account is frozen at once; the new authorities take effect
+    * after pq_min_recovery_delay unless the owner contests.
+    */
+   struct account_recovery_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 50 * GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset              fee;
+      account_id_type    fee_paying_account;
+      account_id_type    account;
+      authority          new_owner;
+      authority          new_active;
+      fc::pq::public_key recovery_key;   ///< SLH-DSA-SHAKE-256s
+      fc::sha256         salt;           ///< the 32-byte salt of the commitment
+      extensions_type    extensions;
+
+      account_id_type fee_payer()const { return fee_paying_account; }
+      void            validate()const override;
+      void get_required_authorities( vector<authority>& a )const override;
+   };
+
+   /**
+    * @brief Contest a pending recovery, or withdraw the contest (BSIP PQ-D section 4)
+    * @ingroup operations
+    *
+    * Needs the account's current owner authority, which must be dual-family. A contest stops
+    * the recovery and keeps the account frozen (dispute freeze). Withdrawing the contest
+    * completes the recovery at once.
+    */
+   struct recovery_contest_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 1 * GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset            fee;
+      account_id_type  account;
+      bool             withdraw_contest = false;
+      extensions_type  extensions;
+
+      account_id_type fee_payer()const { return account; }
+      void            validate()const override;
+      void get_required_owner_authorities( flat_set<account_id_type>& a )const override { a.insert( account ); }
+      void get_required_active_authorities( flat_set<account_id_type>& )const override {}
+   };
+
+   /**
+    * @brief The recovering side withdraws a pending recovery (BSIP PQ-D section 4)
+    * @ingroup operations
+    *
+    * Signed by the recovery key like account_recovery_operation. The old owner keeps the
+    * account; the recovery key is spent (section 6).
+    */
+   struct recovery_withdraw_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 1 * GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset              fee;
+      account_id_type    fee_paying_account;
+      account_id_type    account;
+      fc::pq::public_key recovery_key;
+      fc::sha256         salt;
+      extensions_type    extensions;
+
+      account_id_type fee_payer()const { return fee_paying_account; }
+      void            validate()const override;
+      void get_required_authorities( vector<authority>& a )const override;
+   };
+
+   /**
+    * @brief Virtual operation: a recovery ended (BSIP PQ-D sections 3, 4 and 6)
+    * @ingroup operations
+    *
+    * accepted = true: the new authorities took effect; false: the recovery was withdrawn. The
+    * recovery key is spent in both cases.
+    */
+   struct recovery_completed_operation : public base_operation
+   {
+      struct fee_params_t {};
+
+      asset            fee;
+      account_id_type  account;
+      bool             accepted = false;
+
+      account_id_type fee_payer()const { return account; }
+      void            validate()const override { FC_ASSERT( !"virtual operation" ); }
+      share_type      calculate_fee( const fee_params_t& )const { return 0; }
+   };
+
 } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::recovery_commitment_confirm_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::recovery_commitment_confirm_operation, (fee)(account)(extensions) )
+FC_REFLECT( graphene::protocol::account_recovery_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::account_recovery_operation,
+            (fee)(fee_paying_account)(account)(new_owner)(new_active)(recovery_key)(salt)(extensions) )
+FC_REFLECT( graphene::protocol::recovery_contest_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::recovery_contest_operation, (fee)(account)(withdraw_contest)(extensions) )
+FC_REFLECT( graphene::protocol::recovery_withdraw_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::recovery_withdraw_operation,
+            (fee)(fee_paying_account)(account)(recovery_key)(salt)(extensions) )
+FC_REFLECT( graphene::protocol::recovery_completed_operation::fee_params_t, )
+FC_REFLECT( graphene::protocol::recovery_completed_operation, (fee)(account)(accepted) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_commitment_confirm_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_commitment_confirm_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::account_recovery_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::account_recovery_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_contest_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_contest_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_completed_operation )

@@ -61,4 +61,40 @@ namespace graphene { namespace chain {
       void_result do_apply( const recovery_commitment_confirm_operation& op );
    };
 
+   class pq_recovery_object;
+
+   /// BSIP PQ-D section 3
+   class account_recovery_evaluator : public evaluator<account_recovery_evaluator>
+   {
+   public:
+      using operation_type = account_recovery_operation;
+
+      void_result do_evaluate( const account_recovery_operation& op );
+      object_id_type do_apply( const account_recovery_operation& op );
+   };
+
+   /// BSIP PQ-D section 4
+   class recovery_contest_evaluator : public evaluator<recovery_contest_evaluator>
+   {
+   public:
+      using operation_type = recovery_contest_operation;
+
+      void_result do_evaluate( const recovery_contest_operation& op );
+      void_result do_apply( const recovery_contest_operation& op );
+
+      const pq_recovery_object* _recovery = nullptr;
+   };
+
+   /// BSIP PQ-D section 4
+   class recovery_withdraw_evaluator : public evaluator<recovery_withdraw_evaluator>
+   {
+   public:
+      using operation_type = recovery_withdraw_operation;
+
+      void_result do_evaluate( const recovery_withdraw_operation& op );
+      void_result do_apply( const recovery_withdraw_operation& op );
+
+      const pq_recovery_object* _recovery = nullptr;
+   };
+
 } } // graphene::chain

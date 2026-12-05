@@ -36,6 +36,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/account_object.hpp>
+#include <graphene/chain/pq_recovery_object.hpp>
 
 #include <fc/thread/thread.hpp>
 #include <fc/network/http/websocket.hpp>
@@ -2632,6 +2633,55 @@ BOOST_FIXTURE_TEST_CASE( cli_pq_memo_v2, cli_fixture )
       const auto carried = fc::json::from_string( fc::json::to_string( *memo ) )
             .as<memo_data_v2>( GRAPHENE_MAX_NESTED_OBJECTS );
       BOOST_CHECK_EQUAL( w.pq_read_memo( carried, 0 ), "secret" );
+   }
+   catch( fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+BOOST_FIXTURE_TEST_CASE( cli_pq_recovery, cli_fixture )
+{
+   try
+   {
+      INVOKE(upgrade_nathan_account);
+      auto& w = *con.wallet_api_ptr;
+      auto db = app1->chain_database();
+      generate_blocks( app1, HARDFORK_PQ1_TIME );
+      BOOST_CHECK( generate_block( app1 ) );
+
+      // init0 gets a confirmed commitment of a fresh recovery key (set directly, to skip the
+      // owner change delay and the dual-family confirmation)
+      const auto rk = w.pq_generate_recovery_key();
+      const auto init0_id = w.get_account( "init0" ).get_id();
+      const auto old_owner = w.get_account( "init0" ).owner;
+      db->modify( init0_id( *db ), [&rk]( graphene::chain::account_object& a ) {
+         a.recovery_commitment = pq_recovery_commitment_type( rk.recovery_commitment );
+         a.recovery_confirmed = true;
+      } );
+      const auto new_key = public_key_type( fc::ecc::private_key::regenerate(
+            fc::sha256::hash( std::string( "new owner" ) ) ).get_public_key() );
+      const auto& recoveries = db->get_index_type<graphene::chain::pq_recovery_index>()
+            .indices().get<graphene::chain::by_account>();
+
+      BOOST_TEST_MESSAGE( "A wrong salt is rejected" );
+      BOOST_CHECK_THROW( w.pq_recover_account( "nathan", "init0", rk.recovery_seed, string( 64, '0' ),
+                                               new_key, new_key, true ), fc::exception );
+      BOOST_TEST_MESSAGE( "Recovery freezes the account" );
+      const auto tx = w.pq_recover_account( "nathan", "init0", rk.recovery_seed, rk.salt, new_key, new_key, true );
+      BOOST_CHECK_EQUAL( tx.signatures.size(), 2u );
+      BOOST_CHECK( generate_block( app1 ) );
+      BOOST_CHECK( recoveries.find( init0_id ) != recoveries.end() );
+
+      BOOST_TEST_MESSAGE( "Withdrawal keeps the old owner and spends the recovery key" );
+      w.pq_withdraw_recovery( "nathan", "init0", rk.recovery_seed, rk.salt, true );
+      BOOST_CHECK( generate_block( app1 ) );
+      BOOST_CHECK( recoveries.find( init0_id ) == recoveries.end() );
+      BOOST_CHECK( w.get_account( "init0" ).owner == old_owner );
+      BOOST_CHECK( !is_set( init0_id( *db ).recovery_commitment ) );
+      BOOST_CHECK_THROW( w.pq_recover_account( "nathan", "init0", rk.recovery_seed, rk.salt, new_key, new_key,
+                                               true ), fc::exception );
    }
    catch( fc::exception& e )
    {

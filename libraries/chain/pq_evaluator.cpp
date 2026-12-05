@@ -28,6 +28,8 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/witness_object.hpp>
+#include <graphene/chain/pq_recovery_object.hpp>
+#include <graphene/chain/pq_rules.hpp>
 
 namespace graphene { namespace chain {
 
@@ -82,6 +84,99 @@ void_result recovery_commitment_confirm_evaluator::do_apply( const recovery_comm
 { try {
    database& d = db();
    d.modify( op.account( d ), []( account_object& a ) { a.recovery_confirmed = true; } );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+namespace {
+   bool owner_is_dual_family( const database& d, const account_object& a )
+   {
+      const auto get_active = [&d]( account_id_type id ) -> const authority* {
+         const auto* acc = d.find( id );
+         return acc ? &acc->active : nullptr;
+      };
+      return is_dual_family_authority( a.owner, get_active, d.get_global_properties().parameters.max_authority_depth );
+   }
+
+   const pq_recovery_object* find_recovery( const database& d, account_id_type account )
+   {
+      const auto& idx = d.get_index_type<pq_recovery_index>().indices().get<by_account>();
+      const auto itr = idx.find( account );
+      return itr == idx.end() ? nullptr : &*itr;
+   }
+}
+
+void_result account_recovery_evaluator::do_evaluate( const account_recovery_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   const account_object& a = op.account( d );
+   FC_ASSERT( a.has_confirmed_recovery(), "The account has no confirmed recovery commitment" );
+   FC_ASSERT( recovery_commitment_of( op.recovery_key, op.salt ) == a.recovery_commitment,
+              "Recovery key and salt do not match the commitment" );
+   FC_ASSERT( find_recovery( d, op.account ) == nullptr, "A recovery is already pending" );
+   for( const auto* auth : { &op.new_owner, &op.new_active } )
+      for( const auto& acc : auth->account_auths )
+         FC_ASSERT( d.find( acc.first ) != nullptr, "Unknown account ${a} in a new authority", ("a", acc.first) );
+   // BSIP PQ-F section 1.1 from HF-PQ2 (the light profile is possible: the commitment is confirmed)
+   pq_check_new_authority( d, op.new_owner, "owner" );
+   pq_check_new_active_authority( d, a, op.new_active, op.new_owner );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+object_id_type account_recovery_evaluator::do_apply( const account_recovery_operation& op )
+{ try {
+   database& d = db();
+   const uint32_t delay = pq_min_recovery_delay;
+   const auto& obj = d.create<pq_recovery_object>( [&op, &d, delay]( pq_recovery_object& r ) {
+      r.account = op.account;
+      r.new_owner = op.new_owner;
+      r.new_active = op.new_active;
+      r.submitted_time = d.head_block_time();
+      r.effective_time = d.head_block_time() + delay;
+      r.effective_block_num = d.head_block_num() + 1
+            + pq_min_blocks_for_delay( delay, d.get_global_properties().parameters.block_interval );
+   } );
+   return obj.id;
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result recovery_contest_evaluator::do_evaluate( const recovery_contest_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   _recovery = find_recovery( d, op.account );
+   FC_ASSERT( _recovery != nullptr, "No recovery is pending" );
+   FC_ASSERT( owner_is_dual_family( d, op.account( d ) ), "Only a dual-family owner authority can contest" );
+   if( op.withdraw_contest )
+      FC_ASSERT( _recovery->contested, "The recovery is not contested" );
+   else
+      FC_ASSERT( !_recovery->contested, "The recovery is contested already" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result recovery_contest_evaluator::do_apply( const recovery_contest_operation& op )
+{ try {
+   database& d = db();
+   if( op.withdraw_contest )
+      d.complete_pq_recovery( *_recovery, true );   // the owner accepts the recovery
+   else
+      d.modify( *_recovery, []( pq_recovery_object& r ) { r.contested = true; } );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result recovery_withdraw_evaluator::do_evaluate( const recovery_withdraw_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   _recovery = find_recovery( d, op.account );
+   FC_ASSERT( _recovery != nullptr, "No recovery is pending" );
+   FC_ASSERT( recovery_commitment_of( op.recovery_key, op.salt ) == op.account( d ).recovery_commitment,
+              "Recovery key and salt do not match the commitment" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result recovery_withdraw_evaluator::do_apply( const recovery_withdraw_operation& op )
+{ try {
+   db().complete_pq_recovery( *_recovery, false );
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 

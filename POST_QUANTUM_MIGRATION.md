@@ -924,9 +924,16 @@ authority with a confirmed commitment and a dual-family owner); new accounts nee
 commitment from HF-PQ2. CLI wallet `pq_set_recovery_commitment`,
 `pq_confirm_recovery_commitment`. Tests: `chain_test/pq_recovery_tests`.
 
+**PQ-D, second part** (gated by HF-PQ1): recovery with the SLH-DSA-SHAKE-256s recovery key
+(op 83; the account is frozen at once, new authorities after at least 14 days, halt-safe),
+contest by the dual-family owner with a dispute freeze until one side withdraws (ops 84,
+85), and spent recovery keys (every exit clears the commitment). CLI wallet
+`pq_recover_account`, `pq_withdraw_recovery`, `pq_contest_recovery`. Tests:
+`chain_test/pq_recovery_tests`, `cli_test/cli_pq_recovery`.
+
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
-standard yet), the rest of HF-PQ1 listed above, the rest of PQ-D (recovery with contest
-and guardians, sentinels, vault accounts, formal model), and the PQ-F parts that depend
+standard yet), the rest of HF-PQ1 listed above, the rest of PQ-D (co-signed owner change,
+guardians, sentinels, vault accounts, formal model), and the PQ-F parts that depend
 on it.
 
 ### 9.1 BSIP breakdown

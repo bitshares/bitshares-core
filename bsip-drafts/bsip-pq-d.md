@@ -175,8 +175,20 @@ commitment set at creation. No change to historical blocks.
   accepted with a confirmed commitment and a dual-family owner). CLI wallet
   `pq_set_recovery_commitment`, `pq_confirm_recovery_commitment`. Tests:
   `chain_test/pq_recovery_tests`.
-- Not implemented: sections 2–8 (co-signed owner change, recovery, contest, guardians,
-  spent keys, sentinels, vault accounts) and the formal model of section 10.
+- bitshares-core, sections 3, 4 (without guardians) and 6: `account_recovery_operation`
+  (op 83, fee paid by `fee_paying_account`; the recovery key is checked as an additional
+  authority, its key commitment, so the SLH-DSA-SHAKE-256s signature goes into the v2
+  signature list), `recovery_contest_operation` (op 84, current dual-family owner; with
+  `withdraw_contest` the recovery completes at once), `recovery_withdraw_operation` (op 85,
+  recovery key), virtual `recovery_completed_operation` (op 86). A pending recovery is a
+  `pq_recovery_object`; while it exists the account is frozen (no operation that needs its
+  active or owner authority, except the contest; its pending changes do not execute). An
+  uncontested recovery completes after 14 days (halt-safe), and an accepted recovery
+  cancels the account's pending changes. Every exit clears the commitment. CLI wallet
+  `pq_recover_account`, `pq_withdraw_recovery`, `pq_contest_recovery`. Tests:
+  `chain_test/pq_recovery_tests`, `cli_test/cli_pq_recovery`.
+- Not implemented: sections 2, 5, 7 and 8 (co-signed owner change, guardians, sentinels,
+  vault accounts) and the formal model of section 10.
 
 # Copyright
 

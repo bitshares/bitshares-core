@@ -35,6 +35,7 @@
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
+#include <graphene/chain/pq_recovery_object.hpp>
 #include <graphene/chain/fba_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/liquidity_pool_object.hpp>
@@ -154,6 +155,9 @@ void database::initialize_evaluators()
    register_evaluator<pending_change_cancel_evaluator>();
    register_evaluator<witness_update_pq_keys_evaluator>();
    register_evaluator<recovery_commitment_confirm_evaluator>();
+   register_evaluator<account_recovery_evaluator>();
+   register_evaluator<recovery_contest_evaluator>();
+   register_evaluator<recovery_withdraw_evaluator>();
 }
 
 void database::initialize_indexes()
@@ -184,6 +188,7 @@ void database::initialize_indexes()
    add_index< primary_index<credit_offer_index> >();
    add_index< primary_index<credit_deal_index> >();
    add_index< primary_index<pending_authority_change_index> >();
+   add_index< primary_index<pq_recovery_index> >();
 
    //Implementation object indexes
    add_index< primary_index<transaction_index                             > >();

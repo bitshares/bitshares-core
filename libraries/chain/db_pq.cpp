@@ -42,6 +42,7 @@
 #include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/proposal_object.hpp>
+#include <graphene/chain/pq_recovery_object.hpp>
 #include <graphene/chain/witness_object.hpp>
 
 #include <fc/io/raw.hpp>
@@ -137,6 +138,20 @@ void database::pq_check_operation_allowed( const operation& op )const
    if( !HARDFORK_PQ1_PASSED( head_block_time() ) )
       return;
    pq_check_sunset_rules( op, head_block_time() );
+
+   // BSIP PQ-D section 3: a pending recovery freezes the account (the owner may still contest)
+   if( !get_index_type<pq_recovery_index>().indices().empty() && !op.is_type<recovery_contest_operation>() )
+   {
+      flat_set<account_id_type> active;
+      flat_set<account_id_type> owner;
+      vector<authority> other;
+      operation_get_required_authorities( op, active, owner, other,
+                                          MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( head_block_time() ) );
+      for( const auto* accounts : { &active, &owner } )
+         for( const auto& a : *accounts )
+            FC_ASSERT( !is_pq_frozen( a ), "Account ${a} is frozen by a pending recovery (BSIP PQ-D section 3)",
+                       ("a", a) );
+   }
    const auto& pq_options = get_global_properties().parameters.extensions.value.pq_options;
    if( !pq_options.valid() || !both_pq_families_disabled( pq_options->disabled_pq_schemes ) )
       return;
@@ -364,12 +379,71 @@ void database::apply_pq3_sunset()
       remove( id( *this ) );
 }
 
+bool database::is_pq_frozen( account_id_type account )const
+{
+   const auto& idx = get_index_type<pq_recovery_index>().indices().get<by_account>();
+   return idx.find( account ) != idx.end();
+}
+
+void database::complete_pq_recovery( const pq_recovery_object& recovery, bool accepted )
+{
+   const account_id_type account = recovery.account;
+   const authority new_owner = recovery.new_owner;
+   const authority new_active = recovery.new_active;
+   remove( recovery );
+
+   modify( account( *this ), [accepted, &new_owner, &new_active]( account_object& a ) {
+      if( accepted )
+      {
+         a.owner = new_owner;
+         a.active = new_active;
+      }
+      a.recovery_commitment = pq_recovery_commitment_type();   // section 6: the key is spent
+      a.recovery_confirmed = false;
+   } );
+
+   if( accepted )
+   {
+      // changes submitted under the replaced authorities do not survive the recovery
+      const auto& idx = get_index_type<pending_authority_change_index>().indices().get<by_account>();
+      vector<pending_authority_change_id_type> cancelled;
+      for( auto itr = idx.lower_bound( account ); itr != idx.end() && itr->account == account; ++itr )
+         cancelled.push_back( itr->get_id() );
+      for( const auto& id : cancelled )
+      {
+         pending_change_executed_operation vop;
+         vop.account = account;
+         vop.change = id;
+         vop.success = false;
+         remove( id( *this ) );
+         push_applied_operation( vop );
+      }
+   }
+
+   recovery_completed_operation vop;
+   vop.account = account;
+   vop.accepted = accepted;
+   push_applied_operation( vop );
+}
+
+void database::process_pq_recoveries()
+{
+   const auto& idx = get_index_type<pq_recovery_index>().indices().get<by_effective_time>();
+   vector<pq_recovery_id_type> due;
+   for( auto itr = idx.begin(); itr != idx.end() && itr->effective_time <= head_block_time(); ++itr )
+      if( !itr->contested && itr->effective_block_num <= head_block_num() )
+         due.push_back( itr->get_id() );
+   for( const auto& id : due )
+      complete_pq_recovery( id( *this ), true );
+}
+
 void database::process_pending_authority_changes()
 {
    const auto& idx = get_index_type<pending_authority_change_index>().indices().get<by_effective_time>();
    vector<pending_authority_change_id_type> due;
    for( auto itr = idx.begin(); itr != idx.end() && itr->effective_time <= head_block_time(); ++itr )
-      if( itr->effective_block_num <= head_block_num() )   // section 4: halt-safe
+      if( itr->effective_block_num <= head_block_num()   // section 4: halt-safe
+          && !is_pq_frozen( itr->account ) )             // PQ-D: nothing executes during a freeze
          due.push_back( itr->get_id() );
 
    for( const auto& id : due )

@@ -1067,6 +1067,50 @@ class wallet_api
        */
       signed_transaction pq_confirm_recovery_commitment( const string& account, bool broadcast );
 
+      /** Start the recovery of an account with its recovery key (BSIP PQ-D section 3, from
+       * HF-PQ1). The account must have a confirmed recovery commitment of this key and salt. It is
+       * frozen at once; the new authorities take effect after at least 14 days unless the current
+       * owner contests. The recovery key is spent either way. Only enter the recovery seed on a
+       * computer you trust, and only to recover an account.
+       *
+       * @param fee_payer account that pays the fee (its single active key must be in this wallet)
+       * @param account the account to recover
+       * @param recovery_seed the recovery_seed of pq_generate_recovery_key (hex)
+       * @param salt the salt of pq_generate_recovery_key (hex)
+       * @param new_owner_key the new owner key
+       * @param new_active_key the new active key
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed v2 transaction
+       */
+      signed_transaction_v2 pq_recover_account( const string& fee_payer, const string& account,
+                                                string recovery_seed, const string& salt,
+                                                const public_key_type& new_owner_key,
+                                                const public_key_type& new_active_key, bool broadcast );
+
+      /** Withdraw a pending recovery with the recovery key (BSIP PQ-D section 4): the current owner
+       * keeps the account and the recovery key is spent.
+       *
+       * @param fee_payer account that pays the fee (its single active key must be in this wallet)
+       * @param account the account whose recovery is withdrawn
+       * @param recovery_seed the recovery_seed of pq_generate_recovery_key (hex)
+       * @param salt the salt of pq_generate_recovery_key (hex)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed v2 transaction
+       */
+      signed_transaction_v2 pq_withdraw_recovery( const string& fee_payer, const string& account,
+                                                  string recovery_seed, const string& salt, bool broadcast );
+
+      /** Contest a pending recovery of an account, or withdraw the contest (BSIP PQ-D section 4).
+       * Needs the account's current dual-family owner authority. Contesting stops the recovery
+       * until one side withdraws; withdrawing the contest completes the recovery at once.
+       *
+       * @param account the name or id of the account
+       * @param withdraw_contest false to contest, true to withdraw an earlier contest
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_contest_recovery( const string& account, bool withdraw_contest, bool broadcast );
+
       /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
        *
        * @param account the name or id of the account
@@ -2228,6 +2272,9 @@ FC_API( graphene::wallet::wallet_api,
         (pq_read_memo)
         (pq_set_recovery_commitment)
         (pq_confirm_recovery_commitment)
+        (pq_recover_account)
+        (pq_withdraw_recovery)
+        (pq_contest_recovery)
         (pq_cancel_pending_change)
         (sign_message)
         (verify_message)

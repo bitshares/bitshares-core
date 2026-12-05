@@ -1,0 +1,81 @@
+/*
+ * Copyright (c) 2026 BitShares contributors.
+ *
+ * The MIT License
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+#pragma once
+
+#include <graphene/chain/types.hpp>
+#include <graphene/db/generic_index.hpp>
+#include <graphene/protocol/authority.hpp>
+
+#include <boost/multi_index/composite_key.hpp>
+
+namespace graphene { namespace chain {
+
+/**
+ * @brief A pending account recovery (BSIP PQ-D sections 3 and 4)
+ * @ingroup object
+ * @ingroup protocol
+ *
+ * While it exists the account is frozen: no operation that needs one of its authorities is
+ * accepted, except recovery_contest_operation. Unless contested, the new authorities take
+ * effect when both effective_time and effective_block_num are reached (halt-safe as PQ-C
+ * section 4).
+ */
+class pq_recovery_object : public abstract_object<pq_recovery_object, protocol_ids, pq_recovery_object_type>
+{
+   public:
+      account_id_type  account;
+      authority        new_owner;
+      authority        new_active;
+      time_point_sec   submitted_time;
+      time_point_sec   effective_time;
+      uint32_t         effective_block_num = 0;
+      bool             contested = false;   ///< dispute freeze: waits for a withdrawal
+};
+
+struct by_account;
+struct by_effective_time;
+
+using pq_recovery_multi_index_type = multi_index_container<
+   pq_recovery_object,
+   indexed_by<
+      ordered_unique< tag<by_id>, member< object, object_id_type, &object::id > >,
+      ordered_unique< tag<by_account>, member< pq_recovery_object, account_id_type, &pq_recovery_object::account > >,
+      ordered_unique< tag<by_effective_time>,
+         composite_key< pq_recovery_object,
+            member< pq_recovery_object, time_point_sec, &pq_recovery_object::effective_time >,
+            member< object, object_id_type, &object::id >
+         >
+      >
+   >
+>;
+
+using pq_recovery_index = generic_index<pq_recovery_object, pq_recovery_multi_index_type>;
+
+} } // graphene::chain
+
+MAP_OBJECT_ID_TO_TYPE( graphene::chain::pq_recovery_object )
+
+FC_REFLECT_TYPENAME( graphene::chain::pq_recovery_object )
+
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::chain::pq_recovery_object )

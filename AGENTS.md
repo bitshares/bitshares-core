@@ -82,6 +82,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     them). Operation-level rules belong in `pq_check_sunset_rules` (`db_pq.cpp`), which is
     applied to top-level and proposed operations; one-time transition steps go in
     `database::apply_pq3_sunset`.
+  - PQ-D recovery: a `pq_recovery_object` freezes its account (`database::is_pq_frozen`).
+    The freeze is enforced through the required active/owner authorities in
+    `pq_check_operation_allowed`, so new operations are covered automatically; only
+    `recovery_contest_operation` is exempt. Every way a recovery ends goes through
+    `database::complete_pq_recovery`, which also spends (clears) the commitment.
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
 

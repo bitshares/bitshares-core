@@ -703,6 +703,7 @@ void database::_apply_block( const signed_block& next_block )
    process_pq_canaries(); // BSIP PQ-B section 5.3
    if( !HARDFORK_PQ3_PASSED( previous_block_time ) && HARDFORK_PQ3_PASSED( head_block_time() ) )
       apply_pq3_sunset(); // BSIP PQ-F sections 2.3 and 2.4
+   process_pq_recoveries(); // BSIP PQ-D section 3
    process_pending_authority_changes(); // BSIP PQ-C section 3
 
    // Are we at the maintenance interval?

@@ -72,7 +72,11 @@ struct hardfork_visitor {
                                        protocol::pending_change_cancel_operation,
                                        protocol::pending_change_executed_operation,
                                        protocol::witness_update_pq_keys_operation,
-                                       protocol::recovery_commitment_confirm_operation >;
+                                       protocol::recovery_commitment_confirm_operation,
+                                       protocol::account_recovery_operation,
+                                       protocol::recovery_contest_operation,
+                                       protocol::recovery_withdraw_operation,
+                                       protocol::recovery_completed_operation >;
 
    fc::time_point_sec now;
 

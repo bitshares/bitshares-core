@@ -189,6 +189,14 @@ struct proposal_operation_hardfork_visitor
                    "Unable to define fees for witness_update_pq_keys_operation before HF-PQ1");
          FC_ASSERT(!op.new_parameters.current_fees->exists<recovery_commitment_confirm_operation>(),
                    "Unable to define fees for recovery_commitment_confirm_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<account_recovery_operation>(),
+                   "Unable to define fees for account_recovery_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<recovery_contest_operation>(),
+                   "Unable to define fees for recovery_contest_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<recovery_withdraw_operation>(),
+                   "Unable to define fees for recovery_withdraw_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<recovery_completed_operation>(),
+                   "Unable to define fees for recovery_completed_operation before HF-PQ1");
       }
       else {
          // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
@@ -382,6 +390,15 @@ struct proposal_operation_hardfork_visitor
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
    void operator()(const graphene::chain::recovery_commitment_confirm_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::account_recovery_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::recovery_contest_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::recovery_withdraw_operation&) const {
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
 

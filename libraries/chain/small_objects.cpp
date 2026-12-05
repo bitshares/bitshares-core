@@ -38,6 +38,7 @@
 #include <graphene/chain/liquidity_pool_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
+#include <graphene/chain/pq_recovery_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/special_authority_object.hpp>
 #include <graphene/chain/transaction_history_object.hpp>
@@ -238,6 +239,16 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pending_authority_change_object
                     (signed_by_ecdsa_only)
                   )
 
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pq_recovery_object, (graphene::db::object),
+                    (account)
+                    (new_owner)
+                    (new_active)
+                    (submitted_time)
+                    (effective_time)
+                    (effective_block_num)
+                    (contested)
+                  )
+
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::credit_deal_object, (graphene::db::object),
                     (borrower)
                     (offer_id)
@@ -286,4 +297,5 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::samet_fund_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::credit_offer_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::credit_deal_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::pending_authority_change_object )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::pq_recovery_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::credit_deal_summary_object )

@@ -139,7 +139,11 @@ namespace graphene { namespace protocol {
             /* 79 */ pending_change_cancel_operation,
             /* 80 */ pending_change_executed_operation, // VIRTUAL
             /* 81 */ witness_update_pq_keys_operation,
-            /* 82 */ recovery_commitment_confirm_operation
+            /* 82 */ recovery_commitment_confirm_operation,
+            /* 83 */ account_recovery_operation,
+            /* 84 */ recovery_contest_operation,
+            /* 85 */ recovery_withdraw_operation,
+            /* 86 */ recovery_completed_operation       // VIRTUAL
          >;
 
    /**

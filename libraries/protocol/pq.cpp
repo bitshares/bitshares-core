@@ -350,6 +350,55 @@ void recovery_commitment_confirm_operation::validate()const
    FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
 }
 
+pq_recovery_commitment_type recovery_commitment_of( const fc::pq::public_key& key, const fc::sha256& salt )
+{
+   return to_recovery_commitment( fc::pq::recovery_commitment( key,
+                                  std::vector<char>( salt.data(), salt.data() + salt.data_size() ) ) );
+}
+
+namespace {
+   void validate_recovery_key( const fc::pq::public_key& key )
+   {
+      FC_ASSERT( key.valid() && key.get_scheme() == fc::pq::scheme::slh_dsa_shake_256s,
+                 "The recovery key must be an SLH-DSA-SHAKE-256s key" );
+   }
+   void validate_new_authority( const authority& a, const char* what )
+   {
+      FC_ASSERT( a.num_auths() != 0 && a.address_auths.empty() && !a.is_impossible(),
+                 "Invalid new ${w} authority", ("w", what) );
+   }
+}
+
+void account_recovery_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
+   FC_ASSERT( account != GRAPHENE_TEMP_ACCOUNT && account != account_id_type() );
+   validate_new_authority( new_owner, "owner" );
+   validate_new_authority( new_active, "active" );
+   validate_recovery_key( recovery_key );
+}
+
+void account_recovery_operation::get_required_authorities( vector<authority>& a )const
+{
+   a.push_back( authority( 1, pq_commitment_key( recovery_key ), 1 ) );
+}
+
+void recovery_contest_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
+}
+
+void recovery_withdraw_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
+   validate_recovery_key( recovery_key );
+}
+
+void recovery_withdraw_operation::get_required_authorities( vector<authority>& a )const
+{
+   a.push_back( authority( 1, pq_commitment_key( recovery_key ), 1 ) );
+}
+
 bool is_value_moving_operation( const operation& op )
 {
    return op.visit( value_moving_visitor() );
@@ -365,6 +414,13 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::witness_update_pq
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::witness_update_pq_keys_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_commitment_confirm_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_commitment_confirm_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::account_recovery_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::account_recovery_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_contest_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_contest_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_completed_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

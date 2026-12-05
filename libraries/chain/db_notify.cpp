@@ -416,6 +416,26 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.account );
    }
+   void operator()( const account_recovery_operation& op )
+   {
+      _impacted.insert( op.fee_paying_account );
+      _impacted.insert( op.account );
+      add_authority_accounts( _impacted, op.new_owner );
+      add_authority_accounts( _impacted, op.new_active );
+   }
+   void operator()( const recovery_contest_operation& op )
+   {
+      _impacted.insert( op.account );
+   }
+   void operator()( const recovery_withdraw_operation& op )
+   {
+      _impacted.insert( op.fee_paying_account );
+      _impacted.insert( op.account );
+   }
+   void operator()( const recovery_completed_operation& op )
+   {
+      _impacted.insert( op.account );
+   }
 };
 
 } // namespace detail

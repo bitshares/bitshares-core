@@ -176,6 +176,9 @@ public:
    fc::ecc::private_key get_private_key(const public_key_type& id)const;
 
    fc::ecc::private_key get_private_key_for_account(const account_object& account)const;
+   /// BSIP PQ-D: v2 transaction signed by @p fee_payer's single active key and the recovery key
+   signed_transaction_v2 pq_sign_with_recovery_key( transaction tx, const account_object& fee_payer,
+                                                    const fc::pq::private_key& recovery_key, bool broadcast );
 
    // imports the private key into the wallet, and associate it in some way (?) with the
    // given account name.

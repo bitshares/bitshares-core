@@ -46,6 +46,7 @@
 namespace graphene { namespace protocol { struct predicate_result; } }
 
 namespace graphene { namespace chain {
+   class pq_recovery_object;
    using graphene::db::abstract_object;
    using graphene::db::object;
    class op_evaluator;
@@ -770,6 +771,16 @@ namespace graphene { namespace chain {
          void process_pending_authority_changes();
          /// BSIP PQ-F sections 2.3 and 2.4, once when HF-PQ3 activates
          void apply_pq3_sunset();
+      public:
+         /// BSIP PQ-D sections 3, 4 and 6: ends a recovery. accepted: the new authorities take
+         /// effect and pending authority changes of the account are cancelled. The recovery key
+         /// is spent either way.
+         void complete_pq_recovery( const pq_recovery_object& recovery, bool accepted );
+         /// BSIP PQ-D section 3: completes recoveries whose delay is over (unless contested)
+         void process_pq_recoveries();
+         /// BSIP PQ-D section 3: true while a recovery of @p account is pending
+         bool is_pq_frozen( account_id_type account )const;
+      private:
 
          void update_global_dynamic_data( const signed_block& b, const uint32_t missed_blocks );
          void update_signing_witness(const witness_object& signing_witness, const signed_block& new_block);
