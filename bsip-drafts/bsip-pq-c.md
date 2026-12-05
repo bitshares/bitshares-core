@@ -1,0 +1,139 @@
+    BSIP: TBD (PQ-C)
+    Title: Authority-change delays and history anchor
+    Authors: pi314x
+    Status: Draft
+    Type: Protocol
+    Created: 2026-12-05
+    Discussion: TBD
+    Requires: PQ-A
+    Hardfork: HF-PQ1
+
+# Abstract
+
+From HF-PQ1 on, changes to owner authorities take effect only after 30 days, and changes
+that grant spending power to another key (active authority, memo key, witness signing key,
+custom authorities, withdraw permissions, special authorities) only after 48 hours. The
+current owner can cancel them during the delay. Delays are measured in both time and blocks,
+so a chain halt cannot run them out. HF-PQ1 also commits, in a PQ-signed block, to the
+entire v1 history, so that history forged later with broken ECDSA keys is rejected.
+
+# Motivation
+
+- A stolen key, whether stolen by a quantum computer, a new mathematical attack or
+  AI-assisted phishing, must not allow an instant takeover.
+- **Q-day migration race:** when a CRQC appears, an attacker's best move is to "migrate"
+  every ECDSA-only account to the attacker's own PQ keys. Delays make that impossible to do
+  instantly, and the sunset (PQ-F) cancels pending ECDSA-signed changes.
+- Today `account_update_operation` changes the active authority with only the active
+  authority, so a stolen active key can lock the owner out immediately.
+- After the sunset, a node syncing from scratch could be fed an alternative history signed
+  with broken legacy witness keys (long-range attack).
+
+# Specification
+
+## 1. Owner changes
+
+- An `account_update_operation` that changes the owner authority (or sets `owner_special_authority`)
+  creates a **pending change** instead of applying immediately.
+- It takes effect after `owner_change_delay`, at least **30 days** (hard floor; users may
+  set a larger value through the account extension `owner_change_delay`; raising takes
+  effect immediately, lowering is itself an owner change).
+- From HF-PQ1b, PQ-D adds the 48 h path with a recovery co-signature.
+
+## 2. Spending-power changes
+
+The following are delayed by at least **48 hours** (hard floor):
+- changes to the active authority or `active_special_authority`;
+- changes to `memo_key`;
+- changes to a witness signing key (`witness_update_operation`);
+- `custom_authority_create_operation` and `custom_authority_update_operation` (BSIP 40);
+- `withdraw_permission_create_operation` and `withdraw_permission_update_operation`.
+
+The rules apply in the same way inside a proposal; the delay starts when the proposal
+executes.
+
+## 3. Pending changes
+
+- New object `pending_authority_change_object { account, operation, submitted_time,
+  submitted_block, effective_time, min_blocks, signed_by_ecdsa_only }`.
+- New operations:
+  - `pending_change_cancel_operation { account, change_id }`, authorised by the account's
+    current owner authority (from HF-PQ1b also by the recovery key or a sentinel).
+  - Execution is automatic in block processing when the change is due; it emits a virtual
+    operation `pending_change_executed_operation`.
+- At most **1 pending owner change** and **4 other pending changes** per account. Each
+  creation pays a fee (`pending_change_fee` *(open)*).
+- While a change is pending, the old authorities remain valid.
+
+## 4. Halt-safe delays
+
+A delay of duration `D` has passed only when **both**
+- `head_block_time ≥ submitted_time + D`, **and**
+- `head_block_num ≥ submitted_block + ceil(0.9 × D / block_interval)`.
+
+## 5. Exemptions
+
+- `committee-account`, `witness-account` and `relaxed-committee-account`: changes already go
+  through committee proposals with a review period; the delays do not apply to these
+  accounts themselves. The rules apply recursively to the member accounts.
+- `null-account`, `temp-account`, `proxy-to-self`: exempt, unusable as today.
+- Canary accounts (PQ-B §5.2): exempt.
+
+## 6. History anchor
+
+- The first block at or after `HARDFORK_PQ1_TIME` MUST contain, in a header extension:
+  - `v1_history_root`: the root of a binary SHA3-256 Merkle tree over all v1 block ids
+    (leaf = `SHA3-256(0x00 ‖ block_id)`, node = `SHA3-256(0x01 ‖ left ‖ right)`, odd nodes
+    promoted unchanged);
+  - `state_hash`: SHA3-256 of the canonical serialization of the object database at the end
+    of the previous block *(serialization to be defined in a companion specification)*.
+- The anchor block MUST be signed with the witness's PQ signing keys (PQ-A §5). A witness
+  without PQ keys cannot produce it; the next eligible witness does.
+- Releases ship hard-coded checkpoints (block number → v2 id) signed by the release keys.
+- After HF-PQ3, nodes accept v1 history only if it reproduces `v1_history_root`.
+
+## 7. Liveness rules
+
+- From `HARDFORK_PQ1_TIME + 180 days`, witnesses without PQ signing keys are no longer
+  scheduled. If fewer than the minimum number remain, the PQ-ready witnesses with the most
+  votes fill the schedule.
+- From the same time, approvals from committee members without a PQ (dual-family) owner
+  authority do not count towards `committee-account` proposals.
+
+# Rationale
+
+- **Delays for every account, including ECDSA-only accounts:** this is what defeats the
+  Q-day migration race. Accounts that migrate early are safe; the 30-day delay is the reason
+  to migrate early.
+- **Hard floors:** a captured committee must not be able to shorten them.
+- **30 days alone, 48 h with recovery:** a user offline for a week must not lose the account
+  to one stolen factor. Until HF-PQ1b, honest owner rotation takes 30 days; this is accepted.
+- **Block count condition:** a chain halt otherwise lets a malicious change mature while
+  nobody can cancel it.
+
+# Backwards compatibility
+
+Owner and spending-power changes submitted after HF-PQ1 no longer apply immediately.
+Wallets and services that rotate keys must handle pending changes. Historical blocks are
+unaffected.
+
+# Test cases
+
+- Owner change: pending; effective after 30 d and enough blocks; cancel by owner works;
+  cancel by active fails.
+- Active, memo, signing key, custom authority, withdraw permission: pending 48 h; same inside
+  proposals, counted from execution.
+- Simulated halt: time passes without blocks; change not effective until block count
+  reached.
+- Limits: second pending owner change rejected; fifth other change rejected.
+- Anchor: computed root matches an independent implementation; anchor block without PQ
+  signature rejected.
+- Liveness: witnesses without PQ keys dropped after 180 d; fallback fills the schedule.
+
+# Reference implementation status
+
+Not implemented. `fc::pq::sha3_256` provides the hash.
+
+# Copyright
+
+This document is placed in the public domain.

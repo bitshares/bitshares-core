@@ -796,9 +796,23 @@ in bitshares-fc (`fc::pq`; see its `POST_QUANTUM.md`):
   OpenSSL), valgrind constant-time checks with a negative control, and fault injection of
   the dual verifier.
 
-It still needs human review, long-running fuzzing, ARM64 CI and an external audit. HQC
-waits for the NIST standard. Phases 2–6 have not started; bitshares-core does not use
-`fc::pq` yet.
+Since then, fc also has constant-time ECDH, Argon2id for the light profile, a
+cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, timing-leak
+(dudect) tests and an audit package (`AUDIT.md`).
+
+**Phase 0 / Phase 2 status (December 2026):**
+- BSIP drafts PQ-0 and PQ-A … PQ-F are in `bsip-drafts/` (not yet submitted).
+- bitshares-core uses the new fc. The cli wallet has non-consensus post-quantum commands
+  (`pq_*`, `libraries/wallet/wallet_pq.cpp`): an encrypted master seed (§6.13), derived ML-DSA /
+  SLH-DSA keys and commitments, dual-family key pairs per role (§4.1), recovery-key generation
+  that is never stored (§6.2), digest signing and verification, the light profile with
+  Argon2id (§6.12), and hybrid-KEM encryption of off-chain messages (§4.2). `crypto_api` has
+  `pq_commitment` and `pq_verify`.
+- Not done yet in Phase 2: P2P hybrid KEM and dual node identity, offline signing of
+  transactions (needs the v2 format of PQ-A).
+
+Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
+standard yet), and all consensus work (Phases 3–6).
 
 ### 9.1 BSIP breakdown
 
@@ -911,7 +925,7 @@ Sensitivities:
 1. Is the dual-signature default for active authorities worth roughly 3× fewer
    transactions per block, or should the light profile with limits be the default for
    small accounts? (Recommendation: dual by default; light as an opt-in from HF-PQ1b.)
-2. Exact delay values (owner change 7 d, recovery 14 d, vault) and guardian rules.
+2. Exact delay values (owner change 30 d, recovery 14 d, vault) and guardian rules.
    Users may lengthen the delays, never shorten them below the chain minimum.
 3. Fast-path thresholds and review period for `disabled_pq_schemes`.
 4. Swap ML-DSA for FN-DSA once FIPS 206 is final? Smaller, but the floating-point
