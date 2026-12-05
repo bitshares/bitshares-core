@@ -53,6 +53,7 @@ namespace graphene { namespace chain {
       account_id_type account;     ///< the account whose authority changes
       uint32_t        delay = 0;   ///< seconds
       bool            is_owner = false;
+      bool            is_vault = false;   ///< PQ-D section 8: a vault operation, not an authority change
    };
 
    /// The delay of @p op, or nothing if it applies immediately (before HF-PQ1, other operations,

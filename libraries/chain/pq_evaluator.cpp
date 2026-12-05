@@ -171,6 +171,115 @@ void_result recovery_withdraw_evaluator::do_apply( const recovery_withdraw_opera
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 
+void_result pending_change_recovery_evaluator::do_evaluate( const pending_change_recovery_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   FC_ASSERT( find_recovery( d, op.account ) == nullptr, "A recovery of the account is pending" );
+   const account_object& a = op.account( d );
+   FC_ASSERT( a.has_confirmed_recovery(), "The account has no confirmed recovery commitment" );
+   FC_ASSERT( recovery_commitment_of( op.recovery_key, op.salt ) == a.recovery_commitment,
+              "Recovery key and salt do not match the commitment" );
+   _change = &op.change( d );
+   FC_ASSERT( _change->account == op.account, "The pending change belongs to another account" );
+   FC_ASSERT( op.cancel || _change->is_owner_change, "Only an owner change can be co-signed" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result pending_change_recovery_evaluator::do_apply( const pending_change_recovery_operation& op )
+{ try {
+   database& d = db();
+   if( op.cancel )
+      d.remove( *_change );   // section 8
+   else
+   {
+      // section 2: 48 hours after the submission (halt-safe), unless it is due earlier anyway
+      const uint8_t interval = d.get_global_properties().parameters.block_interval;
+      d.modify( *_change, [interval]( pending_authority_change_object& c ) {
+         c.effective_time = std::min( c.effective_time, c.submitted_time + pq_cosigned_owner_change_delay );
+         c.effective_block_num = std::min( c.effective_block_num,
+               c.submitted_block + pq_min_blocks_for_delay( pq_cosigned_owner_change_delay, interval ) );
+      } );
+   }
+   d.modify( op.account( d ), []( account_object& a ) {   // section 6: the key is spent
+      a.recovery_commitment = pq_recovery_commitment_type();
+      a.recovery_confirmed = false;
+   } );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result sentinel_cancel_evaluator::do_evaluate( const sentinel_cancel_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   FC_ASSERT( op.account( d ).sentinels.count( op.sentinel ) == 1, "Not a sentinel of the account" );
+   _change = &op.change( d );
+   FC_ASSERT( _change->account == op.account, "The pending change belongs to another account" );
+   FC_ASSERT( !_change->op.is_type<account_update_operation>()
+              || !_change->op.get<account_update_operation>().extensions.value.sentinels.valid(),
+              "A sentinel cannot cancel a change of the sentinels" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result sentinel_cancel_evaluator::do_apply( const sentinel_cancel_operation& )
+{ try {
+   db().remove( *_change );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW() }
+
+void_result sentinel_freeze_evaluator::do_evaluate( const sentinel_freeze_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   FC_ASSERT( op.account( d ).sentinels.count( op.sentinel ) == 1, "Not a sentinel of the account" );
+   FC_ASSERT( d.find_active_sentinel_freeze( op.account ) == nullptr, "The account is frozen by a sentinel already" );
+   const auto& idx = d.get_index_type<pq_sentinel_freeze_index>().indices().get<by_account>();
+   uint32_t recent = 0;
+   for( auto itr = idx.lower_bound( op.account ); itr != idx.end() && itr->account == op.account; ++itr )
+      if( itr->sentinel == op.sentinel && itr->frozen_at + pq_sentinel_freeze_window > d.head_block_time() )
+         ++recent;
+   FC_ASSERT( recent < pq_max_sentinel_freezes, "The sentinel may freeze the account at most ${n} times in ${w} seconds",
+              ("n", pq_max_sentinel_freezes)("w", pq_sentinel_freeze_window) );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+object_id_type sentinel_freeze_evaluator::do_apply( const sentinel_freeze_operation& op )
+{ try {
+   database& d = db();
+   return d.create<pq_sentinel_freeze_object>( [&op, &d]( pq_sentinel_freeze_object& f ) {
+      f.account = op.account;
+      f.sentinel = op.sentinel;
+      f.frozen_at = d.head_block_time();
+      f.expires = d.head_block_time() + pq_sentinel_freeze_duration;
+   } ).id;
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result sentinel_freeze_confirm_evaluator::do_evaluate( const sentinel_freeze_confirm_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   _freeze = d.find_active_sentinel_freeze( op.account );
+   FC_ASSERT( _freeze != nullptr, "The account is not frozen by a sentinel" );
+   FC_ASSERT( pq_owner_is_dual_family( d, op.account( d ) ), "Only a dual-family owner authority can do this" );
+   if( op.lift )
+      FC_ASSERT( _freeze->confirmed, "Only a confirmed freeze can be lifted" );
+   else
+      FC_ASSERT( !_freeze->confirmed, "The freeze is confirmed already" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result sentinel_freeze_confirm_evaluator::do_apply( const sentinel_freeze_confirm_operation& op )
+{ try {
+   database& d = db();
+   const auto now = d.head_block_time();
+   d.modify( *_freeze, [&op, now]( pq_sentinel_freeze_object& f ) {
+      f.confirmed = !op.lift;
+      if( op.lift )
+         f.expires = std::min( f.expires, now );
+   } );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
 void_result dispute_resolve_evaluator::do_evaluate( const dispute_resolve_operation& op )
 { try {
    const database& d = db();

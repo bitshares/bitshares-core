@@ -441,6 +441,25 @@ struct get_impacted_account_visitor
       _impacted.insert( op.guardian );
       _impacted.insert( op.account );
    }
+   void operator()( const pending_change_recovery_operation& op )
+   {
+      _impacted.insert( op.fee_paying_account );
+      _impacted.insert( op.account );
+   }
+   void operator()( const sentinel_cancel_operation& op )
+   {
+      _impacted.insert( op.sentinel );
+      _impacted.insert( op.account );
+   }
+   void operator()( const sentinel_freeze_operation& op )
+   {
+      _impacted.insert( op.sentinel );
+      _impacted.insert( op.account );
+   }
+   void operator()( const sentinel_freeze_confirm_operation& op )
+   {
+      _impacted.insert( op.account );
+   }
 };
 
 } // namespace detail

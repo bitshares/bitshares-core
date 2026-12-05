@@ -242,12 +242,18 @@ void account_update_operation::validate()const
       || extensions.value.owner_change_delay.valid()
       || extensions.value.recovery_commitment.valid()
       || extensions.value.guardians.valid()
+      || extensions.value.sentinels.valid()
+      || extensions.value.vault_delay.valid()
       );
 
    FC_ASSERT( has_action );
 
    if( extensions.value.guardians.valid() )
       validate_guardians( *extensions.value.guardians, account );
+   if( extensions.value.sentinels.valid() )
+      validate_sentinels( *extensions.value.sentinels, account );
+   if( extensions.value.vault_delay.valid() )
+      validate_vault_delay( *extensions.value.vault_delay );
    if( extensions.value.owner_change_delay.valid() )
       FC_ASSERT( *extensions.value.owner_change_delay <= GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY,
                  "owner_change_delay may not exceed ${max} seconds", ("max", GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY) );

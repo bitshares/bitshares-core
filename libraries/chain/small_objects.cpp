@@ -237,6 +237,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pending_authority_change_object
                     (effective_block_num)
                     (is_owner_change)
                     (signed_by_ecdsa_only)
+                    (is_vault_operation)
                   )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pq_recovery_object, (graphene::db::object),
@@ -248,6 +249,14 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pq_recovery_object, (graphene::
                     (effective_block_num)
                     (contested)
                     (guardian_votes)
+                  )
+
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pq_sentinel_freeze_object, (graphene::db::object),
+                    (account)
+                    (sentinel)
+                    (frozen_at)
+                    (expires)
+                    (confirmed)
                   )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::credit_deal_object, (graphene::db::object),
@@ -299,4 +308,5 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::credit_offer_object 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::credit_deal_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::pending_authority_change_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::pq_recovery_object )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::pq_sentinel_freeze_object )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::chain::credit_deal_summary_object )

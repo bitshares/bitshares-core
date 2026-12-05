@@ -74,10 +74,58 @@ using pq_recovery_multi_index_type = multi_index_container<
 
 using pq_recovery_index = generic_index<pq_recovery_object, pq_recovery_multi_index_type>;
 
+/**
+ * @brief A sentinel freeze (BSIP PQ-D section 7)
+ * @ingroup object
+ * @ingroup protocol
+ *
+ * The account is frozen while the freeze is active: confirmed by the owner, or not yet
+ * expired. Expired records are kept for pq_sentinel_freeze_window to enforce the per-sentinel
+ * limit, then removed.
+ */
+class pq_sentinel_freeze_object : public abstract_object<pq_sentinel_freeze_object, protocol_ids,
+                                                         pq_sentinel_freeze_object_type>
+{
+   public:
+      account_id_type  account;
+      account_id_type  sentinel;
+      time_point_sec   frozen_at;
+      time_point_sec   expires;
+      bool             confirmed = false;
+
+      bool is_active( time_point_sec now )const { return confirmed || now < expires; }
+};
+
+struct by_frozen_at;
+
+using pq_sentinel_freeze_multi_index_type = multi_index_container<
+   pq_sentinel_freeze_object,
+   indexed_by<
+      ordered_unique< tag<by_id>, member< object, object_id_type, &object::id > >,
+      ordered_unique< tag<by_account>,
+         composite_key< pq_sentinel_freeze_object,
+            member< pq_sentinel_freeze_object, account_id_type, &pq_sentinel_freeze_object::account >,
+            member< object, object_id_type, &object::id >
+         >
+      >,
+      ordered_unique< tag<by_frozen_at>,
+         composite_key< pq_sentinel_freeze_object,
+            member< pq_sentinel_freeze_object, time_point_sec, &pq_sentinel_freeze_object::frozen_at >,
+            member< object, object_id_type, &object::id >
+         >
+      >
+   >
+>;
+
+using pq_sentinel_freeze_index = generic_index<pq_sentinel_freeze_object, pq_sentinel_freeze_multi_index_type>;
+
 } } // graphene::chain
 
 MAP_OBJECT_ID_TO_TYPE( graphene::chain::pq_recovery_object )
+MAP_OBJECT_ID_TO_TYPE( graphene::chain::pq_sentinel_freeze_object )
 
 FC_REFLECT_TYPENAME( graphene::chain::pq_recovery_object )
+FC_REFLECT_TYPENAME( graphene::chain::pq_sentinel_freeze_object )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::chain::pq_recovery_object )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::chain::pq_sentinel_freeze_object )

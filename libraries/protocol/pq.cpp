@@ -413,6 +413,47 @@ void dispute_resolve_operation::validate()const
    FC_ASSERT( guardian != account, "An account cannot be its own guardian" );
 }
 
+void pending_change_recovery_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount can not be negative" );
+   validate_recovery_key( recovery_key );
+}
+
+void pending_change_recovery_operation::get_required_authorities( vector<authority>& a )const
+{
+   a.push_back( authority( 1, pq_commitment_key( recovery_key ), 1 ) );
+}
+
+void validate_sentinels( const flat_set<account_id_type>& sentinels, account_id_type account )
+{
+   FC_ASSERT( sentinels.size() <= pq_max_sentinels, "At most ${n} sentinels", ("n", pq_max_sentinels) );
+   FC_ASSERT( sentinels.count( account ) == 0, "An account cannot be its own sentinel" );
+}
+
+void sentinel_cancel_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount can not be negative" );
+   FC_ASSERT( sentinel != account, "An account cannot be its own sentinel" );
+}
+
+void sentinel_freeze_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount can not be negative" );
+   FC_ASSERT( sentinel != account, "An account cannot be its own sentinel" );
+}
+
+void sentinel_freeze_confirm_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount can not be negative" );
+}
+
+void validate_vault_delay( uint32_t delay )
+{
+   FC_ASSERT( delay == 0 || ( delay >= pq_min_vault_delay && delay <= GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY ),
+              "A vault delay must be 0 or between ${min} and ${max} seconds",
+              ("min", pq_min_vault_delay)("max", GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY) );
+}
+
 void recovery_withdraw_operation::get_required_authorities( vector<authority>& a )const
 {
    a.push_back( authority( 1, pq_commitment_key( recovery_key ), 1 ) );
@@ -443,6 +484,14 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_complete
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_guardians_type )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_resolve_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_resolve_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_recovery_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_recovery_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::sentinel_cancel_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::sentinel_cancel_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::sentinel_freeze_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::sentinel_freeze_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::sentinel_freeze_confirm_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::sentinel_freeze_confirm_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

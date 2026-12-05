@@ -199,6 +199,14 @@ struct proposal_operation_hardfork_visitor
                    "Unable to define fees for recovery_completed_operation before HF-PQ1");
          FC_ASSERT(!op.new_parameters.current_fees->exists<dispute_resolve_operation>(),
                    "Unable to define fees for dispute_resolve_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<pending_change_recovery_operation>(),
+                   "Unable to define fees for pending_change_recovery_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<sentinel_cancel_operation>(),
+                   "Unable to define fees for sentinel_cancel_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<sentinel_freeze_operation>(),
+                   "Unable to define fees for sentinel_freeze_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<sentinel_freeze_confirm_operation>(),
+                   "Unable to define fees for sentinel_freeze_confirm_operation before HF-PQ1");
       }
       else {
          // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
@@ -372,6 +380,8 @@ struct proposal_operation_hardfork_visitor
          FC_ASSERT( !op.extensions.value.recovery_commitment.valid(),
                     "recovery_commitment is not allowed before HF-PQ1" );
          FC_ASSERT( !op.extensions.value.guardians.valid(), "guardians are not allowed before HF-PQ1" );
+         FC_ASSERT( !op.extensions.value.sentinels.valid(), "sentinels are not allowed before HF-PQ1" );
+         FC_ASSERT( !op.extensions.value.vault_delay.valid(), "vault_delay is not allowed before HF-PQ1" );
       }
    }
    // BSIP PQ-E
@@ -405,6 +415,18 @@ struct proposal_operation_hardfork_visitor
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
    void operator()(const graphene::chain::dispute_resolve_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::pending_change_recovery_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::sentinel_cancel_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::sentinel_freeze_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::sentinel_freeze_confirm_operation&) const {
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
 

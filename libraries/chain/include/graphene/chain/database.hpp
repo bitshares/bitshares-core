@@ -47,6 +47,7 @@ namespace graphene { namespace protocol { struct predicate_result; } }
 
 namespace graphene { namespace chain {
    class pq_recovery_object;
+   class pq_sentinel_freeze_object;
    using graphene::db::abstract_object;
    using graphene::db::object;
    class op_evaluator;
@@ -776,10 +777,13 @@ namespace graphene { namespace chain {
          /// effect and pending authority changes of the account are cancelled. The recovery key
          /// is spent either way.
          void complete_pq_recovery( const pq_recovery_object& recovery, bool accepted );
-         /// BSIP PQ-D section 3: completes recoveries whose delay is over (unless contested)
+         /// BSIP PQ-D section 3: completes recoveries whose delay is over (unless contested); also
+         /// removes old sentinel freeze records (section 7)
          void process_pq_recoveries();
          /// BSIP PQ-D section 3: true while a recovery of @p account is pending
          bool is_pq_frozen( account_id_type account )const;
+         /// BSIP PQ-D section 7: the active sentinel freeze of @p account, if any
+         const pq_sentinel_freeze_object* find_active_sentinel_freeze( account_id_type account )const;
       private:
 
          void update_global_dynamic_data( const signed_block& b, const uint32_t missed_blocks );

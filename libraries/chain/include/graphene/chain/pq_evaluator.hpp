@@ -97,6 +97,49 @@ namespace graphene { namespace chain {
       const pq_recovery_object* _recovery = nullptr;
    };
 
+   class pending_change_recovery_evaluator : public evaluator<pending_change_recovery_evaluator>
+   {
+   public:
+      using operation_type = pending_change_recovery_operation;
+
+      void_result do_evaluate( const pending_change_recovery_operation& op );
+      void_result do_apply( const pending_change_recovery_operation& op );
+
+      const pending_authority_change_object* _change = nullptr;
+   };
+
+   class sentinel_cancel_evaluator : public evaluator<sentinel_cancel_evaluator>
+   {
+   public:
+      using operation_type = sentinel_cancel_operation;
+
+      void_result do_evaluate( const sentinel_cancel_operation& op );
+      void_result do_apply( const sentinel_cancel_operation& op );
+
+      const pending_authority_change_object* _change = nullptr;
+   };
+
+   class sentinel_freeze_evaluator : public evaluator<sentinel_freeze_evaluator>
+   {
+   public:
+      using operation_type = sentinel_freeze_operation;
+
+      void_result do_evaluate( const sentinel_freeze_operation& op );
+      object_id_type do_apply( const sentinel_freeze_operation& op );
+   };
+
+   class pq_sentinel_freeze_object;
+   class sentinel_freeze_confirm_evaluator : public evaluator<sentinel_freeze_confirm_evaluator>
+   {
+   public:
+      using operation_type = sentinel_freeze_confirm_operation;
+
+      void_result do_evaluate( const sentinel_freeze_confirm_operation& op );
+      void_result do_apply( const sentinel_freeze_confirm_operation& op );
+
+      const pq_sentinel_freeze_object* _freeze = nullptr;
+   };
+
    class dispute_resolve_evaluator : public evaluator<dispute_resolve_evaluator>
    {
    public:

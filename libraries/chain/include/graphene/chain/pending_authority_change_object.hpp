@@ -54,6 +54,8 @@ class pending_authority_change_object : public abstract_object<pending_authority
       /// No post-quantum signature authorised the submission (cancelled at the ECDSA sunset,
       /// PQ-F section 2). Always true for changes from proposals.
       bool             signed_by_ecdsa_only = true;
+      /// BSIP PQ-D section 8: an operation of a vault account (own limit, not an authority change)
+      bool             is_vault_operation = false;
 };
 
 struct by_account;

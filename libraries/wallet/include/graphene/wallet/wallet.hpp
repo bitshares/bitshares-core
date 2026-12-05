@@ -1136,6 +1136,79 @@ class wallet_api
       signed_transaction pq_resolve_dispute( const string& guardian, const string& account,
                                              bool accept_recovery, bool broadcast );
 
+      /** Use the recovery key on a pending change (BSIP PQ-D sections 2 and 8). cancel = false
+       * co-signs a pending owner change, which then takes effect 48 hours after its submission;
+       * cancel = true cancels any pending change (for example an operation of a vault account).
+       * The recovery key is spent either way: set a new commitment afterwards.
+       *
+       * @param fee_payer account that pays the fee (its single active key must be in this wallet)
+       * @param account the account of the pending change
+       * @param change the id of the pending change (1.23.x)
+       * @param cancel true to cancel, false to co-sign an owner change
+       * @param recovery_seed the recovery_seed of pq_generate_recovery_key (hex)
+       * @param salt the salt of pq_generate_recovery_key (hex)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed v2 transaction
+       */
+      signed_transaction_v2 pq_recovery_key_pending_change( const string& fee_payer, const string& account,
+                                                            pending_authority_change_id_type change, bool cancel,
+                                                            string recovery_seed, const string& salt,
+                                                            bool broadcast );
+
+      /** Set the sentinels of an account (BSIP PQ-D section 7, from HF-PQ1). Sentinels can cancel
+       * pending changes and freeze the account for 7 days (at most twice per 30 days each), but
+       * never move funds or change authorities. Adding a sentinel is an owner change; removing
+       * sentinels takes 48 hours.
+       *
+       * @param account the name or id of the account
+       * @param sentinels the complete new list of sentinel accounts (at most 10; empty: none)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_sentinels( const string& account, const vector<string>& sentinels, bool broadcast );
+
+      /** As a sentinel, cancel a pending change of an account (BSIP PQ-D section 7).
+       *
+       * @param sentinel the name or id of the sentinel account
+       * @param account the account of the pending change
+       * @param change the id of the pending change (1.23.x)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_sentinel_cancel( const string& sentinel, const string& account,
+                                             pending_authority_change_id_type change, bool broadcast );
+
+      /** As a sentinel, freeze an account for 7 days (BSIP PQ-D section 7).
+       *
+       * @param sentinel the name or id of the sentinel account
+       * @param account the account to freeze
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_sentinel_freeze( const string& sentinel, const string& account, bool broadcast );
+
+      /** Confirm a sentinel freeze, so that it does not expire, or lift a confirmed freeze (BSIP
+       * PQ-D section 7). Needs the account's dual-family owner authority.
+       *
+       * @param account the name or id of the frozen account
+       * @param lift false to confirm, true to lift a confirmed freeze
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_confirm_sentinel_freeze( const string& account, bool lift, bool broadcast );
+
+      /** Make an account a vault, change its delay, or (0) end it (BSIP PQ-D section 8, from
+       * HF-PQ1). Every operation authorised by a vault's active authority executes only after the
+       * delay; the owner, the recovery key or a sentinel can cancel it meanwhile. This is an
+       * owner change.
+       *
+       * @param account the name or id of the account
+       * @param delay the vault delay in seconds (0, or at least 48 hours)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_vault( const string& account, uint32_t delay, bool broadcast );
+
       /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
        *
        * @param account the name or id of the account
@@ -2302,6 +2375,12 @@ FC_API( graphene::wallet::wallet_api,
         (pq_contest_recovery)
         (pq_set_guardians)
         (pq_resolve_dispute)
+        (pq_recovery_key_pending_change)
+        (pq_set_sentinels)
+        (pq_sentinel_cancel)
+        (pq_sentinel_freeze)
+        (pq_confirm_sentinel_freeze)
+        (pq_set_vault)
         (pq_cancel_pending_change)
         (sign_message)
         (verify_message)

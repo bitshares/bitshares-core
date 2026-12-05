@@ -123,10 +123,12 @@ namespace {
          return itr == idx.end() ? nullptr : &*itr;
       }
 
+      /// takes a copy: generating blocks re-applies pending transactions, which recreates the objects
       void make_recovery_due( const pq_recovery_object& r )
       {
+         const auto id = r.get_id();
          generate_blocks( r.effective_time );
-         db.modify( r, [this]( pq_recovery_object& o ) { o.effective_block_num = db.head_block_num() + 1; } );
+         db.modify( id( db ), [this]( pq_recovery_object& o ) { o.effective_block_num = db.head_block_num() + 1; } );
          generate_block();
       }
 
@@ -154,8 +156,9 @@ namespace {
 
       void make_due( const pending_authority_change_object& c )
       {
+         const auto id = c.get_id();
          generate_blocks( c.effective_time );
-         db.modify( c, [this]( pending_authority_change_object& o ) {
+         db.modify( id( db ), [this]( pending_authority_change_object& o ) {
             o.effective_block_num = db.head_block_num() + 1;
          } );
          generate_block();

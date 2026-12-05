@@ -163,6 +163,12 @@ namespace graphene { namespace protocol {
          /// BSIP PQ-D section 5, from HF-PQ1: set (or, with no accounts, clear) the guardians that
          /// decide a dispute freeze. An owner change.
          optional< pq_guardians_type > guardians;
+         /// BSIP PQ-D section 7, from HF-PQ1: the new set of sentinels (empty: none). Adding a
+         /// sentinel is an owner change; only removing sentinels takes 48 hours.
+         optional< flat_set<account_id_type> > sentinels;
+         /// BSIP PQ-D section 8, from HF-PQ1: vault delay in seconds (0: not a vault). An owner
+         /// change.
+         optional< uint32_t > vault_delay;
       };
 
       struct fee_params_t
@@ -192,7 +198,9 @@ namespace graphene { namespace protocol {
       { return owner || extensions.value.owner_special_authority.valid()
                      || extensions.value.owner_change_delay.valid()
                      || extensions.value.recovery_commitment.valid()
-                     || extensions.value.guardians.valid(); }
+                     || extensions.value.guardians.valid()
+                     || extensions.value.sentinels.valid()
+                     || extensions.value.vault_delay.valid(); }
 
       void get_required_owner_authorities( flat_set<account_id_type>& a )const
       { if( is_owner_update() ) a.insert( account ); }
@@ -321,7 +329,7 @@ FC_REFLECT( graphene::protocol::account_create_operation,
 
 FC_REFLECT(graphene::protocol::account_update_operation::ext,
            (null_ext)(owner_special_authority)(active_special_authority)(owner_change_delay)(recovery_commitment)
-           (guardians) )
+           (guardians)(sentinels)(vault_delay) )
 FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_update_operation::ext>)
 FC_REFLECT( graphene::protocol::account_update_operation,
             (fee)(account)(owner)(active)(new_options)(extensions)

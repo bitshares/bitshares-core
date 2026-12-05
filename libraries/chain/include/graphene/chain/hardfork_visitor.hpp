@@ -77,7 +77,11 @@ struct hardfork_visitor {
                                        protocol::recovery_contest_operation,
                                        protocol::recovery_withdraw_operation,
                                        protocol::recovery_completed_operation,
-                                      protocol::dispute_resolve_operation >;
+                                      protocol::dispute_resolve_operation,
+                                      protocol::pending_change_recovery_operation,
+                                      protocol::sentinel_cancel_operation,
+                                      protocol::sentinel_freeze_operation,
+                                      protocol::sentinel_freeze_confirm_operation >;
 
    fc::time_point_sec now;
 

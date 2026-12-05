@@ -295,6 +295,11 @@ namespace graphene { namespace chain {
          bool                        recovery_confirmed = false;
          /// BSIP PQ-D section 5: guardians that decide a dispute freeze (none if empty)
          pq_guardians_type           guardians;
+         /// BSIP PQ-D section 7: accounts that can cancel pending changes and freeze the account
+         flat_set<account_id_type>   sentinels;
+         /// BSIP PQ-D section 8: if not 0, every operation authorised by the active authority is
+         /// delayed by this many seconds
+         uint32_t                    vault_delay = 0;
 
          /// true if the account has a confirmed recovery commitment
          bool has_confirmed_recovery()const { return recovery_confirmed && is_set( recovery_commitment ); }

@@ -49,6 +49,8 @@
 
 #include <graphene/protocol/pq_canary.hpp>
 
+#include <algorithm>
+
 namespace graphene { namespace chain {
 
 void database::create_pq_canary_accounts()
@@ -140,7 +142,10 @@ void database::pq_check_operation_allowed( const operation& op )const
    pq_check_sunset_rules( op, head_block_time() );
 
    // BSIP PQ-D section 3: a pending recovery freezes the account (the owner may still contest)
-   if( !get_index_type<pq_recovery_index>().indices().empty() && !op.is_type<recovery_contest_operation>() )
+   // (a sentinel freeze as well, section 7; the owner may still confirm or lift it)
+   if( ( !get_index_type<pq_recovery_index>().indices().empty()
+         || !get_index_type<pq_sentinel_freeze_index>().indices().empty() )
+       && !op.is_type<recovery_contest_operation>() && !op.is_type<sentinel_freeze_confirm_operation>() )
    {
       flat_set<account_id_type> active;
       flat_set<account_id_type> owner;
@@ -149,7 +154,7 @@ void database::pq_check_operation_allowed( const operation& op )const
                                           MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( head_block_time() ) );
       for( const auto* accounts : { &active, &owner } )
          for( const auto& a : *accounts )
-            FC_ASSERT( !is_pq_frozen( a ), "Account ${a} is frozen by a pending recovery (BSIP PQ-D section 3)",
+            FC_ASSERT( !is_pq_frozen( a ), "Account ${a} is frozen (BSIP PQ-D sections 3 and 7)",
                        ("a", a) );
    }
    const auto& pq_options = get_global_properties().parameters.extensions.value.pq_options;
@@ -233,7 +238,18 @@ namespace {
          const auto& ext = op.extensions.value;
          bool owner = op.owner.valid() || ext.owner_special_authority.valid()
                       || ext.recovery_commitment.valid()    // PQ-D section 1
-                      || ext.guardians.valid();             // PQ-D section 5
+                      || ext.guardians.valid()              // PQ-D section 5
+                      || ext.vault_delay.valid();           // PQ-D section 8
+         // PQ-D section 7: adding a sentinel is an owner change, removing one takes 48 hours
+         bool removes_sentinels = false;
+         if( ext.sentinels.valid() )
+         {
+            if( std::includes( acct.sentinels.begin(), acct.sentinels.end(),
+                               ext.sentinels->begin(), ext.sentinels->end() ) )
+               removes_sentinels = true;
+            else
+               owner = true;
+         }
          if( ext.owner_change_delay.valid() && *ext.owner_change_delay < acct.owner_change_delay )
             owner = true;   // lowering the delay is itself an owner change
          if( owner )
@@ -246,7 +262,8 @@ namespace {
          }
          if( op.active.valid() || ext.active_special_authority.valid()
              || ( op.new_options.valid() && op.new_options->memo_key != acct.options.memo_key )
-             || ( op.new_options.valid() && memo_pq_key_changed( acct.options, *op.new_options ) ) )
+             || ( op.new_options.valid() && memo_pq_key_changed( acct.options, *op.new_options ) )
+             || removes_sentinels )
             return spending( op.account );
          return {};   // votes, raising owner_change_delay: immediate
       }
@@ -275,6 +292,35 @@ fc::optional<pq_delayed_change> pq_classify_change( const database& db, const op
    if( !HARDFORK_PQ1_PASSED( db.head_block_time() ) )
       return {};
    auto change = op.visit( classify_visitor{ db } );
+   // BSIP PQ-D section 8: every other operation authorised by a vault account's active authority
+   // is delayed as well, except the operations that protect accounts
+   const bool protective = op.is_type<sentinel_cancel_operation>() || op.is_type<sentinel_freeze_operation>()
+         || op.is_type<dispute_resolve_operation>() || op.is_type<account_recovery_operation>()
+         || op.is_type<recovery_withdraw_operation>() || op.is_type<pending_change_recovery_operation>();
+   if( !change.valid() && !protective )
+   {
+      flat_set<account_id_type> active;
+      flat_set<account_id_type> owner;
+      vector<authority> other;
+      operation_get_required_authorities( op, active, owner, other,
+                                          MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( db.head_block_time() ) );
+      for( const auto& a : active )
+      {
+         if( owner.count( a ) )   // the fee payer is always listed as active; this one acts as owner
+            continue;
+         const uint32_t vault_delay = a( db ).vault_delay;
+         if( vault_delay > 0 && ( !change.valid() || vault_delay > change->delay ) )
+         {
+            pq_delayed_change c;
+            c.account = a;
+            c.delay = vault_delay;
+            c.is_vault = true;
+            change = c;
+         }
+      }
+   }
+   else if( change.valid() && !change->is_owner )
+      change->delay = std::max( change->delay, change->account( db ).vault_delay );   // at least the vault delay
    if( !change.valid() )
       return change;
    // Section 5: special accounts (committee, witness, relaxed committee, null, temp, proxy) and
@@ -304,10 +350,15 @@ operation_result database::pq_apply_or_defer( transaction_evaluation_state& eval
    const auto& by_acct = get_index_type<pending_authority_change_index>().indices().get<by_account>();
    uint32_t owner_changes = 0;
    uint32_t other_changes = 0;
+   uint32_t vault_operations = 0;
    for( auto itr = by_acct.lower_bound( change->account );
         itr != by_acct.end() && itr->account == change->account; ++itr )
-      ++( itr->is_owner_change ? owner_changes : other_changes );
-   if( change->is_owner )
+      ++( itr->is_vault_operation ? vault_operations : itr->is_owner_change ? owner_changes : other_changes );
+   if( change->is_vault )   // PQ-D section 8
+      FC_ASSERT( vault_operations < GRAPHENE_PQ_MAX_PENDING_VAULT_OPERATIONS,
+                 "Vault account ${a} already has ${n} pending operations", ("a", change->account)
+                 ("n", vault_operations) );
+   else if( change->is_owner )
       FC_ASSERT( owner_changes < GRAPHENE_PQ_MAX_PENDING_OWNER_CHANGES,
                  "Account ${a} already has a pending owner change", ("a", change->account) );
    else
@@ -340,6 +391,7 @@ operation_result database::pq_apply_or_defer( transaction_evaluation_state& eval
             + pq_min_blocks_for_delay( change->delay, get_global_properties().parameters.block_interval );
       o.is_owner_change = change->is_owner;
       o.signed_by_ecdsa_only = ecdsa_only;
+      o.is_vault_operation = change->is_vault;
    } );
 
    const operation_result result = object_id_type( obj.id );
@@ -383,7 +435,18 @@ void database::apply_pq3_sunset()
 bool database::is_pq_frozen( account_id_type account )const
 {
    const auto& idx = get_index_type<pq_recovery_index>().indices().get<by_account>();
-   return idx.find( account ) != idx.end();
+   if( idx.find( account ) != idx.end() )
+      return true;
+   return find_active_sentinel_freeze( account ) != nullptr;
+}
+
+const pq_sentinel_freeze_object* database::find_active_sentinel_freeze( account_id_type account )const
+{
+   const auto& idx = get_index_type<pq_sentinel_freeze_index>().indices().get<by_account>();
+   for( auto itr = idx.lower_bound( account ); itr != idx.end() && itr->account == account; ++itr )
+      if( itr->is_active( head_block_time() ) )
+         return &*itr;
+   return nullptr;
 }
 
 void database::complete_pq_recovery( const pq_recovery_object& recovery, bool accepted )
@@ -405,6 +468,18 @@ void database::complete_pq_recovery( const pq_recovery_object& recovery, bool ac
 
    if( accepted )
    {
+      // section 7: freezes confirmed by the replaced owner end
+      const auto& freezes = get_index_type<pq_sentinel_freeze_index>().indices().get<by_account>();
+      vector<pq_sentinel_freeze_id_type> ended;
+      for( auto itr = freezes.lower_bound( account ); itr != freezes.end() && itr->account == account; ++itr )
+         if( itr->is_active( head_block_time() ) )
+            ended.push_back( itr->get_id() );
+      for( const auto& id : ended )
+         modify( id( *this ), [this]( pq_sentinel_freeze_object& f ) {
+            f.confirmed = false;
+            f.expires = std::min( f.expires, head_block_time() );
+         } );
+
       // changes submitted under the replaced authorities do not survive the recovery
       const auto& idx = get_index_type<pending_authority_change_index>().indices().get<by_account>();
       vector<pending_authority_change_id_type> cancelled;
@@ -436,6 +511,16 @@ void database::process_pq_recoveries()
          due.push_back( itr->get_id() );
    for( const auto& id : due )
       complete_pq_recovery( id( *this ), true );
+
+   // section 7: unconfirmed sentinel freezes are kept for the limit window only
+   const auto& freezes = get_index_type<pq_sentinel_freeze_index>().indices().get<by_frozen_at>();
+   vector<pq_sentinel_freeze_id_type> old;
+   for( auto itr = freezes.begin();
+        itr != freezes.end() && itr->frozen_at + pq_sentinel_freeze_window <= head_block_time(); ++itr )
+      if( !itr->is_active( head_block_time() ) )
+         old.push_back( itr->get_id() );
+   for( const auto& id : old )
+      remove( id( *this ) );
 }
 
 void database::process_pending_authority_changes()

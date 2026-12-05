@@ -307,6 +307,14 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
                     "Guardian ${g} needs a dual-family owner authority", ("g", g) );
       }
    }
+   if( o.extensions.value.sentinels.valid() )   // BSIP PQ-D section 7
+   {
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "sentinels are not allowed before HF-PQ1" );
+      for( const auto& s : *o.extensions.value.sentinels )
+         FC_ASSERT( d.find( s ) != nullptr, "Unknown sentinel ${s}", ("s", s) );
+   }
+   if( o.extensions.value.vault_delay.valid() )   // BSIP PQ-D section 8
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "vault_delay is not allowed before HF-PQ1" );
    if( o.owner.valid() )
       pq_check_new_authority( d, *o.owner, "owner" );    // BSIP PQ-F section 1.1
    if( o.active.valid() )   // ... or the light profile of PQ-D section 9
@@ -367,6 +375,10 @@ void_result account_update_evaluator::do_apply( const account_update_operation& 
       }
       if( o.extensions.value.guardians.valid() )
          a.guardians = *o.extensions.value.guardians;
+      if( o.extensions.value.sentinels.valid() )
+         a.sentinels = *o.extensions.value.sentinels;
+      if( o.extensions.value.vault_delay.valid() )
+         a.vault_delay = *o.extensions.value.vault_delay;
       if( o.extensions.value.active_special_authority.valid() )
       {
          a.active_special_authority = *(o.extensions.value.active_special_authority);

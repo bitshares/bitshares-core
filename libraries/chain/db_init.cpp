@@ -159,6 +159,10 @@ void database::initialize_evaluators()
    register_evaluator<recovery_contest_evaluator>();
    register_evaluator<recovery_withdraw_evaluator>();
    register_evaluator<dispute_resolve_evaluator>();
+   register_evaluator<pending_change_recovery_evaluator>();
+   register_evaluator<sentinel_cancel_evaluator>();
+   register_evaluator<sentinel_freeze_evaluator>();
+   register_evaluator<sentinel_freeze_confirm_evaluator>();
 }
 
 void database::initialize_indexes()
@@ -190,6 +194,7 @@ void database::initialize_indexes()
    add_index< primary_index<credit_deal_index> >();
    add_index< primary_index<pending_authority_change_index> >();
    add_index< primary_index<pq_recovery_index> >();
+   add_index< primary_index<pq_sentinel_freeze_index> >();
 
    //Implementation object indexes
    add_index< primary_index<transaction_index                             > >();

@@ -87,8 +87,20 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     `pq_check_operation_allowed`, so new operations are covered automatically; only
     `recovery_contest_operation` is exempt. Every way a recovery ends goes through
     `database::complete_pq_recovery`, which also spends (clears) the commitment.
+  - PQ-D sentinels and vaults: a sentinel freeze (`pq_sentinel_freeze_object`) also counts in
+    `is_pq_frozen`. Vault delays are applied in `pq_classify_change`; an operation that
+    protects accounts (sentinel, guardian, recovery-key operations) must be added to its
+    `protective` list, otherwise a vault would delay it as well.
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
+
+## Test pitfalls (chain_test)
+- `generate_block()` / `generate_blocks()` undo and re-apply pending transactions: objects created
+  by a pending transaction are recreated, so references to them dangle afterwards. Keep ids, not
+  references, across block generation, and call `generate_block()` before a direct `db.modify`.
+- `operation_get_required_authorities` always lists the fee payer as an active authority, even for
+  operations that need the owner authority; check the owner set before treating an account as
+  acting with its active authority.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned

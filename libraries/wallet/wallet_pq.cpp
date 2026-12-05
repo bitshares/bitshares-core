@@ -718,6 +718,81 @@ signed_transaction wallet_api::pq_resolve_dispute( const string& guardian, const
    return my->sign_transaction( tx, broadcast );
 } FC_CAPTURE_AND_RETHROW( (guardian)(account)(accept_recovery)(broadcast) ) }
 
+signed_transaction_v2 wallet_api::pq_recovery_key_pending_change( const string& fee_payer, const string& account,
+      pending_authority_change_id_type change, bool cancel, string recovery_seed, const string& salt, bool broadcast )
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   const auto key = recovery_key_from_seed( recovery_seed );
+   const auto payer = my->get_account( fee_payer );
+   pending_change_recovery_operation op;
+   op.fee_paying_account = payer.get_id();
+   op.account = my->get_account( account ).get_id();
+   op.change = change;
+   op.cancel = cancel;
+   op.recovery_key = key.get_public_key();
+   op.salt = recovery_salt_from_hex( salt );
+   transaction tx;
+   tx.operations.push_back( op );
+   return my->pq_sign_with_recovery_key( tx, payer, key, broadcast );
+} FC_CAPTURE_AND_RETHROW( (fee_payer)(account)(change)(cancel)(broadcast) ) }
+
+namespace {
+   signed_transaction sign_single( detail::wallet_api_impl& my, const operation& op, bool broadcast )
+   {
+      signed_transaction tx;
+      tx.operations.push_back( op );
+      my.set_operation_fees( tx, my._remote_db->get_global_properties().parameters.get_current_fees() );
+      tx.validate();
+      return my.sign_transaction( tx, broadcast );
+   }
+}
+
+signed_transaction wallet_api::pq_set_sentinels( const string& account, const vector<string>& sentinels,
+                                                 bool broadcast )
+{ try {
+   account_update_operation op;
+   op.account = my->get_account( account ).get_id();
+   flat_set<account_id_type> s;
+   for( const auto& name : sentinels )
+      s.insert( my->get_account( name ).get_id() );
+   op.extensions.value.sentinels = s;
+   return sign_single( *my, op, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(sentinels)(broadcast) ) }
+
+signed_transaction wallet_api::pq_sentinel_cancel( const string& sentinel, const string& account,
+                                                   pending_authority_change_id_type change, bool broadcast )
+{ try {
+   sentinel_cancel_operation op;
+   op.sentinel = my->get_account( sentinel ).get_id();
+   op.account = my->get_account( account ).get_id();
+   op.change = change;
+   return sign_single( *my, op, broadcast );
+} FC_CAPTURE_AND_RETHROW( (sentinel)(account)(change)(broadcast) ) }
+
+signed_transaction wallet_api::pq_sentinel_freeze( const string& sentinel, const string& account, bool broadcast )
+{ try {
+   sentinel_freeze_operation op;
+   op.sentinel = my->get_account( sentinel ).get_id();
+   op.account = my->get_account( account ).get_id();
+   return sign_single( *my, op, broadcast );
+} FC_CAPTURE_AND_RETHROW( (sentinel)(account)(broadcast) ) }
+
+signed_transaction wallet_api::pq_confirm_sentinel_freeze( const string& account, bool lift, bool broadcast )
+{ try {
+   sentinel_freeze_confirm_operation op;
+   op.account = my->get_account( account ).get_id();
+   op.lift = lift;
+   return sign_single( *my, op, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(lift)(broadcast) ) }
+
+signed_transaction wallet_api::pq_set_vault( const string& account, uint32_t delay, bool broadcast )
+{ try {
+   account_update_operation op;
+   op.account = my->get_account( account ).get_id();
+   op.extensions.value.vault_delay = delay;
+   return sign_single( *my, op, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(delay)(broadcast) ) }
+
 signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
                                                          pending_authority_change_id_type change, bool broadcast )
 { try {
