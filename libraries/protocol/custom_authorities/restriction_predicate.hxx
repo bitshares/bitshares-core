@@ -572,6 +572,10 @@ object_restriction_predicate<Object> restrictions_to_predicate(vector<restrictio
    vector<object_restriction_predicate<Object>> predicates;
    std::transform(std::make_move_iterator(rs.begin()), std::make_move_iterator(rs.end()),
                   std::back_inserter(predicates), [](restriction&& r) {
+      // Reject out-of-range function types before casting the stored integer
+      // to the enum; loading an invalid enum value is undefined behavior.
+      FC_ASSERT( r.restriction_type.value < static_cast<uint64_t>(restriction::FUNCTION_TYPE_COUNT),
+                 "Invalid function type ${I}", ("I", r.restriction_type.value) );
       if (r.restriction_type.value == restriction::func_logical_or) {
           FC_ASSERT(r.argument.which() == restriction_argument::tag<vector<vector<restriction>>>::value,
                     "Restriction argument for logical OR function type must be list of restriction lists.");
