@@ -555,6 +555,38 @@ string wallet_api::pq_read_memo( const memo_data_v2& memo, uint32_t index )const
    FC_THROW( "The memo is not for memo key ${i} of this wallet", ("i", index) );
 } FC_CAPTURE_AND_RETHROW( (index) ) }
 
+signed_transaction wallet_api::pq_set_recovery_commitment( const string& account, const string& commitment,
+                                                           bool broadcast )
+{ try {
+   account_update_operation op;
+   op.account = my->get_account( account ).get_id();
+   pq_recovery_commitment_type c;   // all zero clears
+   if( !commitment.empty() )
+   {
+      const auto bytes = from_hex( commitment, c.data_size(), "recovery commitment" );
+      FC_ASSERT( bytes.size() == c.data_size(), "A recovery commitment has 64 bytes" );
+      std::copy( bytes.begin(), bytes.end(), c.data() );
+      FC_ASSERT( is_set( c ), "An all-zero recovery commitment is not allowed" );
+   }
+   op.extensions.value.recovery_commitment = c;
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(commitment)(broadcast) ) }
+
+signed_transaction wallet_api::pq_confirm_recovery_commitment( const string& account, bool broadcast )
+{ try {
+   recovery_commitment_confirm_operation op;
+   op.account = my->get_account( account ).get_id();
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(broadcast) ) }
+
 signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
                                                          pending_authority_change_id_type change, bool broadcast )
 { try {

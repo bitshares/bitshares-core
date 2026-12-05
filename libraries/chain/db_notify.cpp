@@ -412,6 +412,10 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.fee_payer() ); // witness_account
    }
+   void operator()( const recovery_commitment_confirm_operation& op )
+   {
+      _impacted.insert( op.account );
+   }
 };
 
 } // namespace detail

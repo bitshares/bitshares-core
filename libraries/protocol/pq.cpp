@@ -26,9 +26,12 @@
 #include <graphene/protocol/pq_canary.hpp>
 #include <graphene/protocol/pq_pending_change.hpp>
 #include <graphene/protocol/pq_witness.hpp>
+#include <graphene/protocol/pq_recovery.hpp>
 
 #include <fc/io/raw.hpp>
 #include <fc/uint128.hpp>
+
+#include <algorithm>
 
 namespace graphene { namespace protocol {
 
@@ -328,6 +331,25 @@ void witness_update_pq_keys_operation::validate()const
    }
 }
 
+bool is_set( const pq_recovery_commitment_type& c )
+{
+   return c != pq_recovery_commitment_type();
+}
+
+pq_recovery_commitment_type to_recovery_commitment( const fc::pq::recovery_commitment_type& c )
+{
+   pq_recovery_commitment_type out;
+   static_assert( pq_recovery_commitment_type::data_size() == std::tuple_size<fc::pq::recovery_commitment_type>::value,
+                  "64-byte commitment" );
+   std::copy( c.begin(), c.end(), reinterpret_cast<unsigned char*>( out.data() ) );
+   return out;
+}
+
+void recovery_commitment_confirm_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
+}
+
 bool is_value_moving_operation( const operation& op )
 {
    return op.visit( value_moving_visitor() );
@@ -341,6 +363,8 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_ca
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_executed_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::witness_update_pq_keys_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::witness_update_pq_keys_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_commitment_confirm_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_commitment_confirm_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

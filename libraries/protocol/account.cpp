@@ -202,6 +202,8 @@ void account_create_operation::validate()const
       validate_special_authority( *extensions.value.owner_special_authority );
    if( extensions.value.active_special_authority.valid() )
       validate_special_authority( *extensions.value.active_special_authority );
+   if( extensions.value.recovery_commitment.valid() )
+      FC_ASSERT( is_set( *extensions.value.recovery_commitment ), "An all-zero recovery commitment is not allowed" );
    if( extensions.value.buyback_options.valid() )
    {
       FC_ASSERT( !(extensions.value.owner_special_authority.valid()) );
@@ -238,6 +240,7 @@ void account_update_operation::validate()const
       || extensions.value.owner_special_authority.valid()
       || extensions.value.active_special_authority.valid()
       || extensions.value.owner_change_delay.valid()
+      || extensions.value.recovery_commitment.valid()
       );
 
    FC_ASSERT( has_action );

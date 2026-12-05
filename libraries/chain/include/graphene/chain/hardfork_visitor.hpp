@@ -71,7 +71,8 @@ struct hardfork_visitor {
    using pq1_ops = fc::typelist::list< protocol::canary_triggered_operation,
                                        protocol::pending_change_cancel_operation,
                                        protocol::pending_change_executed_operation,
-                                       protocol::witness_update_pq_keys_operation >;
+                                       protocol::witness_update_pq_keys_operation,
+                                       protocol::recovery_commitment_confirm_operation >;
 
    fc::time_point_sec now;
 

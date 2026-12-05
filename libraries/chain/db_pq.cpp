@@ -216,7 +216,8 @@ namespace {
       {
          const account_object& acct = op.account( db );
          const auto& ext = op.extensions.value;
-         bool owner = op.owner.valid() || ext.owner_special_authority.valid();
+         bool owner = op.owner.valid() || ext.owner_special_authority.valid()
+                      || ext.recovery_commitment.valid();   // PQ-D section 1
          if( ext.owner_change_delay.valid() && *ext.owner_change_delay < acct.owner_change_delay )
             owner = true;   // lowering the delay is itself an owner change
          if( owner )
@@ -461,6 +462,39 @@ void pq_check_new_authority( const database& db, const authority& auth, const ch
    };
    FC_ASSERT( is_dual_family_authority( auth, get_active, db.get_global_properties().parameters.max_authority_depth ),
               "The ${w} authority must be dual-family after HF-PQ2 (BSIP PQ-F section 1)", ("w", what) );
+}
+
+bool is_light_profile_authority( const authority& auth )
+{
+   if( auth.key_auths.empty() || !auth.account_auths.empty() || !auth.address_auths.empty() )
+      return false;
+   for( const auto& k : auth.key_auths )
+   {
+      const auto s = pq_commitment_scheme( k.first );
+      if( !s || *s != fc::pq::scheme::ml_dsa_65 )
+         return false;
+   }
+   return true;
+}
+
+void pq_check_new_active_authority( const database& db, const account_object& account,
+                                    const authority& active, const authority& owner_after )
+{
+   if( !HARDFORK_PQ2_PASSED( db.head_block_time() ) )
+      return;
+   const auto get_active = [&db]( account_id_type id ) -> const authority* {
+      const auto* a = db.find( id );
+      return a ? &a->active : nullptr;
+   };
+   const uint32_t depth = db.get_global_properties().parameters.max_authority_depth;
+   if( is_dual_family_authority( active, get_active, depth ) )
+      return;
+   FC_ASSERT( is_light_profile_authority( active ),
+              "The active authority must be dual-family or the light profile after HF-PQ2 (BSIP PQ-F section 1)" );
+   FC_ASSERT( account.has_confirmed_recovery(),
+              "The light profile needs a confirmed recovery commitment (BSIP PQ-D section 9)" );
+   FC_ASSERT( is_dual_family_authority( owner_after, get_active, depth ),
+              "The light profile needs a dual-family owner authority (BSIP PQ-D section 9)" );
 }
 
 bool pq_witness_is_dual_family( const witness_object& w, const flat_set<uint8_t>& disabled )

@@ -167,7 +167,16 @@ commitment set at creation. No change to historical blocks.
   vector.
 - The wallet can generate a recovery key and its commitment without storing it
   (`pq_generate_recovery_key`, Phase 2).
-- The consensus state machine and the formal model are not implemented.
+- bitshares-core (gated by HF-PQ1 until HF-PQ1b is scheduled): section 1 (extension
+  `recovery_commitment` of `account_create_operation`, unconfirmed, and of
+  `account_update_operation`, an owner change that is confirmed when applied; all zero
+  clears it; `recovery_commitment_confirm_operation`, op 82, needs the account's own
+  dual-family owner) and section 9 (from HF-PQ2 an active authority of ML-DSA-65 keys only is
+  accepted with a confirmed commitment and a dual-family owner). CLI wallet
+  `pq_set_recovery_commitment`, `pq_confirm_recovery_commitment`. Tests:
+  `chain_test/pq_recovery_tests`.
+- Not implemented: sections 2–8 (co-signed owner change, recovery, contest, guardians,
+  spent keys, sentinels, vault accounts) and the formal model of section 10.
 
 # Copyright
 

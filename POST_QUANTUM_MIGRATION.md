@@ -917,9 +917,17 @@ from HF-PQ3 no v1 transactions or ECDSA signatures, cancellation of ECDSA-only p
 changes, expiry of ECDSA-approved proposals, no ECDH memo components. Tests:
 `chain_test/pq_sunset_tests`.
 
+**PQ-D, first part** (gated by HF-PQ1): recovery commitments (set at creation and confirmed
+by the account's dual-family owner with `recovery_commitment_confirm_operation`, op 82, or
+set through an owner change), and the light profile from HF-PQ2 (ML-DSA-65-only active
+authority with a confirmed commitment and a dual-family owner); new accounts need a
+commitment from HF-PQ2. CLI wallet `pq_set_recovery_commitment`,
+`pq_confirm_recovery_commitment`. Tests: `chain_test/pq_recovery_tests`.
+
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
-standard yet), the rest of HF-PQ1 listed above, PQ-D (account-security state machine,
-recovery, vaults), and the PQ-F parts that depend on it.
+standard yet), the rest of HF-PQ1 listed above, the rest of PQ-D (recovery with contest
+and guardians, sentinels, vault accounts, formal model), and the PQ-F parts that depend
+on it.
 
 ### 9.1 BSIP breakdown
 

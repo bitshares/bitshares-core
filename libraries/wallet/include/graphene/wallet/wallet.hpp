@@ -1045,6 +1045,28 @@ class wallet_api
        */
       string pq_read_memo( const memo_data_v2& memo, uint32_t index )const;
 
+      /** Set (or, with an empty string, clear) the recovery key commitment of an account
+       * (BSIP PQ-D section 1, from HF-PQ1). This is an owner change: it needs the owner authority
+       * and takes effect after the owner change delay (BSIP PQ-C). Use the recovery_commitment of
+       * pq_generate_recovery_key; keep the recovery seed and salt offline.
+       *
+       * @param account the name or id of the account
+       * @param commitment the 64-byte commitment in hex, or "" to clear it
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_recovery_commitment( const string& account, const string& commitment,
+                                                     bool broadcast );
+
+      /** Confirm the recovery commitment that the registrar set when the account was created
+       * (BSIP PQ-D section 1). Needs the account's own dual-family owner authority.
+       *
+       * @param account the name or id of the account
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_confirm_recovery_commitment( const string& account, bool broadcast );
+
       /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
        *
        * @param account the name or id of the account
@@ -2204,6 +2226,8 @@ FC_API( graphene::wallet::wallet_api,
         (pq_set_memo_key)
         (pq_transfer)
         (pq_read_memo)
+        (pq_set_recovery_commitment)
+        (pq_confirm_recovery_commitment)
         (pq_cancel_pending_change)
         (sign_message)
         (verify_message)

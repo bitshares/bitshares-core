@@ -289,6 +289,13 @@ namespace graphene { namespace chain {
          /// BSIP PQ-C section 1: the account's owner change delay in seconds (the chain floor
          /// GRAPHENE_PQ_MIN_OWNER_CHANGE_DELAY applies if larger)
          uint32_t owner_change_delay = 0;
+         /// BSIP PQ-D section 1: hidden recovery key commitment (all zero: none) and whether the
+         /// account confirmed it (a commitment set by the registrar is inactive until then)
+         pq_recovery_commitment_type recovery_commitment;
+         bool                        recovery_confirmed = false;
+
+         /// true if the account has a confirmed recovery commitment
+         bool has_confirmed_recovery()const { return recovery_confirmed && is_set( recovery_commitment ); }
 
          bool has_special_authority()const
          {

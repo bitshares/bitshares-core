@@ -51,4 +51,14 @@ namespace graphene { namespace chain {
       void_result do_apply( const witness_update_pq_keys_operation& op );
    };
 
+   /// BSIP PQ-D section 1
+   class recovery_commitment_confirm_evaluator : public evaluator<recovery_commitment_confirm_evaluator>
+   {
+   public:
+      using operation_type = recovery_commitment_confirm_operation;
+
+      void_result do_evaluate( const recovery_commitment_confirm_operation& op );
+      void_result do_apply( const recovery_commitment_confirm_operation& op );
+   };
+
 } } // graphene::chain

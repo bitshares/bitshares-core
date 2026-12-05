@@ -187,6 +187,8 @@ struct proposal_operation_hardfork_visitor
                    "Unable to define fees for pending_change_executed_operation before HF-PQ1");
          FC_ASSERT(!op.new_parameters.current_fees->exists<witness_update_pq_keys_operation>(),
                    "Unable to define fees for witness_update_pq_keys_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<recovery_commitment_confirm_operation>(),
+                   "Unable to define fees for recovery_commitment_confirm_operation before HF-PQ1");
       }
       else {
          // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
@@ -357,12 +359,17 @@ struct proposal_operation_hardfork_visitor
                     "owner_change_delay is not allowed before HF-PQ1" );
          FC_ASSERT( !op.new_options.valid() || !op.new_options->extensions.value.memo_pq_key.valid(),
                     "memo_pq_key is not allowed before HF-PQ1" );
+         FC_ASSERT( !op.extensions.value.recovery_commitment.valid(),
+                    "recovery_commitment is not allowed before HF-PQ1" );
       }
    }
    // BSIP PQ-E
    void operator()(const graphene::chain::account_create_operation& op) const {
       if( !HARDFORK_PQ1_PASSED(block_time) )
+      {
          FC_ASSERT( !op.options.extensions.value.memo_pq_key.valid(), "memo_pq_key is not allowed before HF-PQ1" );
+         FC_ASSERT( !op.extensions.value.recovery_commitment.valid(), "recovery_commitment is not allowed before HF-PQ1" );
+      }
    }
    void operator()(const graphene::chain::transfer_operation& op) const {
       if( !HARDFORK_PQ1_PASSED(block_time) )
@@ -372,6 +379,9 @@ struct proposal_operation_hardfork_visitor
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
    void operator()(const graphene::chain::witness_update_pq_keys_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::recovery_commitment_confirm_operation&) const {
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
 

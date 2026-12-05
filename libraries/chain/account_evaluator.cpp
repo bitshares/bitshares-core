@@ -143,8 +143,14 @@ void_result account_create_evaluator::do_evaluate( const account_create_operatio
    verify_account_votes( d, op.options );
    if( op.options.extensions.value.memo_pq_key.valid() )
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
-   pq_check_new_authority( d, op.owner, "owner" );    // BSIP PQ-F section 1.1
+   if( op.extensions.value.recovery_commitment.valid() )
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "recovery_commitment is not allowed before HF-PQ1" );
+   // BSIP PQ-F sections 1.1 and 1.2 (a commitment set here is unconfirmed: no light profile)
+   pq_check_new_authority( d, op.owner, "owner" );
    pq_check_new_authority( d, op.active, "active" );
+   if( HARDFORK_PQ2_PASSED( d.head_block_time() ) )
+      FC_ASSERT( op.extensions.value.recovery_commitment.valid(),
+                 "New accounts need a recovery commitment after HF-PQ2 (BSIP PQ-F section 1.2)" );
 
    auto& acnt_indx = d.get_index_type<account_index>();
    if( op.name.size() )
@@ -197,6 +203,8 @@ object_id_type account_create_evaluator::do_apply( const account_create_operatio
          obj.name             = o.name;
          obj.owner            = o.owner;
          obj.active           = o.active;
+         if( o.extensions.value.recovery_commitment.valid() )
+            obj.recovery_commitment = *o.extensions.value.recovery_commitment;   // unconfirmed
          obj.options          = o.options;
          obj.num_committee_voted = o.options.num_committee_voted();
          obj.statistics = d.create<account_statistics_object>([&obj](account_statistics_object& s){
@@ -286,10 +294,12 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "owner_change_delay is not allowed before HF-PQ1" );
    if( o.new_options.valid() && o.new_options->extensions.value.memo_pq_key.valid() )
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
+   if( o.extensions.value.recovery_commitment.valid() )
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "recovery_commitment is not allowed before HF-PQ1" );
    if( o.owner.valid() )
       pq_check_new_authority( d, *o.owner, "owner" );    // BSIP PQ-F section 1.1
-   if( o.active.valid() )
-      pq_check_new_authority( d, *o.active, "active" );
+   if( o.active.valid() )   // ... or the light profile of PQ-D section 9
+      pq_check_new_active_authority( d, *acnt, *o.active, o.owner.valid() ? *o.owner : acnt->owner );
 
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
@@ -338,6 +348,12 @@ void_result account_update_evaluator::do_apply( const account_update_operation& 
       }
       if( o.extensions.value.owner_change_delay.valid() )
          a.owner_change_delay = *o.extensions.value.owner_change_delay;
+      if( o.extensions.value.recovery_commitment.valid() )
+      {
+         // PQ-D section 1: set by the owner itself, so confirmed (all zero clears it)
+         a.recovery_commitment = *o.extensions.value.recovery_commitment;
+         a.recovery_confirmed = is_set( a.recovery_commitment );
+      }
       if( o.extensions.value.active_special_authority.valid() )
       {
          a.active_special_authority = *(o.extensions.value.active_special_authority);

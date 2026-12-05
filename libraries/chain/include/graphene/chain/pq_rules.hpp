@@ -30,6 +30,7 @@ namespace graphene { namespace chain {
    class database;
    class proposal_object;
    class witness_object;
+   class account_object;
 
    /// PQ-B section 3: review period of the fast path for disabling lattice schemes
    /// (open, plan section 13 Q3)
@@ -73,6 +74,15 @@ namespace graphene { namespace chain {
    /// BSIP PQ-F section 1.1: after HF-PQ2 a new owner or active authority must be dual-family
    /// (PQ-A section 6). @p what names the authority in the error message.
    void pq_check_new_authority( const database& db, const protocol::authority& auth, const char* what );
+
+   /// BSIP PQ-D section 9: an active authority of ML-DSA-65 keys only
+   bool is_light_profile_authority( const protocol::authority& auth );
+
+   /// BSIP PQ-F section 1.1 for a new active authority of @p account: dual-family, or the light
+   /// profile (PQ-D section 9) if the account has a confirmed recovery commitment and
+   /// @p owner_after is dual-family
+   void pq_check_new_active_authority( const database& db, const account_object& account,
+                                       const protocol::authority& active, const protocol::authority& owner_after );
 
    /// BSIP PQ-F section 1.3: @p w has a signing key of every post-quantum family that still has
    /// a scheme not in @p disabled

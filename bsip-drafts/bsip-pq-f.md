@@ -120,7 +120,11 @@ bitshares-core implements the following behind placeholder times (`HARDFORK_PQ2_
   `success = false`) and proposals with an ECDSA key approval are removed.
 - §2.6: from HF-PQ3, memo keys and memos with an ECDH component are rejected.
 
-Not implemented: §1.1 light profile and §1.2 recovery commitments (need PQ-D), §2.5 history
+- §1.1 light profile and §1.2: from HF-PQ2 new accounts need a recovery commitment
+  (PQ-D §1), and an ML-DSA-65-only active authority is accepted under the conditions of
+  PQ-D §9.
+
+Not implemented: §2.5 history
 anchor check (PQ-C §6), §2.7 genesis claim deadline (ECDSA claims already fail under §2.1),
 the block-level part of the sunset (block headers still carry an ECDSA witness signature
 next to the required post-quantum signatures), memo v2 for operations other than

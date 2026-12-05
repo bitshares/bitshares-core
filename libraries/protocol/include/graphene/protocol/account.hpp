@@ -30,6 +30,7 @@
 #include <graphene/protocol/special_authority.hpp>
 #include <graphene/protocol/vote.hpp>
 #include <graphene/protocol/pq_memo.hpp>
+#include <graphene/protocol/pq_recovery.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -95,6 +96,9 @@ namespace graphene { namespace protocol {
          optional< special_authority > owner_special_authority;
          optional< special_authority > active_special_authority;
          optional< buyback_account_options > buyback_options;
+         /// BSIP PQ-D section 1, from HF-PQ1: hidden recovery key commitment, inactive until
+         /// the account confirms it (recovery_commitment_confirm_operation)
+         optional< pq_recovery_commitment_type > recovery_commitment;
       };
 
       struct fee_params_t
@@ -153,6 +157,9 @@ namespace graphene { namespace protocol {
          /// (at least the chain floor applies). Raising takes effect immediately, lowering is
          /// itself an owner change. Needs the owner authority.
          optional< uint32_t >          owner_change_delay;
+         /// BSIP PQ-D section 1, from HF-PQ1: set (or, all zero, clear) the recovery key
+         /// commitment. An owner change; confirmed when applied.
+         optional< pq_recovery_commitment_type > recovery_commitment;
       };
 
       struct fee_params_t
@@ -180,7 +187,8 @@ namespace graphene { namespace protocol {
 
       bool is_owner_update()const
       { return owner || extensions.value.owner_special_authority.valid()
-                     || extensions.value.owner_change_delay.valid(); }
+                     || extensions.value.owner_change_delay.valid()
+                     || extensions.value.recovery_commitment.valid(); }
 
       void get_required_owner_authorities( flat_set<account_id_type>& a )const
       { if( is_owner_update() ) a.insert( account ); }
@@ -299,7 +307,7 @@ FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_w
 FC_REFLECT_ENUM( graphene::protocol::account_whitelist_operation::account_listing,
                 (no_listing)(white_listed)(black_listed)(white_and_black_listed))
 
-FC_REFLECT(graphene::protocol::account_create_operation::ext, (null_ext)(owner_special_authority)(active_special_authority)(buyback_options) )
+FC_REFLECT(graphene::protocol::account_create_operation::ext, (null_ext)(owner_special_authority)(active_special_authority)(buyback_options)(recovery_commitment) )
 FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_create_operation::ext>)
 FC_REFLECT( graphene::protocol::account_create_operation,
             (fee)(registrar)
@@ -308,7 +316,7 @@ FC_REFLECT( graphene::protocol::account_create_operation,
           )
 
 FC_REFLECT(graphene::protocol::account_update_operation::ext,
-           (null_ext)(owner_special_authority)(active_special_authority)(owner_change_delay) )
+           (null_ext)(owner_special_authority)(active_special_authority)(owner_change_delay)(recovery_commitment) )
 FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_update_operation::ext>)
 FC_REFLECT( graphene::protocol::account_update_operation,
             (fee)(account)(owner)(active)(new_options)(extensions)

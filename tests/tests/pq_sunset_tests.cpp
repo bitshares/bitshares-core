@@ -186,6 +186,8 @@ BOOST_AUTO_TEST_CASE( dual_family_authorities_after_pq2 )
    create.name = "pq2-dual";
    create.owner = dual_family_authority();
    create.active = dual_family_authority();
+   create.extensions.value.recovery_commitment = pq_recovery_commitment_type();
+   create.extensions.value.recovery_commitment->data()[0] = 1;   // PQ-F section 1.2 (see pq_recovery_tests)
    push_unsigned( create );
    BOOST_CHECK( db.get_index_type<account_index>().indices().get<by_name>().count( "pq2-dual" ) == 1 );
    generate_block();
