@@ -132,7 +132,36 @@ unaffected.
 
 # Reference implementation status
 
-Not implemented. `fc::pq::sha3_256` provides the hash.
+Sections 1 to 5 are implemented in bitshares-core behind the placeholder `HARDFORK_PQ1_TIME`:
+
+- `pq_classify_change` (`graphene/chain/pq_rules.hpp`) decides which operations are delayed:
+  owner changes (owner authority, `owner_special_authority`, lowering `owner_change_delay`) by
+  `max(30 d, owner_change_delay)`; active authority, `active_special_authority`, `memo_key`,
+  witness signing key, `custom_authority_create/update`, `withdraw_permission_create/update`
+  by 48 h. An `account_update_operation` that also changes other fields (for example votes)
+  is delayed as a whole.
+- `database::pq_apply_or_defer` evaluates a delayed operation and charges its fee at
+  submission (top level and inside executed proposals), then stores it in
+  `pending_authority_change_object` (1.23.x) with a zero fee. `pending_change_fee` is
+  therefore the fee of the delayed operation itself; no extra fee is charged *(open)*.
+- `database::process_pending_authority_changes` applies due changes in block processing (both
+  conditions of section 4), with a full re-evaluation; a change that is no longer valid fails
+  without effect. It emits `pending_change_executed_operation` (virtual, op 80) with a
+  `success` flag.
+- `pending_change_cancel_operation` (op 79) needs the account's owner authority.
+- Limits of section 3 and the exemptions of section 5 (special accounts, canary accounts).
+- The account extension `owner_change_delay` (at most 365 days, needs the owner authority).
+- `signed_by_ecdsa_only` is set from the submitting transaction (true unless it carries a
+  post-quantum signature; always true for changes from proposals).
+- Database API `get_pending_authority_changes`, CLI wallet `pq_get_pending_changes` and
+  `pq_cancel_pending_change`.
+
+Tests: `chain_test` suite `pq_delay_tests`.
+
+Not implemented: the history anchor (section 6: the Merkle root is simple, but the anchor
+block needs witness PQ signing keys and the state hash needs a companion specification) and
+the liveness rules (section 7, need witness PQ signing keys). `fc::pq::sha3_256` provides
+the hash.
 
 # Copyright
 

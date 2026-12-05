@@ -45,6 +45,21 @@ namespace graphene { namespace chain {
    /// The parameters a committee proposal is compared against: the pending ones if any
    const protocol::chain_parameters& pq_parameters_in_force( const database& db );
 
+   /// BSIP PQ-C sections 1, 2 and 5: an operation that is delayed instead of applied
+   struct pq_delayed_change
+   {
+      account_id_type account;     ///< the account whose authority changes
+      uint32_t        delay = 0;   ///< seconds
+      bool            is_owner = false;
+   };
+
+   /// The delay of @p op, or nothing if it applies immediately (before HF-PQ1, other operations,
+   /// exempt accounts)
+   fc::optional<pq_delayed_change> pq_classify_change( const database& db, const protocol::operation& op );
+
+   /// PQ-C section 4: blocks that must follow the submission, ceil(0.9 * delay / block_interval)
+   uint32_t pq_min_blocks_for_delay( uint32_t delay, uint8_t block_interval );
+
    /// PQ-B section 3: at least 2/3 of the active witnesses and 2/3 of the active committee members
    /// approved @p proposal (with their accounts)
    bool has_pq_fast_path_approvals( const database& db, const proposal_object& proposal );

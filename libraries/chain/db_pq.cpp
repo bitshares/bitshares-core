@@ -39,6 +39,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/transaction_evaluation_state.hpp>
 #include <graphene/chain/committee_member_object.hpp>
+#include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/witness_object.hpp>
@@ -175,6 +176,170 @@ void database::pq_detect_canary( const transaction_evaluation_state& eval_state,
       push_applied_operation( vop );
       wlog( "Canary ${c} claimed by transaction ${t}; effect at block ${b}",
             ("c", canary)("t", vop.trx_id)("b", effective) );
+   }
+}
+
+namespace {
+   struct classify_visitor
+   {
+      typedef fc::optional<pq_delayed_change> result_type;
+      const database& db;
+
+      result_type spending( account_id_type a )const
+      {
+         pq_delayed_change c;
+         c.account = a;
+         c.delay = GRAPHENE_PQ_SPENDING_CHANGE_DELAY;
+         return c;
+      }
+
+      template<typename Op>
+      result_type operator()( const Op& )const { return {}; }
+
+      result_type operator()( const account_update_operation& op )const
+      {
+         const account_object& acct = op.account( db );
+         const auto& ext = op.extensions.value;
+         bool owner = op.owner.valid() || ext.owner_special_authority.valid();
+         if( ext.owner_change_delay.valid() && *ext.owner_change_delay < acct.owner_change_delay )
+            owner = true;   // lowering the delay is itself an owner change
+         if( owner )
+         {
+            pq_delayed_change c;
+            c.account = op.account;
+            c.delay = std::max<uint32_t>( GRAPHENE_PQ_MIN_OWNER_CHANGE_DELAY, acct.owner_change_delay );
+            c.is_owner = true;
+            return c;
+         }
+         if( op.active.valid() || ext.active_special_authority.valid()
+             || ( op.new_options.valid() && op.new_options->memo_key != acct.options.memo_key ) )
+            return spending( op.account );
+         return {};   // votes, raising owner_change_delay: immediate
+      }
+      result_type operator()( const witness_update_operation& op )const
+      { return op.new_signing_key.valid() ? spending( op.witness_account ) : result_type(); }
+      result_type operator()( const custom_authority_create_operation& op )const { return spending( op.account ); }
+      result_type operator()( const custom_authority_update_operation& op )const { return spending( op.account ); }
+      result_type operator()( const withdraw_permission_create_operation& op )const
+      { return spending( op.withdraw_from_account ); }
+      result_type operator()( const withdraw_permission_update_operation& op )const
+      { return spending( op.withdraw_from_account ); }
+   };
+
+   struct zero_fee_visitor
+   {
+      typedef void result_type;
+      template<typename Op>
+      void operator()( Op& op )const { op.fee = asset(); }
+   };
+}
+
+fc::optional<pq_delayed_change> pq_classify_change( const database& db, const operation& op )
+{
+   if( !HARDFORK_PQ1_PASSED( db.head_block_time() ) )
+      return {};
+   auto change = op.visit( classify_visitor{ db } );
+   if( !change.valid() )
+      return change;
+   // Section 5: special accounts (committee, witness, relaxed committee, null, temp, proxy) and
+   // canary accounts are exempt
+   if( change->account.instance.value <= GRAPHENE_PROXY_TO_SELF_ACCOUNT.instance.value
+       || db.get_global_properties().pq_state.canary_accounts.count( change->account ) )
+      return {};
+   return change;
+}
+
+uint32_t pq_min_blocks_for_delay( uint32_t delay, uint8_t block_interval )
+{
+   FC_ASSERT( block_interval > 0 );
+   const uint64_t num = uint64_t( delay ) * 9;
+   const uint64_t den = uint64_t( block_interval ) * 10;
+   return static_cast<uint32_t>( ( num + den - 1 ) / den );
+}
+
+operation_result database::pq_apply_or_defer( transaction_evaluation_state& eval_state, const operation& op,
+                                              bool is_virtual )
+{ try {
+   const auto change = pq_classify_change( *this, op );
+   if( !change.valid() )
+      return apply_operation( eval_state, op, is_virtual );
+
+   // Section 3: at most 1 pending owner change and 4 other pending changes per account
+   const auto& by_acct = get_index_type<pending_authority_change_index>().indices().get<by_account>();
+   uint32_t owner_changes = 0;
+   uint32_t other_changes = 0;
+   for( auto itr = by_acct.lower_bound( change->account );
+        itr != by_acct.end() && itr->account == change->account; ++itr )
+      ++( itr->is_owner_change ? owner_changes : other_changes );
+   if( change->is_owner )
+      FC_ASSERT( owner_changes < GRAPHENE_PQ_MAX_PENDING_OWNER_CHANGES,
+                 "Account ${a} already has a pending owner change", ("a", change->account) );
+   else
+      FC_ASSERT( other_changes < GRAPHENE_PQ_MAX_PENDING_OTHER_CHANGES,
+                 "Account ${a} already has ${n} pending authority changes", ("a", change->account)
+                 ("n", other_changes) );
+
+   const auto which = op.which();
+   FC_ASSERT( which >= 0 && size_t( which ) < _operation_evaluators.size() && _operation_evaluators[ which ],
+              "No registered evaluator for operation ${op}", ("op", op) );
+   const auto op_id = push_applied_operation( op, is_virtual );
+   _operation_evaluators[ which ]->evaluate_deferred( eval_state, op );   // checks and pays the fee
+
+   bool ecdsa_only = true;
+   if( !eval_state._is_proposed_trx && eval_state._trx != nullptr )
+      for( const auto& s : eval_state._trx->v2_signatures )
+         if( s.is_type<pq_signature>() )
+            ecdsa_only = false;
+
+   operation stored = op;
+   stored.visit( zero_fee_visitor() );
+   const uint32_t submitted_block = head_block_num() + 1;
+   const auto& obj = create<pending_authority_change_object>( [&]( pending_authority_change_object& o ) {
+      o.account = change->account;
+      o.op = stored;
+      o.submitted_time = head_block_time();
+      o.submitted_block = submitted_block;
+      o.effective_time = head_block_time() + change->delay;
+      o.effective_block_num = submitted_block
+            + pq_min_blocks_for_delay( change->delay, get_global_properties().parameters.block_interval );
+      o.is_owner_change = change->is_owner;
+      o.signed_by_ecdsa_only = ecdsa_only;
+   } );
+
+   const operation_result result = object_id_type( obj.id );
+   set_applied_operation_result( op_id, result );
+   return result;
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void database::process_pending_authority_changes()
+{
+   const auto& idx = get_index_type<pending_authority_change_index>().indices().get<by_effective_time>();
+   vector<pending_authority_change_id_type> due;
+   for( auto itr = idx.begin(); itr != idx.end() && itr->effective_time <= head_block_time(); ++itr )
+      if( itr->effective_block_num <= head_block_num() )   // section 4: halt-safe
+         due.push_back( itr->get_id() );
+
+   for( const auto& id : due )
+   {
+      const auto& c = id( *this );
+      pending_change_executed_operation vop;
+      vop.account = c.account;
+      vop.change = id;
+      const operation delayed = c.op;
+      remove( c );
+
+      transaction_evaluation_state es( this );
+      es.skip_fee_schedule_check = true;   // the fee was paid at submission
+      try
+      {
+         try_push_virtual_operation( es, delayed );
+         vop.success = true;
+      }
+      catch( const fc::exception& e )
+      {
+         wlog( "Pending authority change ${id} failed when due: ${e}", ("id", id)("e", e.to_detail_string()) );
+      }
+      push_applied_operation( vop );
    }
 }
 

@@ -468,4 +468,22 @@ transaction_id_type wallet_api::broadcast_transaction_v2( const signed_transacti
    return tx.id();
 }
 
+vector<pending_authority_change_object> wallet_api::pq_get_pending_changes( const string& account )const
+{
+   return my->_remote_db->get_pending_authority_changes( account );
+}
+
+signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
+                                                         pending_authority_change_id_type change, bool broadcast )
+{ try {
+   pending_change_cancel_operation op;
+   op.account = my->get_account( account ).get_id();
+   op.change = change;
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(change)(broadcast) ) }
+
 } } // graphene::wallet

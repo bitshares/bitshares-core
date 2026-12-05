@@ -37,6 +37,7 @@
 #include <graphene/chain/operation_history_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/ticket_object.hpp>
+#include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/witness_object.hpp>
 
@@ -1457,6 +1458,18 @@ class database_api
             const optional<uint32_t>& limit = optional<uint32_t>(),
             const optional<ticket_id_type>& start_id = optional<ticket_id_type>() )const;
 
+      /////////////////////////////////////
+      // Post-quantum (BSIP PQ-C)        //
+      /////////////////////////////////////
+
+      /**
+       * @brief Get the pending (delayed) authority changes of an account (at most 5)
+       * @param account_name_or_id name or ID of the account
+       * @return The pending changes, oldest first
+       */
+      vector<pending_authority_change_object> get_pending_authority_changes(
+            const std::string& account_name_or_id )const;
+
 private:
       std::shared_ptr< database_api_impl > my;
 };
@@ -1616,4 +1629,7 @@ FC_API(graphene::app::database_api,
    // Tickets
    (list_tickets)
    (get_tickets_by_account)
+
+   // Post-quantum
+   (get_pending_authority_changes)
 )

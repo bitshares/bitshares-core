@@ -140,6 +140,10 @@ namespace graphene { namespace protocol {
          optional< void_t >            null_ext;
          optional< special_authority > owner_special_authority;
          optional< special_authority > active_special_authority;
+         /// BSIP PQ-C section 1, from HF-PQ1: the account's owner change delay in seconds
+         /// (at least the chain floor applies). Raising takes effect immediately, lowering is
+         /// itself an owner change. Needs the owner authority.
+         optional< uint32_t >          owner_change_delay;
       };
 
       struct fee_params_t
@@ -166,7 +170,8 @@ namespace graphene { namespace protocol {
       share_type calculate_fee( const fee_params_t& k )const;
 
       bool is_owner_update()const
-      { return owner || extensions.value.owner_special_authority.valid(); }
+      { return owner || extensions.value.owner_special_authority.valid()
+                     || extensions.value.owner_change_delay.valid(); }
 
       void get_required_owner_authorities( flat_set<account_id_type>& a )const
       { if( is_owner_update() ) a.insert( account ); }
@@ -291,7 +296,8 @@ FC_REFLECT( graphene::protocol::account_create_operation,
             (name)(owner)(active)(options)(extensions)
           )
 
-FC_REFLECT(graphene::protocol::account_update_operation::ext, (null_ext)(owner_special_authority)(active_special_authority) )
+FC_REFLECT(graphene::protocol::account_update_operation::ext,
+           (null_ext)(owner_special_authority)(active_special_authority)(owner_change_delay) )
 FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_update_operation::ext>)
 FC_REFLECT( graphene::protocol::account_update_operation,
             (fee)(account)(owner)(active)(new_options)(extensions)

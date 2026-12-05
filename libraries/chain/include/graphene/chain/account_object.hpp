@@ -286,6 +286,9 @@ namespace graphene { namespace chain {
          uint32_t       creation_block_num = 0;
          /// The time when the account was created
          time_point_sec creation_time;
+         /// BSIP PQ-C section 1: the account's owner change delay in seconds (the chain floor
+         /// GRAPHENE_PQ_MIN_OWNER_CHANGE_DELAY applies if larger)
+         uint32_t owner_change_delay = 0;
 
          bool has_special_authority()const
          {

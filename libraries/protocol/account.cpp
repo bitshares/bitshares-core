@@ -235,9 +235,14 @@ void account_update_operation::validate()const
       || new_options.valid()
       || extensions.value.owner_special_authority.valid()
       || extensions.value.active_special_authority.valid()
+      || extensions.value.owner_change_delay.valid()
       );
 
    FC_ASSERT( has_action );
+
+   if( extensions.value.owner_change_delay.valid() )
+      FC_ASSERT( *extensions.value.owner_change_delay <= GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY,
+                 "owner_change_delay may not exceed ${max} seconds", ("max", GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY) );
 
    if( owner )
    {

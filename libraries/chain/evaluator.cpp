@@ -48,6 +48,15 @@ database& generic_evaluator::db()const { return trx_state->db(); }
       return result;
    } FC_CAPTURE_AND_RETHROW() }
 
+   operation_result generic_evaluator::start_evaluate_deferred( transaction_evaluation_state& eval_state,
+                                                                const operation& op )
+   { try {
+      trx_state = &eval_state;
+      evaluate( op );
+      apply_fee_only( op );
+      return void_result();
+   } FC_CAPTURE_AND_RETHROW() }
+
    void generic_evaluator::prepare_fee(account_id_type account_id, asset fee)
    {
       const database& d = db();

@@ -277,6 +277,9 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
    if( o.new_options.valid() )
       verify_account_votes( d, *o.new_options );
 
+   if( o.extensions.value.owner_change_delay.valid() )
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "owner_change_delay is not allowed before HF-PQ1" );
+
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
 
@@ -322,6 +325,8 @@ void_result account_update_evaluator::do_apply( const account_update_operation& 
          a.owner_special_authority = *(o.extensions.value.owner_special_authority);
          a.top_n_control_flags = 0;
       }
+      if( o.extensions.value.owner_change_delay.valid() )
+         a.owner_change_delay = *o.extensions.value.owner_change_delay;
       if( o.extensions.value.active_special_authority.valid() )
       {
          a.active_special_authority = *(o.extensions.value.active_special_authority);

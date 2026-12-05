@@ -354,7 +354,7 @@ processed_transaction database::push_proposal(const proposal_object& proposal)
       for( auto& op : proposal.proposed_transaction.operations )
       {
          pq_check_operation_allowed( op );
-         eval_state.operation_results.emplace_back(apply_operation(eval_state, op)); // This is a virtual operation
+         eval_state.operation_results.emplace_back(pq_apply_or_defer(eval_state, op, true)); // a virtual operation
          pq_detect_canary( eval_state, op );
       }
       // Make sure there is no unpaid samet fund debt
@@ -671,6 +671,7 @@ void database::_apply_block( const signed_block& next_block )
 
    process_tickets();
    process_pq_canaries(); // BSIP PQ-B section 5.3
+   process_pending_authority_changes(); // BSIP PQ-C section 3
 
    // Are we at the maintenance interval?
    if( maint_needed )
@@ -813,7 +814,7 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    {
       _current_virtual_op = 0;
       pq_check_operation_allowed( op );
-      eval_state.operation_results.emplace_back(apply_operation(eval_state, op, false)); // This is NOT a virtual op
+      eval_state.operation_results.emplace_back(pq_apply_or_defer(eval_state, op, false)); // This is NOT a virtual op
       pq_detect_canary( eval_state, op );
       ++_current_op_in_trx;
    }

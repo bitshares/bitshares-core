@@ -21,6 +21,7 @@
 #include <graphene/chain/liquidity_pool_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
+#include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/impacted.hpp>
 #include <graphene/chain/hardfork.hpp>
 
@@ -399,6 +400,14 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.canary_account );
    }
+   void operator()( const pending_change_cancel_operation& op )
+   {
+      _impacted.insert( op.account );
+   }
+   void operator()( const pending_change_executed_operation& op )
+   {
+      _impacted.insert( op.account );
+   }
 };
 
 } // namespace detail
@@ -513,6 +522,10 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
            const auto* aobj = dynamic_cast<const credit_deal_object*>( obj );
            accounts.insert( aobj->offer_owner );
            accounts.insert( aobj->borrower );
+           break;
+        } case pending_authority_change_object_type:{
+           const auto* aobj = dynamic_cast<const pending_authority_change_object*>( obj );
+           accounts.insert( aobj->account );
            break;
         }
         // Do not have a default fallback so that there will be a compiler warning when a new type is added

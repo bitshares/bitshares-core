@@ -37,6 +37,7 @@
 #include <graphene/protocol/liquidity_pool.hpp>
 #include <graphene/protocol/market.hpp>
 #include <graphene/protocol/pq_canary.hpp>
+#include <graphene/protocol/pq_pending_change.hpp>
 #include <graphene/protocol/proposal.hpp>
 #include <graphene/protocol/samet_fund.hpp>
 #include <graphene/protocol/ticket.hpp>
@@ -132,7 +133,9 @@ namespace graphene { namespace protocol {
             /* 75 */ liquidity_pool_update_operation,
             /* 76 */ credit_deal_update_operation,
             /* 77 */ limit_order_update_operation,
-            /* 78 */ canary_triggered_operation        // VIRTUAL
+            /* 78 */ canary_triggered_operation,       // VIRTUAL
+            /* 79 */ pending_change_cancel_operation,
+            /* 80 */ pending_change_executed_operation // VIRTUAL
          >;
 
    /**

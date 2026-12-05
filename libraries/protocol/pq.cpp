@@ -24,6 +24,7 @@
 #include <graphene/protocol/pq.hpp>
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/pq_canary.hpp>
+#include <graphene/protocol/pq_pending_change.hpp>
 
 #include <fc/io/raw.hpp>
 #include <fc/uint128.hpp>
@@ -305,6 +306,11 @@ namespace {
    };
 }
 
+void pending_change_cancel_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
+}
+
 bool is_value_moving_operation( const operation& op )
 {
    return op.visit( value_moving_visitor() );
@@ -313,6 +319,9 @@ bool is_value_moving_operation( const operation& op )
 } } // graphene::protocol
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::canary_triggered_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_cancel_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_cancel_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pending_change_executed_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

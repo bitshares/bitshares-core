@@ -750,6 +750,11 @@ namespace graphene { namespace chain {
          void pq_check_operation_allowed( const operation& op )const;
          /// Records a canary claim if @p op required a canary account's authority
          void pq_detect_canary( const transaction_evaluation_state& eval_state, const operation& op );
+         /// PQ-C: applies @p op, or stores it as a pending authority change (fee paid now)
+         operation_result pq_apply_or_defer( transaction_evaluation_state& eval_state, const operation& op,
+                                             bool is_virtual );
+         /// PQ-C: applies the pending authority changes that are due
+         void process_pending_authority_changes();
 
          void update_global_dynamic_data( const signed_block& b, const uint32_t missed_blocks );
          void update_signing_witness(const witness_object& signing_witness, const signed_block& new_block);

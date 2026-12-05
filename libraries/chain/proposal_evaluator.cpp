@@ -181,6 +181,10 @@ struct proposal_operation_hardfork_visitor
                    "Unable to set pq_options before HF-PQ1");
          FC_ASSERT(!op.new_parameters.current_fees->exists<canary_triggered_operation>(),
                    "Unable to define fees for canary_triggered_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<pending_change_cancel_operation>(),
+                   "Unable to define fees for pending_change_cancel_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<pending_change_executed_operation>(),
+                   "Unable to define fees for pending_change_executed_operation before HF-PQ1");
       }
       else {
          // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
@@ -341,6 +345,16 @@ struct proposal_operation_hardfork_visitor
    }
    void operator()(const graphene::chain::blind_transfer_operation&) const {
       FC_ASSERT( !HARDFORK_PQ1_PASSED(block_time), "blind_transfer is disabled after HF-PQ1" );
+   }
+
+   // BSIP PQ-C
+   void operator()(const graphene::chain::account_update_operation& op) const {
+      if( !HARDFORK_PQ1_PASSED(block_time) )
+         FC_ASSERT( !op.extensions.value.owner_change_delay.valid(),
+                    "owner_change_delay is not allowed before HF-PQ1" );
+   }
+   void operator()(const graphene::chain::pending_change_cancel_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
 
    // loop and self visit in proposals

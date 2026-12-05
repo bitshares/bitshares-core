@@ -3033,6 +3033,17 @@ vector<ticket_object> database_api::get_tickets_by_account(
                                   idx, limit, start_id, account );
 }
 
+vector<pending_authority_change_object> database_api::get_pending_authority_changes(
+            const std::string& account_name_or_id )const
+{
+   const account_id_type account = my->get_account_from_string( account_name_or_id )->get_id();
+   const auto& idx = my->_db.get_index_type<pending_authority_change_index>().indices().get<by_account>();
+   vector<pending_authority_change_object> result;
+   for( auto itr = idx.lower_bound( account ); itr != idx.end() && itr->account == account; ++itr )
+      result.push_back( *itr );
+   return result;
+}
+
 //////////////////////////////////////////////////////////////////////
 //                                                                  //
 // Private methods                                                  //

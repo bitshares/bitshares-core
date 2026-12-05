@@ -982,6 +982,23 @@ class wallet_api
        */
       transaction_id_type broadcast_transaction_v2( const signed_transaction_v2& tx )const;
 
+      /** List the pending (delayed) authority changes of an account (BSIP PQ-C, from HF-PQ1).
+       *
+       * @param account the name or id of the account
+       * @return the pending changes with their effective time and block
+       */
+      vector<pending_authority_change_object> pq_get_pending_changes( const string& account )const;
+
+      /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
+       *
+       * @param account the name or id of the account
+       * @param change the id of the pending change (1.23.x)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_cancel_pending_change( const string& account, pending_authority_change_id_type change,
+                                                   bool broadcast );
+
       /** Sign a message using an account's memo key. The signature is generated as in
        *    https://github.com/xeroc/python-graphenelib/blob/d9634d74/graphenecommon/message.py#L64 .
        *
@@ -2125,6 +2142,8 @@ FC_API( graphene::wallet::wallet_api,
         (pq_sign_transaction_v2)
         (pq_sign_builder_transaction_v2)
         (broadcast_transaction_v2)
+        (pq_get_pending_changes)
+        (pq_cancel_pending_change)
         (sign_message)
         (verify_message)
         (verify_signed_message)

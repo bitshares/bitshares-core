@@ -321,6 +321,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::account_object,
                     (top_n_control_flags)
                     (allowed_assets)
                     (creation_block_num)(creation_time)
+                    (owner_change_delay)
                     )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::account_balance_object,

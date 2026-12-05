@@ -43,6 +43,9 @@ namespace graphene { namespace chain {
 
       virtual int get_type()const = 0;
       virtual operation_result start_evaluate(transaction_evaluation_state& eval_state, const operation& op, bool apply);
+      /// BSIP PQ-C: evaluates @p op and pays its fee without applying it (the operation is
+      /// applied later, when its delay has passed)
+      virtual operation_result start_evaluate_deferred(transaction_evaluation_state& eval_state, const operation& op);
 
       /**
        * @note derived classes should ASSUME that the default validation that is
@@ -51,6 +54,8 @@ namespace graphene { namespace chain {
        */
       virtual operation_result evaluate(const operation& op) = 0;
       virtual operation_result apply(const operation& op) = 0;
+      /// Pays the fee prepared by evaluate() without applying the operation
+      virtual void apply_fee_only(const operation& op) = 0;
 
       /**
        * Routes the fee to where it needs to go.  The default implementation
@@ -125,6 +130,7 @@ namespace graphene { namespace chain {
    public:
       virtual ~op_evaluator(){}
       virtual operation_result evaluate(transaction_evaluation_state& eval_state, const operation& op, bool apply) = 0;
+      virtual operation_result evaluate_deferred(transaction_evaluation_state& eval_state, const operation& op) = 0;
    };
 
    template<typename T>
@@ -135,6 +141,12 @@ namespace graphene { namespace chain {
       {
          T eval;
          return eval.start_evaluate(eval_state, op, apply);
+      }
+      virtual operation_result evaluate_deferred(transaction_evaluation_state& eval_state,
+                                                 const operation& op) override
+      {
+         T eval;
+         return eval.start_evaluate_deferred(eval_state, op);
       }
    };
 
@@ -178,6 +190,14 @@ namespace graphene { namespace chain {
          db_adjust_balance(op.fee_payer(), -fee_from_account);
 
          return result;
+      }
+
+      virtual void apply_fee_only(const operation& o) final override
+      {
+         const auto& op = o.get<typename DerivedEvaluator::operation_type>();
+         convert_fee();
+         pay_fee();
+         db_adjust_balance(op.fee_payer(), -fee_from_account);
       }
    };
 } }

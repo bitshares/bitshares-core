@@ -876,14 +876,23 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     parameter updates cannot re-enable it), or, for the secp256k1 canary, the emergency
     ECDSA sunset for transactions starts (v1 transactions and ECDSA entries are rejected).
     While both families are disabled, value-moving operations are frozen.
+  - PQ-C §1–5 delayed authority changes: owner changes wait `max(30 d, owner_change_delay)`,
+    active / memo key / witness signing key / custom authority / withdraw permission changes
+    wait 48 h, both halt-safe (time and 90 % of the blocks). The fee is paid at submission;
+    pending changes (`pending_authority_change_object`, 1.23.x) can be cancelled with the
+    owner authority (`pending_change_cancel_operation`, op 79) and are applied in block
+    processing (`pending_change_executed_operation`, virtual, op 80). Limits 1 owner + 4
+    other per account; special and canary accounts are exempt. Database API
+    `get_pending_authority_changes`, CLI wallet `pq_get_pending_changes`,
+    `pq_cancel_pending_change`.
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
-    `pq_chain_v2_tests`, `pq_governance_tests` and
+    `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
-  - Not done yet: witness PQ signing keys (v2 blocks), owner-change delays and the history
-    anchor (PQ-C), the 72 h delays of PQ-B §4 for accounts that lost a family, the block
+  - Not done yet: witness PQ signing keys (v2 blocks), the history anchor and liveness
+    rules (PQ-C §6–7, need witness PQ keys), the 72 h delays of PQ-B §4 for accounts that lost a family, the block
     signing part of the emergency ECDSA sunset (needs witness PQ keys), parallel signature
     pre-computation for v2 transactions in blocks.
 

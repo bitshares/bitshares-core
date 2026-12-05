@@ -64,6 +64,10 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     (`database::pq_detect_canary`), called for top-level and proposed operations. Canary
     state lives in `global_property_object::pq_state`; changing object layouts needs a
     `GRAPHENE_CURRENT_DB_VERSION` bump.
+  - PQ-C delays: operations that run through `_apply_transaction` or `push_proposal` go
+    through `database::pq_apply_or_defer`. Chain-internal operations
+    (`try_push_virtual_operation`) are never delayed. A new operation that changes spending
+    power must be added to `pq_classify_change` (`libraries/chain/db_pq.cpp`).
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
 
