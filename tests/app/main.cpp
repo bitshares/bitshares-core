@@ -282,6 +282,17 @@ BOOST_AUTO_TEST_CASE( three_node_network )
       BOOST_CHECK_EQUAL(std::string(app1.p2p_node()->get_connected_peers().front().host.get_address()), "127.0.0.1");
       BOOST_TEST_MESSAGE( "app1 and app2 successfully connected" );
 
+      // Both nodes offer the post-quantum handshake (default), so the session is hybrid in both
+      // directions and the peer's post-quantum identity is known. Everything below (transaction,
+      // block, sync) then runs over the hybrid keys.
+      auto pq_session_of = []( const graphene::net::peer_status& p ) {
+         auto itr = p.info.find( "pq_session" );
+         return itr == p.info.end() ? std::string() : itr->value().as_string();
+      };
+      BOOST_CHECK_EQUAL( pq_session_of( app1.p2p_node()->get_connected_peers().front() ), "hybrid" );
+      BOOST_CHECK_EQUAL( pq_session_of( app2.p2p_node()->get_connected_peers().front() ), "hybrid" );
+      BOOST_CHECK( app1.p2p_node()->get_connected_peers().front().info.contains( "pq_identity" ) );
+
       std::shared_ptr<chain::database> db1 = app1.chain_database();
       std::shared_ptr<chain::database> db2 = app2.chain_database();
 
@@ -379,6 +390,9 @@ BOOST_AUTO_TEST_CASE( three_node_network )
       fc::set_option( cfg3, "genesis-json", genesis_file );
       fc::set_option( cfg3, "seed-nodes", app3_seed_nodes_str );
       fc::set_option( cfg3, "p2p-accept-incoming-connections", false );
+      // app3 behaves like a node without post-quantum support: its connections must keep working
+      // on the legacy key, in both directions
+      fc::set_option( cfg3, "p2p-pq-handshake", false );
       app3.initialize(app3_dir.path(), sharable_cfg3);
 
       BOOST_TEST_MESSAGE( "Starting app3 and waiting for connection" );
@@ -431,6 +445,22 @@ BOOST_AUTO_TEST_CASE( three_node_network )
 
       BOOST_REQUIRE_EQUAL(app3.p2p_node()->get_connection_count(), 2u);
       BOOST_TEST_MESSAGE( "app2 and app3 successfully connected" );
+
+      // app1 <-> app2 hybrid, everything with app3 legacy
+      for( auto* app : { &app1, &app2 } )
+      {
+         size_t hybrid = 0, legacy = 0;
+         for( const auto& peer : app->p2p_node()->get_connected_peers() )
+         {
+            const auto session = pq_session_of( peer );
+            hybrid += ( session == "hybrid" );
+            legacy += ( session == "legacy" );
+         }
+         BOOST_CHECK_EQUAL( hybrid, 1u );
+         BOOST_CHECK_EQUAL( legacy, 1u );
+      }
+      for( const auto& peer : app3.p2p_node()->get_connected_peers() )
+         BOOST_CHECK_EQUAL( pq_session_of( peer ), "legacy" );
 
    } catch( fc::exception& e ) {
       edump((e.to_detail_string()));

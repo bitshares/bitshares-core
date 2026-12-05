@@ -69,6 +69,20 @@ void stcp_socket::do_key_exchange()
 }
 
 
+void stcp_socket::set_send_key( const fc::sha256& key, const fc::uint128_t& iv )
+{
+  auto enc = std::make_unique<fc::aes_encoder>();
+  enc->init( key, iv );
+  _send_aes_pq = std::move( enc );
+}
+
+void stcp_socket::set_recv_key( const fc::sha256& key, const fc::uint128_t& iv )
+{
+  auto dec = std::make_unique<fc::aes_decoder>();
+  dec->init( key, iv );
+  _recv_aes_pq = std::move( dec );
+}
+
 void stcp_socket::connect_to( const fc::ip::endpoint& remote_endpoint )
 {
   _sock.connect_to( remote_endpoint );
@@ -112,7 +126,7 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
       _sock.read(_read_buffer, 16 - (s%16), s);
       s += 16-(s%16);
     }
-    _recv_aes.decode( _read_buffer.get(), s, buffer );
+    ( _recv_aes_pq ? *_recv_aes_pq : _recv_aes ).decode( _read_buffer.get(), s, buffer );
     return s;
 } FC_RETHROW_EXCEPTIONS( warn, "", ("len",len) ) }
 
@@ -152,7 +166,7 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
      * for now because we are going to upgrade to something
      * better.
      */
-    uint32_t ciphertext_len = _send_aes.encode( buffer, len, _write_buffer.get() );
+    uint32_t ciphertext_len = ( _send_aes_pq ? *_send_aes_pq : _send_aes ).encode( buffer, len, _write_buffer.get() );
     assert(ciphertext_len == len);
     _sock.write( _write_buffer, ciphertext_len );
     return ciphertext_len;

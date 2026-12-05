@@ -40,6 +40,7 @@
 #include <queue>
 #include <boost/container/deque.hpp>
 #include <fc/thread/future.hpp>
+#include <fc/crypto/pq.hpp>
 
 namespace graphene { namespace net
   {
@@ -191,6 +192,21 @@ namespace graphene { namespace net
       fc::optional<std::string> platform;
       fc::optional<uint32_t> bitness;
 
+      /// Post-quantum hybrid handshake (optional, negotiated; see node.cpp)
+      /// @{
+      /// our ephemeral ML-KEM-1024 key for this connection, offered in our hello
+      fc::optional<fc::pq::kem::private_key> pq_kem_key;
+      /// the peer's ephemeral ML-KEM-1024 encapsulation key from its hello (empty: legacy peer)
+      std::vector<char> pq_peer_kem_ek;
+      bool pq_hello_queued = false;        ///< our hello is queued, so the handshake may follow it
+      bool pq_handshake_pending = false;   ///< send our handshake as soon as our hello is queued
+      bool pq_handshake_sent = false;      ///< our sending direction uses the hybrid key
+      bool pq_handshake_received = false;  ///< the peer's sending direction uses the hybrid key
+      /// the peer's post-quantum node identity (ML-DSA-65 and SLH-DSA-SHA2-128f), once verified
+      fc::optional<fc::pq::public_key> pq_identity_lattice;
+      fc::optional<fc::pq::public_key> pq_identity_hash;
+      /// @}
+
       // Initially, these fields record info about our local socket,
       // they are useless (except the remote_inbound_endpoint field for outbound connections).
       // After we receive a hello message, they are replaced with the info in the hello message.
@@ -320,6 +336,8 @@ namespace graphene { namespace net
 
       bool is_transaction_fetching_inhibited() const;
       fc::sha512 get_shared_secret() const;
+      void schedule_send_key_change( uint32_t msg_type, const fc::sha256& key, const fc::uint128_t& iv );
+      void set_recv_key( const fc::sha256& key, const fc::uint128_t& iv );
       void clear_old_inventory();
       bool is_inventory_advertised_to_us_list_full_for_transactions() const;
       bool is_inventory_advertised_to_us_list_full() const;

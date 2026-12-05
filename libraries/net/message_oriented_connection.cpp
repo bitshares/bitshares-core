@@ -27,6 +27,7 @@
 #include <fc/thread/future.hpp>
 #include <fc/log/logger.hpp>
 #include <fc/io/enum_type.hpp>
+#include <fc/optional.hpp>
 
 #include <graphene/net/message_oriented_connection.hpp>
 #include <graphene/net/stcp_socket.hpp>
@@ -92,6 +93,11 @@ namespace graphene { namespace net {
       fc::time_point get_last_message_received_time() const;
       fc::time_point get_connection_time() const { return _connected_time; }
       fc::sha512 get_shared_secret() const;
+      void schedule_send_key_change( uint32_t msg_type, const fc::sha256& key, const fc::uint128_t& iv );
+      void set_recv_key( const fc::sha256& key, const fc::uint128_t& iv );
+
+      struct pending_send_key { uint32_t msg_type; fc::sha256 key; fc::uint128_t iv; };
+      fc::optional<pending_send_key> _pending_send_key;
     };
 
     message_oriented_connection_impl::message_oriented_connection_impl(message_oriented_connection* self,
@@ -305,6 +311,12 @@ namespace graphene { namespace net {
         memset(padding_space, 0, size_with_padding - size_of_message_and_header);
         _sock.write( padded_message.data(), size_with_padding );
         _sock.flush();
+        if( _pending_send_key && message_to_send.msg_type.value() == _pending_send_key->msg_type )
+        {
+          // everything after this message is encrypted with the new key
+          _sock.set_send_key( _pending_send_key->key, _pending_send_key->iv );
+          _pending_send_key.reset();
+        }
         _bytes_sent += size_with_padding;
         _last_message_sent_time = fc::time_point::now();
       } FC_RETHROW_EXCEPTIONS( warn, "unable to send message" )
@@ -367,6 +379,19 @@ namespace graphene { namespace net {
     {
       VERIFY_CORRECT_THREAD();
       return _last_message_received_time;
+    }
+
+    void message_oriented_connection_impl::schedule_send_key_change( uint32_t msg_type, const fc::sha256& key,
+                                                                     const fc::uint128_t& iv )
+    {
+      VERIFY_CORRECT_THREAD();
+      _pending_send_key = pending_send_key{ msg_type, key, iv };
+    }
+
+    void message_oriented_connection_impl::set_recv_key( const fc::sha256& key, const fc::uint128_t& iv )
+    {
+      VERIFY_CORRECT_THREAD();
+      _sock.set_recv_key( key, iv );
     }
 
     fc::sha512 message_oriented_connection_impl::get_shared_secret() const
@@ -445,6 +470,17 @@ namespace graphene { namespace net {
   {
     return my->get_connection_time();
   }
+  void message_oriented_connection::schedule_send_key_change( uint32_t msg_type, const fc::sha256& key,
+                                                              const fc::uint128_t& iv )
+  {
+    my->schedule_send_key_change( msg_type, key, iv );
+  }
+
+  void message_oriented_connection::set_recv_key( const fc::sha256& key, const fc::uint128_t& iv )
+  {
+    my->set_recv_key( key, iv );
+  }
+
   fc::sha512 message_oriented_connection::get_shared_secret() const
   {
     return my->get_shared_secret();

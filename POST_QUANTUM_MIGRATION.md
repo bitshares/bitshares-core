@@ -808,8 +808,30 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
   that is never stored (§6.2), digest signing and verification, the light profile with
   Argon2id (§6.12), and hybrid-KEM encryption of off-chain messages (§4.2). `crypto_api` has
   `pq_commitment` and `pq_verify`.
-- Not done yet in Phase 2: P2P hybrid KEM and dual node identity, offline signing of
-  transactions (needs the v2 format of PQ-A).
+- P2P hybrid key exchange and dual node identity (`libraries/net`, option `p2p-pq-handshake`,
+  default on), negotiated and backward compatible:
+  - Each node offers a fresh ML-KEM-1024 key per connection in its hello (`user_data`
+    field `pq_kem_ek`). Nodes without the feature ignore it.
+  - A node that sees the peer's key sends `pq_handshake_message` (type 5018): an ML-KEM-1024
+    ciphertext to that key, plus its post-quantum node identity (ML-DSA-65 and
+    SLH-DSA-SHA2-128f, both required), which signs a transcript of the stcp ECDH secret, both
+    hello keys and the ciphertext.
+  - Right after that message the sender encrypts with
+    `HKDF-SHA-512(ss_ecdh || ss_mlkem, "BTS-P2P-PQ/v1/session" || transcript)`, and the
+    receiver switches at the same message boundary. Each direction uses the key the
+    receiver offered, so one extra message per side suffices and nothing waits for a reply.
+  - The identity seed is random and stored in `node_config.json`, independent of the
+    secp256k1 node key (which a quantum attacker could recover from the public node id).
+  - `network_get_connected_peers` shows `pq_session` (`hybrid`, `partial`, `legacy`) and the
+    peer's `pq_identity` (both key commitments).
+  - Tested with three real nodes (`app_test/three_node_network`): hybrid between two nodes
+    with the feature, legacy with a node that has it switched off, transactions, blocks and
+    sync across both.
+  - Limits: an active attacker can strip the offer from the hello and force a legacy session
+    (the stcp ECDH is unauthenticated, as before), so this protects against "record now,
+    decrypt later", not against an active man in the middle; identity pinning per peer would
+    be needed for that. The transport stays AES-256-CBC without a MAC, as before.
+- Not done yet in Phase 2: offline signing of transactions (needs the v2 format of PQ-A).
 - Timing on ARM64: the differences first seen on GitHub's ARM64 runners were analysed in fc
   (`POST_QUANTUM.md`): a measurement artifact for ML-KEM, and a by-design dependence on public
   values for SLH-DSA signing. No secret-dependent leak was found. An aarch64 review on

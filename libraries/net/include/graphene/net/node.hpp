@@ -246,6 +246,9 @@ namespace graphene { namespace net {
           * @param accept set to true to listen for incoming connections, false otherwise
           */
          void set_accept_incoming_connections( bool accept ) const;
+         /// Offer the optional post-quantum hybrid handshake to peers (default: on). Peers that
+         /// do not support it are unaffected.
+         void set_pq_handshake( bool enabled ) const;
 
          /***
           * Enable or disable connection attempts when new connections are advertised

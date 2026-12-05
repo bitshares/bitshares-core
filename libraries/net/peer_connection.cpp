@@ -515,6 +515,19 @@ namespace graphene { namespace net
       return _message_connection.get_shared_secret();
     }
 
+    void peer_connection::schedule_send_key_change( uint32_t msg_type, const fc::sha256& key,
+                                                    const fc::uint128_t& iv )
+    {
+      VERIFY_CORRECT_THREAD();
+      _message_connection.schedule_send_key_change( msg_type, key, iv );
+    }
+
+    void peer_connection::set_recv_key( const fc::sha256& key, const fc::uint128_t& iv )
+    {
+      VERIFY_CORRECT_THREAD();
+      _message_connection.set_recv_key( key, iv );
+    }
+
     void peer_connection::clear_old_inventory()
     {
       VERIFY_CORRECT_THREAD();

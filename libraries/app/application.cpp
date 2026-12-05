@@ -169,6 +169,9 @@ void application_impl::reset_p2p_node(const fc::path& data_dir)
    if ( _options->count("p2p-accept-incoming-connections") > 0 )
       _p2p_network->set_accept_incoming_connections( _options->at("p2p-accept-incoming-connections").as<bool>() );
 
+   if ( _options->count("p2p-pq-handshake") > 0 )
+      _p2p_network->set_pq_handshake( _options->at("p2p-pq-handshake").as<bool>() );
+
    if ( _options->count("p2p-connect-to-new-peers") > 0 )
       _p2p_network->set_connect_to_new_peers( _options->at( "p2p-connect-to-new-peers" ).as<bool>() );
 
@@ -1180,6 +1183,10 @@ void application::set_program_options(boost::program_options::options_descriptio
           "this option will be ignored and P2P network will always be disabled.")
          ("p2p-accept-incoming-connections", bpo::value<bool>()->implicit_value(true),
           "Whether to accept incoming P2P connections (default: true)")
+         ("p2p-pq-handshake", bpo::value<bool>()->implicit_value(true),
+          "Offer the post-quantum hybrid handshake (ECDH + ML-KEM-1024, with an ML-DSA-65 and "
+          "SLH-DSA-SHA2-128f node identity) to P2P peers. Peers without support are unaffected "
+          "(default: true)")
          ("p2p-endpoint", bpo::value<string>(),
           "The endpoint (local IP address:port) on which the node will listen for P2P connections. "
           "Specify 0.0.0.0 as address to listen on all IP addresses")

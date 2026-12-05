@@ -40,6 +40,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   - Recovery keys are never derived from the master seed and never stored; the role
     `recovery` is refused.
   - A light-profile (password-derived) seed may only derive the ML-DSA-65 `active` key.
+- The P2P post-quantum handshake (`pq_handshake_message`, `libraries/net/node.cpp`) must stay
+  optional and negotiated: send it only to peers whose hello offered `pq_kem_ek`, after our own
+  hello is queued, and never require it from peers. Key changes happen only at message
+  boundaries (`message_oriented_connection::schedule_send_key_change` / `set_recv_key`, the
+  latter only from `on_message`). `app_test/three_node_network` covers hybrid and legacy peers.
 
 ## Security rules for agents (AI- and quantum-resilience)
 - Never implement cryptographic primitives yourself. Use only the vendored, pinned

@@ -405,6 +405,14 @@ struct node_configuration
     * the future to support some notion of trusted peers.
     */
    fc::ecc::private_key private_key;
+   /**
+    * Seed of the post-quantum node identity (ML-DSA-65 and SLH-DSA-SHA2-128f, derived with
+    * fc::pq::derive_seed). Random and independent of private_key: a quantum attacker who
+    * recovers private_key from the public node key must not learn it. Generated on first use.
+    */
+   fc::optional<fc::sha256> pq_identity_seed;
+   /// Offer the post-quantum hybrid handshake to peers (they use it only if they support it).
+   bool pq_handshake = true;
 };
 
 class node_impl : public peer_connection_delegate, public std::enable_shared_from_this<node_impl>
@@ -513,6 +521,9 @@ public:
        * that we might someday have a use for nodes having a private key (sent in hello messages)
        */
       node_id_t            _node_public_key;
+      /// post-quantum node identity, derived from _node_configuration.pq_identity_seed
+      fc::pq::private_key  _pq_identity_lattice;
+      fc::pq::private_key  _pq_identity_hash;
       /**
        * A random number generated each time the client is launched, used to prevent us
        * from connecting to the same client multiple times (sent in hello messages).
@@ -676,6 +687,7 @@ public:
 
       fc::variant_object generate_hello_user_data();
       void parse_hello_user_data_for_peer( peer_connection* originating_peer, const fc::variant_object& user_data );
+      fc::variant_object generate_hello_user_data_for_peer( peer_connection* peer );
 
       void on_message( peer_connection* originating_peer,
                        const message& received_message ) override;
@@ -752,6 +764,13 @@ public:
       void accept_connection_task(peer_connection_ptr new_peer);
       void accept_loop();
       void send_hello_message(const peer_connection_ptr& peer);
+      /// post-quantum hybrid handshake (see pq_handshake_message)
+      void send_pq_handshake_message( peer_connection* peer );
+      void on_pq_handshake_message( peer_connection* originating_peer, const pq_handshake_message& msg );
+      fc::sha256 pq_handshake_transcript( peer_connection* peer, const std::vector<char>& sender_ek,
+                                          const std::vector<char>& receiver_ek, const pq_handshake_message& msg );
+      void init_pq_identity();
+      void set_pq_handshake( bool enabled );
       void connect_to_task(peer_connection_ptr new_peer, const fc::ip::endpoint& remote_endpoint);
       bool is_connected_to_endpoint(const fc::ip::endpoint& remote_endpoint) const;
 
@@ -843,4 +862,6 @@ FC_REFLECT( graphene::net::detail::node_configuration,
             (accept_incoming_connections)
             (connect_to_new_peers)
             (wait_if_endpoint_is_busy)
-            (private_key) )
+            (private_key)
+            (pq_identity_seed)
+            (pq_handshake) )

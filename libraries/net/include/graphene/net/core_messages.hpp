@@ -27,6 +27,7 @@
 
 #include <fc/crypto/ripemd160.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/crypto/pq.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/time.hpp>
@@ -85,6 +86,7 @@ namespace graphene { namespace net {
     check_firewall_reply_message_type            = 5015,
     get_current_connections_request_message_type = 5016,
     get_current_connections_reply_message_type   = 5017,
+    pq_handshake_message_type                    = 5018,
     core_message_type_last                       = 5099
   };
 
@@ -220,6 +222,28 @@ namespace graphene { namespace net {
       chain_id(chain_id_arg),
       user_data(user_data)
     {}
+  };
+
+  /**
+   * Optional post-quantum hybrid handshake (plan section 4.2, Phase 2). Sent only to a peer
+   * whose hello offered an ephemeral ML-KEM-1024 key ("pq_kem_ek" in user_data), so nodes
+   * without this feature never receive it. The sender encapsulates to that key and, right after
+   * this message, encrypts everything it sends with
+   *   HKDF-SHA-512( ss_ecdh || ss_mlkem, "BTS-P2P-PQ/v1/session" || transcript )
+   * The receiver switches to the same key for everything it reads after this message. The
+   * sender's post-quantum node identity (ML-DSA-65 and SLH-DSA-SHA2-128f, both required)
+   * signs the transcript, which binds the stcp ECDH secret, both hello KEM keys and the
+   * ciphertext.
+   */
+  struct pq_handshake_message
+  {
+    static const core_message_type_enum type;
+
+    std::vector<char>     kem_ciphertext;       ///< ML-KEM-1024 ciphertext to the peer's hello key
+    fc::pq::public_key    identity_lattice;     ///< ML-DSA-65
+    fc::pq::public_key    identity_hash;        ///< SLH-DSA-SHA2-128f
+    fc::pq::signature     signature_lattice;
+    fc::pq::signature     signature_hash;
   };
 
   struct connection_accepted_message
@@ -422,6 +446,7 @@ FC_REFLECT_ENUM( graphene::net::core_message_type_enum,
                  (check_firewall_reply_message_type)
                  (get_current_connections_request_message_type)
                  (get_current_connections_reply_message_type)
+                 (pq_handshake_message_type)
                  (core_message_type_last) )
 FC_REFLECT_ENUM(graphene::net::rejection_reason_code, (unspecified)
                                                  (different_chain)
@@ -450,6 +475,7 @@ FC_REFLECT_TYPENAME( graphene::net::fetch_blockchain_item_ids_message )
 FC_REFLECT_TYPENAME( graphene::net::fetch_items_message )
 FC_REFLECT_TYPENAME( graphene::net::item_not_available_message )
 FC_REFLECT_TYPENAME( graphene::net::hello_message )
+FC_REFLECT_TYPENAME( graphene::net::pq_handshake_message )
 FC_REFLECT_TYPENAME( graphene::net::connection_accepted_message )
 FC_REFLECT_TYPENAME( graphene::net::connection_rejected_message )
 FC_REFLECT_TYPENAME( graphene::net::address_request_message )
@@ -473,6 +499,7 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::fetch_blockchain_item_id
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::fetch_items_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::item_not_available_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::hello_message )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::pq_handshake_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::connection_accepted_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::connection_rejected_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_request_message )

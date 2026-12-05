@@ -61,6 +61,10 @@
 #include <fc/io/enum_type.hpp>
 #include <fc/io/raw.hpp>
 #include <fc/crypto/rand.hpp>
+#include <fc/crypto/hex.hpp>
+#include <fc/crypto/pq.hpp>
+
+#include <openssl/crypto.h>
 #include <fc/network/ip.hpp>
 #include <fc/network/resolve.hpp>
 
@@ -1379,7 +1383,10 @@ namespace graphene { namespace net { namespace detail {
           // allow hello_message so we can learn more about the peer
           && received_message.msg_type.value() != core_message_type_enum::hello_message_type
           // allow closing_connection_message so we can finish disconnecting
-          && received_message.msg_type.value() != core_message_type_enum::closing_connection_message_type )
+          && received_message.msg_type.value() != core_message_type_enum::closing_connection_message_type
+          // the post-quantum handshake changes the key of everything that follows; skipping it
+          // would make the rest of the stream unreadable
+          && received_message.msg_type.value() != core_message_type_enum::pq_handshake_message_type )
       {
          dlog( "Unexpected message from peer ${peer} while we have requested to close connection",
                ("peer", originating_peer->get_remote_endpoint()) );
@@ -1392,6 +1399,9 @@ namespace graphene { namespace net { namespace detail {
         break;
       case core_message_type_enum::connection_accepted_message_type:
         on_connection_accepted_message(originating_peer, received_message.as<connection_accepted_message>());
+        break;
+      case core_message_type_enum::pq_handshake_message_type:
+        on_pq_handshake_message(originating_peer, received_message.as<pq_handshake_message>());
         break;
       case core_message_type_enum::connection_rejected_message_type:
         on_connection_rejected_message(originating_peer, received_message.as<connection_rejected_message>());
@@ -1486,9 +1496,39 @@ namespace graphene { namespace net { namespace detail {
 
       return user_data;
     }
+    fc::variant_object node_impl::generate_hello_user_data_for_peer( peer_connection* peer )
+    {
+      VERIFY_CORRECT_THREAD();
+      fc::mutable_variant_object user_data( generate_hello_user_data() );
+      if( _node_configuration.pq_handshake && peer->pq_kem_key )
+      {
+        const auto& ek = peer->pq_kem_key->get_public_key();
+        user_data["pq_kem_ek"] = fc::to_hex( ek.data(), ek.size() );
+        user_data["pq_handshake_version"] = 1;
+      }
+      return user_data;
+    }
+
     void node_impl::parse_hello_user_data_for_peer(peer_connection* originating_peer, const fc::variant_object& user_data)
     {
       VERIFY_CORRECT_THREAD();
+      if( user_data.contains("pq_kem_ek") )
+      {
+        try
+        {
+          const std::string hex = user_data["pq_kem_ek"].as_string();
+          std::vector<char> ek( hex.size() / 2 );
+          FC_ASSERT( hex.size() == 2 * fc::pq::kem::public_key_size
+                     && fc::from_hex( hex, ek.data(), ek.size() ) == ek.size() );
+          originating_peer->pq_peer_kem_ek = std::move( ek );
+        }
+        catch( const fc::exception& )
+        {
+          wlog( "Peer ${peer} offered an invalid post-quantum KEM key, ignoring it",
+                ("peer", originating_peer->get_remote_endpoint()) );
+          originating_peer->pq_peer_kem_ek.clear();
+        }
+      }
       // try to parse data out of the user_agent string
       if (user_data.contains("graphene_git_revision_sha"))
         originating_peer->graphene_git_revision_sha = user_data["graphene_git_revision_sha"].as_string();
@@ -1874,11 +1914,173 @@ namespace graphene { namespace net { namespace detail {
           else
           {
             originating_peer->their_state = peer_connection::their_connection_state::connection_accepted;
+            if( _node_configuration.pq_handshake && !originating_peer->pq_peer_kem_ek.empty() )
+            {
+              // our hello must reach the wire before our handshake
+              if( originating_peer->pq_hello_queued )
+                send_pq_handshake_message( originating_peer );
+              else
+                originating_peer->pq_handshake_pending = true;
+            }
             originating_peer->send_message(message(connection_accepted_message()));
             ilog("Received a hello_message from peer ${peer}, sending reply to accept connection",
                  ("peer", remote_endpoint));
           }
         }
+   }
+
+   void node_impl::init_pq_identity()
+   {
+      VERIFY_CORRECT_THREAD();
+      if( !_node_configuration.pq_identity_seed )
+      {
+         fc::sha256 seed;
+         fc::rand_bytes( seed.data(), static_cast<int>( seed.data_size() ) );
+         _node_configuration.pq_identity_seed = seed;
+         save_node_configuration();
+      }
+      const std::vector<char> master( _node_configuration.pq_identity_seed->data(),
+                                      _node_configuration.pq_identity_seed->data()
+                                         + _node_configuration.pq_identity_seed->data_size() );
+      _pq_identity_lattice = fc::pq::private_key::from_seed( fc::pq::scheme::ml_dsa_65,
+            fc::pq::derive_seed( master, fc::pq::scheme::ml_dsa_65, "p2p-node-identity", 0 ) );
+      _pq_identity_hash = fc::pq::private_key::from_seed( fc::pq::scheme::slh_dsa_sha2_128f,
+            fc::pq::derive_seed( master, fc::pq::scheme::slh_dsa_sha2_128f, "p2p-node-identity", 0 ) );
+   }
+
+   void node_impl::set_pq_handshake( bool enabled )
+   {
+      VERIFY_CORRECT_THREAD();
+      _node_configuration.pq_handshake = enabled;
+      save_node_configuration();
+   }
+
+   fc::sha256 node_impl::pq_handshake_transcript( peer_connection* peer, const std::vector<char>& sender_ek,
+                                                  const std::vector<char>& receiver_ek,
+                                                  const pq_handshake_message& msg )
+   {
+      VERIFY_CORRECT_THREAD();
+      static const std::string label( "BTS-P2P-PQ/v1/transcript" );
+      const fc::sha512 ss_ecdh = peer->get_shared_secret();
+      fc::sha256::encoder enc;
+      fc::raw::pack( enc, label );
+      fc::raw::pack( enc, _chain_id );
+      fc::raw::pack( enc, ss_ecdh );
+      fc::raw::pack( enc, sender_ek );
+      fc::raw::pack( enc, receiver_ek );
+      fc::raw::pack( enc, msg.kem_ciphertext );
+      fc::raw::pack( enc, msg.identity_lattice );
+      fc::raw::pack( enc, msg.identity_hash );
+      return enc.result();
+   }
+
+   namespace {
+      /// session key and IV for one direction: HKDF-SHA-512( ss_ecdh || ss_mlkem, label || transcript )
+      std::pair<fc::sha256, fc::uint128_t> pq_session_key( const fc::sha512& ss_ecdh, const fc::sha256& ss_mlkem,
+                                                           const fc::sha256& transcript )
+      {
+         std::vector<unsigned char> ikm( ss_ecdh.data_size() + ss_mlkem.data_size() );
+         memcpy( ikm.data(), ss_ecdh.data(), ss_ecdh.data_size() );
+         memcpy( ikm.data() + ss_ecdh.data_size(), ss_mlkem.data(), ss_mlkem.data_size() );
+         const std::string info = std::string( "BTS-P2P-PQ/v1/session" )
+                                  + std::string( transcript.data(), transcript.data_size() );
+         auto okm = fc::pq::hkdf_sha512( ikm, info, 48 );
+         OPENSSL_cleanse( ikm.data(), ikm.size() );
+         fc::sha256 key;
+         memcpy( key.data(), okm.data(), 32 );
+         fc::uint128_t iv = 0;
+         for( size_t i = 32; i < 48; ++i )
+            iv = ( iv << 8 ) | okm[i];
+         OPENSSL_cleanse( okm.data(), okm.size() );
+         return { key, iv };
+      }
+   }
+
+   void node_impl::send_pq_handshake_message( peer_connection* peer )
+   {
+      VERIFY_CORRECT_THREAD();
+      if( peer->pq_handshake_sent || peer->pq_peer_kem_ek.empty() )
+         return;
+      try
+      {
+         const auto enc = fc::pq::kem::encapsulate( peer->pq_peer_kem_ek );
+         pq_handshake_message msg;
+         msg.kem_ciphertext   = enc.ciphertext;
+         msg.identity_lattice = _pq_identity_lattice.get_public_key();
+         msg.identity_hash    = _pq_identity_hash.get_public_key();
+         const std::vector<char> own_ek = peer->pq_kem_key ? peer->pq_kem_key->get_public_key() : std::vector<char>();
+         const fc::sha256 transcript = pq_handshake_transcript( peer, own_ek, peer->pq_peer_kem_ek, msg );
+         msg.signature_lattice = _pq_identity_lattice.sign( transcript );
+         msg.signature_hash    = _pq_identity_hash.sign( transcript );
+
+         const auto key = pq_session_key( peer->get_shared_secret(), enc.shared_secret, transcript );
+         // everything we send after this message uses the hybrid key
+         peer->schedule_send_key_change( core_message_type_enum::pq_handshake_message_type, key.first, key.second );
+         peer->send_message( message( msg ) );
+         peer->pq_handshake_sent = true;
+         dlog( "Sent post-quantum handshake to peer ${peer}", ("peer", peer->get_remote_endpoint()) );
+      }
+      catch( const fc::exception& e )
+      {
+         // the connection stays on the legacy key; nothing has been sent
+         wlog( "Could not create the post-quantum handshake for peer ${peer}: ${e}",
+               ("peer", peer->get_remote_endpoint())("e", e.to_detail_string()) );
+      }
+   }
+
+   void node_impl::on_pq_handshake_message( peer_connection* originating_peer, const pq_handshake_message& msg )
+   {
+      VERIFY_CORRECT_THREAD();
+      const auto remote_endpoint = originating_peer->get_remote_endpoint();
+      std::string error;
+      if( !originating_peer->pq_kem_key )
+         error = "we did not offer a post-quantum KEM key";
+      else if( originating_peer->pq_handshake_received )
+         error = "duplicate post-quantum handshake";
+      else if( originating_peer->their_state == peer_connection::their_connection_state::just_connected )
+         error = "post-quantum handshake before hello";
+      else if( msg.kem_ciphertext.size() != fc::pq::kem::ciphertext_size )
+         error = "invalid KEM ciphertext size";
+      else if( msg.identity_lattice.get_scheme() != fc::pq::scheme::ml_dsa_65
+               || msg.identity_hash.get_scheme() != fc::pq::scheme::slh_dsa_sha2_128f )
+         error = "unexpected identity schemes";
+
+      if( error.empty() )
+      {
+         try
+         {
+            const fc::sha256 transcript = pq_handshake_transcript( originating_peer, originating_peer->pq_peer_kem_ek,
+                                                                   originating_peer->pq_kem_key->get_public_key(),
+                                                                   msg );
+            if( !msg.identity_lattice.verify( transcript, msg.signature_lattice )
+                || !msg.identity_hash.verify( transcript, msg.signature_hash ) )
+               error = "invalid post-quantum identity signature";
+            else
+            {
+               const fc::sha256 ss_mlkem = originating_peer->pq_kem_key->decapsulate( msg.kem_ciphertext );
+               const auto key = pq_session_key( originating_peer->get_shared_secret(), ss_mlkem, transcript );
+               // We are called from the read loop before it reads the next message, so
+               // everything after this message is decrypted with the hybrid key.
+               originating_peer->set_recv_key( key.first, key.second );
+               originating_peer->pq_handshake_received = true;
+               originating_peer->pq_identity_lattice = msg.identity_lattice;
+               originating_peer->pq_identity_hash = msg.identity_hash;
+               originating_peer->pq_kem_key.reset();   // the ephemeral secret is no longer needed
+               ilog( "Post-quantum hybrid handshake with peer ${peer} completed",
+                     ("peer", remote_endpoint) );
+            }
+         }
+         catch( const fc::exception& e )
+         {
+            error = "post-quantum handshake failed: " + e.to_string();
+         }
+      }
+
+      if( !error.empty() )
+      {
+         wlog( "Disconnecting from peer ${peer}: ${error}", ("peer", remote_endpoint)("error", error) );
+         disconnect_from_peer( originating_peer, error );
+      }
    }
 
    void node_impl::on_connection_accepted_message( peer_connection* originating_peer,
@@ -4056,6 +4258,11 @@ namespace graphene { namespace net { namespace detail {
       VERIFY_CORRECT_THREAD();
       peer->negotiation_status = peer_connection::connection_negotiation_status::hello_sent;
 
+      // Ephemeral ML-KEM-1024 key for the optional post-quantum handshake. Created before
+      // anything below can yield, so that it exists before the peer's handshake can arrive.
+      if( _node_configuration.pq_handshake && !peer->pq_kem_key )
+         peer->pq_kem_key = fc::pq::kem::private_key::generate();
+
       fc::sha256::encoder shared_secret_encoder;
       fc::sha512 shared_secret = peer->get_shared_secret();
       shared_secret_encoder.write(shared_secret.data(), sizeof(shared_secret));
@@ -4103,9 +4310,15 @@ namespace graphene { namespace net { namespace detail {
                           _node_public_key,
                           signature,
                           _chain_id,
-                          generate_hello_user_data());
+                          generate_hello_user_data_for_peer( peer.get() ));
 
       peer->send_message(message(hello));
+      peer->pq_hello_queued = true;
+      if( peer->pq_handshake_pending )
+      {
+         peer->pq_handshake_pending = false;
+         send_pq_handshake_message( peer.get() );
+      }
     }
 
     void node_impl::connect_to_task(peer_connection_ptr new_peer,
@@ -4246,6 +4459,7 @@ namespace graphene { namespace net { namespace detail {
       }
 
       _node_public_key = _node_configuration.private_key.get_public_key().serialize();
+      init_pq_identity();
 
       fc::path potential_peer_database_file_name(_node_configuration_directory / POTENTIAL_PEER_DATABASE_FILENAME);
       try
@@ -4821,6 +5035,16 @@ namespace graphene { namespace net { namespace detail {
         peer_details["pingwait"] = "";
         peer_details["version"] = "";
         peer_details["subver"] = peer->user_agent;
+        peer_details["pq_session"] = peer->pq_handshake_sent && peer->pq_handshake_received ? "hybrid"
+                                     : ( peer->pq_handshake_sent || peer->pq_handshake_received ) ? "partial"
+                                     : "legacy";
+        if( peer->pq_identity_lattice && peer->pq_identity_hash )
+        {
+          const auto cl = peer->pq_identity_lattice->commitment();
+          const auto ch = peer->pq_identity_hash->commitment();
+          peer_details["pq_identity"] = fc::to_hex( reinterpret_cast<const char*>( cl.data() ), cl.size() ) + ":"
+                                        + fc::to_hex( reinterpret_cast<const char*>( ch.data() ), ch.size() );
+        }
         peer_details["inbound"] = peer->direction == peer_connection_direction::inbound;
         peer_details["firewall_status"] = fc::variant( peer->is_firewalled, 1 );
         peer_details["startingheight"] = "";
@@ -5143,6 +5367,11 @@ namespace graphene { namespace net { namespace detail {
   void node::set_inbound_endpoint(const fc::ip::endpoint& ep ) const
   {
     INVOKE_IN_IMPL( set_inbound_endpoint, ep );
+  }
+
+  void node::set_pq_handshake( bool enabled ) const
+  {
+    INVOKE_IN_IMPL(set_pq_handshake, enabled);
   }
 
   void node::set_accept_incoming_connections(bool accept) const

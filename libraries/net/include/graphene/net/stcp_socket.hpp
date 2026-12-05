@@ -25,6 +25,9 @@
 #include <fc/network/tcp_socket.hpp>
 #include <fc/crypto/aes.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/uint128.hpp>
+
+#include <memory>
 
 namespace graphene { namespace net {
 
@@ -56,6 +59,12 @@ class stcp_socket : public virtual fc::iostream
     using istream::get;
     void             get( char& c ) { read( &c, 1 ); }
     fc::sha512       get_shared_secret() const { return _shared_secret; }
+
+    /// Replace the AES key for everything written from now on (post-quantum handshake,
+    /// see node.cpp). Must be called between messages, never in the middle of one.
+    void             set_send_key( const fc::sha256& key, const fc::uint128_t& iv );
+    /// Replace the AES key for everything read from now on. Must be called between messages.
+    void             set_recv_key( const fc::sha256& key, const fc::uint128_t& iv );
   private:
     void do_key_exchange();
 
@@ -64,6 +73,9 @@ class stcp_socket : public virtual fc::iostream
     fc::tcp_socket       _sock;
     fc::aes_encoder      _send_aes;
     fc::aes_decoder      _recv_aes;
+    // Keys from the post-quantum handshake; used instead of the two above once set.
+    std::unique_ptr<fc::aes_encoder> _send_aes_pq;
+    std::unique_ptr<fc::aes_decoder> _recv_aes_pq;
     std::shared_ptr<char> _read_buffer;
     std::shared_ptr<char> _write_buffer;
 #ifndef NDEBUG

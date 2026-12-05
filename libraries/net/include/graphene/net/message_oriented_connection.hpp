@@ -24,6 +24,7 @@
 #pragma once
 #include <fc/network/tcp_socket.hpp>
 #include <graphene/net/message.hpp>
+#include <fc/uint128.hpp>
 
 namespace graphene { namespace net {
 
@@ -61,6 +62,13 @@ namespace graphene { namespace net {
        fc::time_point get_last_message_received_time() const;
        fc::time_point get_connection_time() const;
        fc::sha512     get_shared_secret() const;
+
+       /// After the next message of type msg_type has been sent, encrypt everything that follows
+       /// with key / iv (post-quantum handshake).
+       void schedule_send_key_change( uint32_t msg_type, const fc::sha256& key, const fc::uint128_t& iv );
+       /// Decrypt everything read from now on with key / iv. Only call this from the delegate's
+       /// on_message(), which the read loop runs before reading the next message.
+       void set_recv_key( const fc::sha256& key, const fc::uint128_t& iv );
      private:
        std::unique_ptr<detail::message_oriented_connection_impl> my;
   };
