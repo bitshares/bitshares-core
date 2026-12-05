@@ -97,4 +97,15 @@ namespace graphene { namespace chain {
       const pq_recovery_object* _recovery = nullptr;
    };
 
+   class dispute_resolve_evaluator : public evaluator<dispute_resolve_evaluator>
+   {
+   public:
+      using operation_type = dispute_resolve_operation;
+
+      void_result do_evaluate( const dispute_resolve_operation& op );
+      void_result do_apply( const dispute_resolve_operation& op );
+
+      const pq_recovery_object* _recovery = nullptr;
+   };
+
 } } // graphene::chain

@@ -687,6 +687,37 @@ signed_transaction wallet_api::pq_contest_recovery( const string& account, bool 
    return my->sign_transaction( tx, broadcast );
 } FC_CAPTURE_AND_RETHROW( (account)(withdraw_contest)(broadcast) ) }
 
+signed_transaction wallet_api::pq_set_guardians( const string& account, uint16_t threshold,
+                                                 const vector<string>& guardians, bool broadcast )
+{ try {
+   account_update_operation op;
+   op.account = my->get_account( account ).get_id();
+   pq_guardians_type g;
+   g.threshold = threshold;
+   for( const auto& name : guardians )
+      g.accounts.insert( my->get_account( name ).get_id() );
+   op.extensions.value.guardians = g;
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (account)(threshold)(guardians)(broadcast) ) }
+
+signed_transaction wallet_api::pq_resolve_dispute( const string& guardian, const string& account,
+                                                   bool accept_recovery, bool broadcast )
+{ try {
+   dispute_resolve_operation op;
+   op.guardian = my->get_account( guardian ).get_id();
+   op.account = my->get_account( account ).get_id();
+   op.accept_recovery = accept_recovery;
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (guardian)(account)(accept_recovery)(broadcast) ) }
+
 signed_transaction wallet_api::pq_cancel_pending_change( const string& account,
                                                          pending_authority_change_id_type change, bool broadcast )
 { try {

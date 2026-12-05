@@ -88,15 +88,6 @@ void_result recovery_commitment_confirm_evaluator::do_apply( const recovery_comm
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 
 namespace {
-   bool owner_is_dual_family( const database& d, const account_object& a )
-   {
-      const auto get_active = [&d]( account_id_type id ) -> const authority* {
-         const auto* acc = d.find( id );
-         return acc ? &acc->active : nullptr;
-      };
-      return is_dual_family_authority( a.owner, get_active, d.get_global_properties().parameters.max_authority_depth );
-   }
-
    const pq_recovery_object* find_recovery( const database& d, account_id_type account )
    {
       const auto& idx = d.get_index_type<pq_recovery_index>().indices().get<by_account>();
@@ -145,7 +136,7 @@ void_result recovery_contest_evaluator::do_evaluate( const recovery_contest_oper
    FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
    _recovery = find_recovery( d, op.account );
    FC_ASSERT( _recovery != nullptr, "No recovery is pending" );
-   FC_ASSERT( owner_is_dual_family( d, op.account( d ) ), "Only a dual-family owner authority can contest" );
+   FC_ASSERT( pq_owner_is_dual_family( d, op.account( d ) ), "Only a dual-family owner authority can contest" );
    if( op.withdraw_contest )
       FC_ASSERT( _recovery->contested, "The recovery is not contested" );
    else
@@ -177,6 +168,34 @@ void_result recovery_withdraw_evaluator::do_evaluate( const recovery_withdraw_op
 void_result recovery_withdraw_evaluator::do_apply( const recovery_withdraw_operation& op )
 { try {
    db().complete_pq_recovery( *_recovery, false );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result dispute_resolve_evaluator::do_evaluate( const dispute_resolve_operation& op )
+{ try {
+   const database& d = db();
+   FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "Not allowed until HF-PQ1" );
+   _recovery = find_recovery( d, op.account );
+   FC_ASSERT( _recovery != nullptr && _recovery->contested, "The account has no dispute freeze" );
+   FC_ASSERT( op.account( d ).guardians.accounts.count( op.guardian ) == 1, "Not a guardian of the account" );
+   FC_ASSERT( pq_owner_is_dual_family( d, op.guardian( d ) ), "A guardian needs a dual-family owner authority" );
+   const auto itr = _recovery->guardian_votes.find( op.guardian );
+   FC_ASSERT( itr == _recovery->guardian_votes.end() || itr->second != op.accept_recovery,
+              "The guardian has voted for this outcome already" );
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (op) ) }
+
+void_result dispute_resolve_evaluator::do_apply( const dispute_resolve_operation& op )
+{ try {
+   database& d = db();
+   d.modify( *_recovery, [&op]( pq_recovery_object& r ) { r.guardian_votes[ op.guardian ] = op.accept_recovery; } );
+   const auto& guardians = op.account( d ).guardians;
+   uint32_t same = 0;
+   for( const auto& v : _recovery->guardian_votes )
+      if( v.second == op.accept_recovery && guardians.accounts.count( v.first ) == 1 )
+         ++same;
+   if( same >= guardians.threshold )
+      d.complete_pq_recovery( *_recovery, op.accept_recovery );
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 

@@ -75,6 +75,9 @@ namespace graphene { namespace chain {
    /// (PQ-A section 6). @p what names the authority in the error message.
    void pq_check_new_authority( const database& db, const protocol::authority& auth, const char* what );
 
+   /// PQ-A section 6: the owner authority of @p account is dual-family
+   bool pq_owner_is_dual_family( const database& db, const account_object& account );
+
    /// BSIP PQ-D section 9: an active authority of ML-DSA-65 keys only
    bool is_light_profile_authority( const protocol::authority& auth );
 

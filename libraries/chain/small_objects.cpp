@@ -247,6 +247,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::pq_recovery_object, (graphene::
                     (effective_time)
                     (effective_block_num)
                     (contested)
+                    (guardian_votes)
                   )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::credit_deal_object, (graphene::db::object),

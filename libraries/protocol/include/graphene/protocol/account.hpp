@@ -160,6 +160,9 @@ namespace graphene { namespace protocol {
          /// BSIP PQ-D section 1, from HF-PQ1: set (or, all zero, clear) the recovery key
          /// commitment. An owner change; confirmed when applied.
          optional< pq_recovery_commitment_type > recovery_commitment;
+         /// BSIP PQ-D section 5, from HF-PQ1: set (or, with no accounts, clear) the guardians that
+         /// decide a dispute freeze. An owner change.
+         optional< pq_guardians_type > guardians;
       };
 
       struct fee_params_t
@@ -188,7 +191,8 @@ namespace graphene { namespace protocol {
       bool is_owner_update()const
       { return owner || extensions.value.owner_special_authority.valid()
                      || extensions.value.owner_change_delay.valid()
-                     || extensions.value.recovery_commitment.valid(); }
+                     || extensions.value.recovery_commitment.valid()
+                     || extensions.value.guardians.valid(); }
 
       void get_required_owner_authorities( flat_set<account_id_type>& a )const
       { if( is_owner_update() ) a.insert( account ); }
@@ -316,7 +320,8 @@ FC_REFLECT( graphene::protocol::account_create_operation,
           )
 
 FC_REFLECT(graphene::protocol::account_update_operation::ext,
-           (null_ext)(owner_special_authority)(active_special_authority)(owner_change_delay)(recovery_commitment) )
+           (null_ext)(owner_special_authority)(active_special_authority)(owner_change_delay)(recovery_commitment)
+           (guardians) )
 FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_update_operation::ext>)
 FC_REFLECT( graphene::protocol::account_update_operation,
             (fee)(account)(owner)(active)(new_options)(extensions)

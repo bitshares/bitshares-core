@@ -293,6 +293,8 @@ namespace graphene { namespace chain {
          /// account confirmed it (a commitment set by the registrar is inactive until then)
          pq_recovery_commitment_type recovery_commitment;
          bool                        recovery_confirmed = false;
+         /// BSIP PQ-D section 5: guardians that decide a dispute freeze (none if empty)
+         pq_guardians_type           guardians;
 
          /// true if the account has a confirmed recovery commitment
          bool has_confirmed_recovery()const { return recovery_confirmed && is_set( recovery_commitment ); }

@@ -436,6 +436,11 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.account );
    }
+   void operator()( const dispute_resolve_operation& op )
+   {
+      _impacted.insert( op.guardian );
+      _impacted.insert( op.account );
+   }
 };
 
 } // namespace detail

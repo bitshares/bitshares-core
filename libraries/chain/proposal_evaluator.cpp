@@ -197,6 +197,8 @@ struct proposal_operation_hardfork_visitor
                    "Unable to define fees for recovery_withdraw_operation before HF-PQ1");
          FC_ASSERT(!op.new_parameters.current_fees->exists<recovery_completed_operation>(),
                    "Unable to define fees for recovery_completed_operation before HF-PQ1");
+         FC_ASSERT(!op.new_parameters.current_fees->exists<dispute_resolve_operation>(),
+                   "Unable to define fees for dispute_resolve_operation before HF-PQ1");
       }
       else {
          // BSIP PQ-B section 2, rule 2 (checked again when the proposal executes)
@@ -369,6 +371,7 @@ struct proposal_operation_hardfork_visitor
                     "memo_pq_key is not allowed before HF-PQ1" );
          FC_ASSERT( !op.extensions.value.recovery_commitment.valid(),
                     "recovery_commitment is not allowed before HF-PQ1" );
+         FC_ASSERT( !op.extensions.value.guardians.valid(), "guardians are not allowed before HF-PQ1" );
       }
    }
    // BSIP PQ-E
@@ -399,6 +402,9 @@ struct proposal_operation_hardfork_visitor
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
    void operator()(const graphene::chain::recovery_withdraw_operation&) const {
+      FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
+   }
+   void operator()(const graphene::chain::dispute_resolve_operation&) const {
       FC_ASSERT( HARDFORK_PQ1_PASSED(block_time), "Not allowed until HF-PQ1" );
    }
 

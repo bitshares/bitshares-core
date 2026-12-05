@@ -480,4 +480,123 @@ BOOST_AUTO_TEST_CASE( recovery_needs_the_recovery_key_signature )
    generate_block();
 } FC_LOG_AND_RETHROW() }
 
+BOOST_AUTO_TEST_CASE( guardians_validation )
+{ try {
+   const account_id_type self( 5 );
+   pq_guardians_type g;
+   BOOST_CHECK_NO_THROW( validate_guardians( g, self ) );            // none
+   g.threshold = 1;
+   BOOST_CHECK_THROW( validate_guardians( g, self ), fc::exception );
+   g.accounts = { account_id_type( 6 ), account_id_type( 7 ) };
+   BOOST_CHECK_NO_THROW( validate_guardians( g, self ) );
+   g.threshold = 3;
+   BOOST_CHECK_THROW( validate_guardians( g, self ), fc::exception );   // more than n
+   g.threshold = 0;
+   BOOST_CHECK_THROW( validate_guardians( g, self ), fc::exception );
+   g.threshold = 1;
+   g.accounts.insert( self );
+   BOOST_CHECK_THROW( validate_guardians( g, self ), fc::exception );   // own guardian
+   g.accounts.clear();
+   for( uint64_t i = 10; i < 10 + pq_max_guardians + 1; ++i )
+      g.accounts.insert( account_id_type( i ) );
+   BOOST_CHECK_THROW( validate_guardians( g, self ), fc::exception );   // more than 10
+
+   account_update_operation update;
+   update.account = self;
+   update.extensions.value.guardians = pq_guardians_type();
+   BOOST_CHECK_NO_THROW( update.validate() );                          // clearing is an action
+   BOOST_CHECK( update.is_owner_update() );
+
+   dispute_resolve_operation vote;
+   vote.guardian = vote.account = self;
+   BOOST_CHECK_THROW( vote.validate(), fc::exception );
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( guardians_decide_a_dispute )
+{ try {
+   ACTORS( (alice)(bob)(guard1)(guard2)(guard3) );
+   transfer( committee_account, bob_id, asset( 1000000 ) );
+   account_update_operation set;
+   set.account = alice_id;
+   pq_guardians_type g;
+   g.threshold = 2;
+   g.accounts = { guard1_id, guard2_id, guard3_id };
+   set.extensions.value.guardians = g;
+   GRAPHENE_REQUIRE_THROW( push_unsigned( set ), fc::exception );      // before HF-PQ1
+   pass( HARDFORK_PQ1_TIME );
+   GRAPHENE_REQUIRE_THROW( push_unsigned( set ), fc::exception );      // guardians are single-family
+   generate_block();
+   for( const auto id : g.accounts )
+      set_owner_now( id, dual_family_authority() );
+   generate_block();
+
+   // setting guardians is an owner change
+   push_unsigned( set );
+   const auto* pending = pending_of( alice_id );
+   BOOST_REQUIRE( pending != nullptr );
+   BOOST_CHECK( pending->is_owner_change );
+   BOOST_CHECK( !alice_id( db ).guardians.is_set() );
+   make_due( *pending );
+   BOOST_CHECK( alice_id( db ).guardians.accounts == g.accounts );
+   BOOST_CHECK_EQUAL( alice_id( db ).guardians.threshold, 2 );
+
+   recovery_contest_operation contest;
+   contest.account = alice_id;
+   dispute_resolve_operation vote;
+   vote.guardian = guard1_id;
+   vote.account = alice_id;
+   vote.accept_recovery = true;
+
+   // 1. two of three guardians accept the recovery
+   prepare_recoverable( alice_id );
+   const auto op = recovery_op( alice_id, bob_id );
+   push_unsigned( op );
+   GRAPHENE_REQUIRE_THROW( push_unsigned( vote ), fc::exception );     // no dispute yet
+   push_unsigned( contest );
+   auto outsider = vote;
+   outsider.guardian = bob_id;
+   GRAPHENE_REQUIRE_THROW( push_unsigned( outsider ), fc::exception ); // not a guardian
+   push_unsigned( vote );
+   GRAPHENE_REQUIRE_THROW( push_unsigned( vote ), fc::exception );     // same vote twice
+   auto keep = vote;
+   keep.guardian = guard2_id;
+   keep.accept_recovery = false;
+   push_unsigned( keep );
+   BOOST_CHECK( recovery_of( alice_id ) != nullptr );                  // 1 : 1, undecided
+   auto accept3 = vote;
+   accept3.guardian = guard3_id;
+   push_unsigned( accept3 );
+   BOOST_CHECK( recovery_of( alice_id ) == nullptr );
+   BOOST_CHECK( alice_id( db ).owner == op.new_owner );
+   generate_block();
+   BOOST_REQUIRE_EQUAL( completed.size(), 1u );
+   BOOST_CHECK( completed[0].accepted );
+
+   // 2. a guardian changes its vote; two keep the owner
+   prepare_recoverable( alice_id );
+   push_unsigned( op );
+   push_unsigned( contest );
+   push_unsigned( vote );                                             // guard1 accepts ...
+   auto keep1 = vote;
+   keep1.accept_recovery = false;
+   push_unsigned( keep1 );                                            // ... then keeps the owner
+   BOOST_CHECK( recovery_of( alice_id ) != nullptr );
+   push_unsigned( keep );                                             // guard2 keeps the owner
+   BOOST_CHECK( recovery_of( alice_id ) == nullptr );
+   BOOST_CHECK( alice_id( db ).owner == dual_family_authority() );
+   BOOST_CHECK( !is_set( alice_id( db ).recovery_commitment ) );     // spent either way
+   generate_block();
+   BOOST_REQUIRE_EQUAL( completed.size(), 2u );
+   BOOST_CHECK( !completed[1].accepted );
+
+   // a guardian that lost its dual-family owner cannot vote
+   prepare_recoverable( alice_id );
+   push_unsigned( op );
+   push_unsigned( contest );
+   generate_block();
+   set_owner_now( guard1_id, authority( 1, lattice_c, 1 ) );
+   generate_block();
+   GRAPHENE_REQUIRE_THROW( push_unsigned( vote ), fc::exception );
+} FC_LOG_AND_RETHROW() }
+
 BOOST_AUTO_TEST_SUITE_END()

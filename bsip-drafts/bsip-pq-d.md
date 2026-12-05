@@ -175,7 +175,7 @@ commitment set at creation. No change to historical blocks.
   accepted with a confirmed commitment and a dual-family owner). CLI wallet
   `pq_set_recovery_commitment`, `pq_confirm_recovery_commitment`. Tests:
   `chain_test/pq_recovery_tests`.
-- bitshares-core, sections 3, 4 (without guardians) and 6: `account_recovery_operation`
+- bitshares-core, sections 3, 4 and 6: `account_recovery_operation`
   (op 83, fee paid by `fee_paying_account`; the recovery key is checked as an additional
   authority, its key commitment, so the SLH-DSA-SHAKE-256s signature goes into the v2
   signature list), `recovery_contest_operation` (op 84, current dual-family owner; with
@@ -187,8 +187,15 @@ commitment set at creation. No change to historical blocks.
   cancels the account's pending changes. Every exit clears the commitment. CLI wallet
   `pq_recover_account`, `pq_withdraw_recovery`, `pq_contest_recovery`. Tests:
   `chain_test/pq_recovery_tests`, `cli_test/cli_pq_recovery`.
-- Not implemented: sections 2, 5, 7 and 8 (co-signed owner change, guardians, sentinels,
-  vault accounts) and the formal model of section 10.
+- bitshares-core, section 5: extension `guardians { threshold, accounts }` of
+  `account_update_operation` (an owner change; at most 10 guardians, each with a dual-family
+  owner authority when set and when voting; no accounts and threshold 0 clear it) and
+  `dispute_resolve_operation` (op 87, the guardian's active authority; only while the
+  recovery is contested). Each guardian has one vote and may change it; the dispute ends
+  when `threshold` current guardians have voted for the same outcome. CLI wallet
+  `pq_set_guardians`, `pq_resolve_dispute`.
+- Not implemented: sections 2, 7 and 8 (co-signed owner change, sentinels, vault accounts)
+  and the formal model of section 10.
 
 # Copyright
 

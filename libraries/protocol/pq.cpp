@@ -394,6 +394,25 @@ void recovery_withdraw_operation::validate()const
    validate_recovery_key( recovery_key );
 }
 
+void validate_guardians( const pq_guardians_type& g, account_id_type account )
+{
+   if( !g.is_set() )
+   {
+      FC_ASSERT( g.threshold == 0, "Without guardians the threshold must be 0" );
+      return;
+   }
+   FC_ASSERT( g.accounts.size() <= pq_max_guardians, "At most ${n} guardians", ("n", pq_max_guardians) );
+   FC_ASSERT( g.threshold >= 1 && g.threshold <= g.accounts.size(),
+              "The guardian threshold must be between 1 and the number of guardians" );
+   FC_ASSERT( g.accounts.count( account ) == 0, "An account cannot be its own guardian" );
+}
+
+void dispute_resolve_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee amount can not be negative" );
+   FC_ASSERT( guardian != account, "An account cannot be its own guardian" );
+}
+
 void recovery_withdraw_operation::get_required_authorities( vector<authority>& a )const
 {
    a.push_back( authority( 1, pq_commitment_key( recovery_key ), 1 ) );
@@ -421,6 +440,9 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_contest_
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation::fee_params_t )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_completed_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_guardians_type )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_resolve_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_resolve_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_signature )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_fee_parameters )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_chain_options )

@@ -144,6 +144,45 @@ namespace graphene { namespace protocol {
       void get_required_authorities( vector<authority>& a )const override;
    };
 
+   /// BSIP PQ-D section 5: most guardians an account can have
+   constexpr uint16_t pq_max_guardians = 10;
+
+   /// BSIP PQ-D section 5: guardians that decide a dispute freeze, m of n. A threshold of 0 with no
+   /// accounts means "no guardians".
+   struct pq_guardians_type
+   {
+      uint16_t                   threshold = 0;
+      flat_set<account_id_type>  accounts;
+
+      bool is_set()const { return !accounts.empty(); }
+   };
+
+   /// Checks the limits of section 5 for the guardians of @p account
+   void validate_guardians( const pq_guardians_type& g, account_id_type account );
+
+   /**
+    * @brief A guardian votes on the outcome of a dispute freeze (BSIP PQ-D section 5)
+    * @ingroup operations
+    *
+    * Needs the guardian's active authority; the guardian's owner authority must be dual-family.
+    * The dispute ends when @ref pq_guardians_type::threshold guardians of the account have voted
+    * for the same outcome. A guardian may change its vote while the dispute lasts. Guardians
+    * can only decide a contested recovery.
+    */
+   struct dispute_resolve_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 1 * GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset            fee;
+      account_id_type  guardian;
+      account_id_type  account;
+      bool             accept_recovery = false;   ///< false: keep_owner, true: accept_recovery
+      extensions_type  extensions;
+
+      account_id_type fee_payer()const { return guardian; }
+      void            validate()const override;
+   };
+
    /**
     * @brief Virtual operation: a recovery ended (BSIP PQ-D sections 3, 4 and 6)
     * @ingroup operations
@@ -176,6 +215,9 @@ FC_REFLECT( graphene::protocol::recovery_contest_operation, (fee)(account)(withd
 FC_REFLECT( graphene::protocol::recovery_withdraw_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::recovery_withdraw_operation,
             (fee)(fee_paying_account)(account)(recovery_key)(salt)(extensions) )
+FC_REFLECT( graphene::protocol::pq_guardians_type, (threshold)(accounts) )
+FC_REFLECT( graphene::protocol::dispute_resolve_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::dispute_resolve_operation, (fee)(guardian)(account)(accept_recovery)(extensions) )
 FC_REFLECT( graphene::protocol::recovery_completed_operation::fee_params_t, )
 FC_REFLECT( graphene::protocol::recovery_completed_operation, (fee)(account)(accepted) )
 
@@ -188,3 +230,6 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_contest_op
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_withdraw_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::recovery_completed_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::pq_guardians_type )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_resolve_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_resolve_operation )

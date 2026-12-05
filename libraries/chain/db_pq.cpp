@@ -232,7 +232,8 @@ namespace {
          const account_object& acct = op.account( db );
          const auto& ext = op.extensions.value;
          bool owner = op.owner.valid() || ext.owner_special_authority.valid()
-                      || ext.recovery_commitment.valid();   // PQ-D section 1
+                      || ext.recovery_commitment.valid()    // PQ-D section 1
+                      || ext.guardians.valid();             // PQ-D section 5
          if( ext.owner_change_delay.valid() && *ext.owner_change_delay < acct.owner_change_delay )
             owner = true;   // lowering the delay is itself an owner change
          if( owner )
@@ -536,6 +537,16 @@ void pq_check_new_authority( const database& db, const authority& auth, const ch
    };
    FC_ASSERT( is_dual_family_authority( auth, get_active, db.get_global_properties().parameters.max_authority_depth ),
               "The ${w} authority must be dual-family after HF-PQ2 (BSIP PQ-F section 1)", ("w", what) );
+}
+
+bool pq_owner_is_dual_family( const database& db, const account_object& account )
+{
+   const auto get_active = [&db]( account_id_type id ) -> const authority* {
+      const auto* acc = db.find( id );
+      return acc ? &acc->active : nullptr;
+   };
+   return is_dual_family_authority( account.owner, get_active,
+                                    db.get_global_properties().parameters.max_authority_depth );
 }
 
 bool is_light_profile_authority( const authority& auth )

@@ -322,7 +322,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::account_object,
                     (allowed_assets)
                     (creation_block_num)(creation_time)
                     (owner_change_delay)
-                    (recovery_commitment)(recovery_confirmed)
+                    (recovery_commitment)(recovery_confirmed)(guardians)
                     )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::account_balance_object,

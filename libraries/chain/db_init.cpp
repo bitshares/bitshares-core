@@ -158,6 +158,7 @@ void database::initialize_evaluators()
    register_evaluator<account_recovery_evaluator>();
    register_evaluator<recovery_contest_evaluator>();
    register_evaluator<recovery_withdraw_evaluator>();
+   register_evaluator<dispute_resolve_evaluator>();
 }
 
 void database::initialize_indexes()

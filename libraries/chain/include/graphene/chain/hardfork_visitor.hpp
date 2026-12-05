@@ -76,7 +76,8 @@ struct hardfork_visitor {
                                        protocol::account_recovery_operation,
                                        protocol::recovery_contest_operation,
                                        protocol::recovery_withdraw_operation,
-                                       protocol::recovery_completed_operation >;
+                                       protocol::recovery_completed_operation,
+                                      protocol::dispute_resolve_operation >;
 
    fc::time_point_sec now;
 

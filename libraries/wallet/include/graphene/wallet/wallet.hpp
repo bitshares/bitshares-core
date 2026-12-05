@@ -1111,6 +1111,31 @@ class wallet_api
        */
       signed_transaction pq_contest_recovery( const string& account, bool withdraw_contest, bool broadcast );
 
+      /** Set (or, with an empty list and threshold 0, clear) the guardians of an account (BSIP
+       * PQ-D section 5, from HF-PQ1). Guardians can only decide a contested recovery, when
+       * @p threshold of them vote for the same outcome. Each guardian needs a dual-family owner
+       * authority. This is an owner change (owner authority, owner change delay).
+       *
+       * @param account the name or id of the account
+       * @param threshold number of guardian votes that decide a dispute
+       * @param guardians names or ids of the guardian accounts (at most 10)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_set_guardians( const string& account, uint16_t threshold,
+                                           const vector<string>& guardians, bool broadcast );
+
+      /** Vote, as a guardian, on a contested recovery (BSIP PQ-D section 5).
+       *
+       * @param guardian the name or id of the guardian account
+       * @param account the account in the dispute freeze
+       * @param accept_recovery true: the recovery completes; false: the current owner keeps the account
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_resolve_dispute( const string& guardian, const string& account,
+                                             bool accept_recovery, bool broadcast );
+
       /** Cancel a pending authority change (BSIP PQ-C). Needs the account's owner key.
        *
        * @param account the name or id of the account
@@ -2275,6 +2300,8 @@ FC_API( graphene::wallet::wallet_api,
         (pq_recover_account)
         (pq_withdraw_recovery)
         (pq_contest_recovery)
+        (pq_set_guardians)
+        (pq_resolve_dispute)
         (pq_cancel_pending_change)
         (sign_message)
         (verify_message)

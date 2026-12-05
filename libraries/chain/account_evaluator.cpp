@@ -296,6 +296,17 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_pq_key is not allowed before HF-PQ1" );
    if( o.extensions.value.recovery_commitment.valid() )
       FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "recovery_commitment is not allowed before HF-PQ1" );
+   if( o.extensions.value.guardians.valid() )   // BSIP PQ-D section 5
+   {
+      FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "guardians are not allowed before HF-PQ1" );
+      for( const auto& g : o.extensions.value.guardians->accounts )
+      {
+         const auto* guardian = d.find( g );
+         FC_ASSERT( guardian != nullptr, "Unknown guardian ${g}", ("g", g) );
+         FC_ASSERT( pq_owner_is_dual_family( d, *guardian ),
+                    "Guardian ${g} needs a dual-family owner authority", ("g", g) );
+      }
+   }
    if( o.owner.valid() )
       pq_check_new_authority( d, *o.owner, "owner" );    // BSIP PQ-F section 1.1
    if( o.active.valid() )   // ... or the light profile of PQ-D section 9
@@ -354,6 +365,8 @@ void_result account_update_evaluator::do_apply( const account_update_operation& 
          a.recovery_commitment = *o.extensions.value.recovery_commitment;
          a.recovery_confirmed = is_set( a.recovery_commitment );
       }
+      if( o.extensions.value.guardians.valid() )
+         a.guardians = *o.extensions.value.guardians;
       if( o.extensions.value.active_special_authority.valid() )
       {
          a.active_special_authority = *(o.extensions.value.active_special_authority);

@@ -50,7 +50,9 @@ class pq_recovery_object : public abstract_object<pq_recovery_object, protocol_i
       time_point_sec   submitted_time;
       time_point_sec   effective_time;
       uint32_t         effective_block_num = 0;
-      bool             contested = false;   ///< dispute freeze: waits for a withdrawal
+      bool             contested = false;   ///< dispute freeze: waits for a withdrawal or the guardians
+      /// BSIP PQ-D section 5: guardian votes during the dispute (true: accept the recovery)
+      flat_map<account_id_type, bool> guardian_votes;
 };
 
 struct by_account;

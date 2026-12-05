@@ -143,7 +143,8 @@ namespace graphene { namespace protocol {
             /* 83 */ account_recovery_operation,
             /* 84 */ recovery_contest_operation,
             /* 85 */ recovery_withdraw_operation,
-            /* 86 */ recovery_completed_operation       // VIRTUAL
+            /* 86 */ recovery_completed_operation,      // VIRTUAL
+            /* 87 */ dispute_resolve_operation
          >;
 
    /**
