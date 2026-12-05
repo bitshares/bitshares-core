@@ -8,7 +8,7 @@ jobs:
     name: Build and test in Debug mode
     strategy:
       matrix:
-        os: [ ubuntu-20.04 ]
+        os: [ ubuntu-24.04 ]
     runs-on: ${{ matrix.os }}
     services:
       elasticsearch8:
@@ -33,10 +33,6 @@ jobs:
       run: |
         df -h
         sudo apt-get update
-        openssl_ver=`sudo apt-cache madison openssl | grep xenial-updates | awk '{print $3}'`
-        libssl_ver=`sudo apt-cache madison libssl-dev | grep xenial-updates | awk '{print $3}'`
-        [ -n "${openssl_ver}" ] && [ -n "${libssl_ver}" ] && \
-          sudo apt-get install -y --allow-downgrades openssl=${openssl_ver} libssl-dev=${libssl_ver}
         sudo apt-get install -y \
                      ccache \
                      parallel \
@@ -60,6 +56,8 @@ jobs:
     - uses: actions/checkout@v3
       with:
         submodules: recursive
+    - name: Pinned OpenSSL (>= 3.5) for fc::pq
+      uses: ./.github/actions/openssl-pq
     - name: Configure
       run: |
         pwd
@@ -83,10 +81,11 @@ jobs:
               -D CMAKE_C_COMPILER_LAUNCHER=ccache \
               -D CMAKE_CXX_COMPILER=g++ \
               -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -D OPENSSL_ROOT_DIR="$OPENSSL_PQ_ROOT" \
               ..
         popd
     - name: Load Cache
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
         path: ccache
         key: ccache-debug-${{ matrix.os }}-${{ github.ref }}-${{ github.sha }}

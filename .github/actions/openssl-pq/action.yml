@@ -1,0 +1,21 @@
+name: Pinned OpenSSL for fc::pq
+description: >
+  Builds (or restores from cache) the pinned static OpenSSL release (>= 3.5) that fc's
+  post-quantum layer uses as its second, independent verifier. Sets OPENSSL_PQ_ROOT for
+  later steps. Requires the libraries/fc submodule to be checked out.
+runs:
+  using: composite
+  steps:
+    - name: Restore OpenSSL build
+      id: cache
+      uses: actions/cache@v4
+      with:
+        path: ~/openssl-pq
+        key: openssl-pq-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('libraries/fc/scripts/build-openssl-pq.sh') }}
+    - name: Build OpenSSL
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: libraries/fc/scripts/build-openssl-pq.sh "$HOME/openssl-pq"
+    - name: Export location
+      shell: bash
+      run: echo "OPENSSL_PQ_ROOT=$HOME/openssl-pq" >> "$GITHUB_ENV"

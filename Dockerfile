@@ -28,6 +28,7 @@ RUN \
       libboost-regex-dev \
       libboost-coroutine-dev \
       libtool \
+      perl \
       doxygen \
       ca-certificates \
     && \
@@ -47,9 +48,14 @@ RUN \
 	done && \
       git submodule sync --recursive ) && \
     git submodule update --init --recursive && \
+    # fc's post-quantum layer needs the pinned, statically built OpenSSL (>= 3.5) as its
+    # second verifier; consensus builds refuse any other version.
+    libraries/fc/scripts/build-openssl-pq.sh /opt/openssl-pq && \
     cmake \
         -DCMAKE_BUILD_TYPE=Release \
 	-DGRAPHENE_DISABLE_UNITY_BUILD=ON \
+        -DOPENSSL_ROOT_DIR=/opt/openssl-pq \
+        -DFC_PQ_REQUIRE_PINNED_OPENSSL=ON \
         . && \
     make witness_node cli_wallet get_dev_key && \
     install -s programs/witness_node/witness_node \

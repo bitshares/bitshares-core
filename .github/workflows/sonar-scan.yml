@@ -8,7 +8,7 @@ jobs:
     name: Scan with SonarScanner
     strategy:
       matrix:
-        os: [ ubuntu-20.04 ]
+        os: [ ubuntu-24.04 ]
     runs-on: ${{ matrix.os }}
     services:
       elasticsearch8:
@@ -44,10 +44,6 @@ jobs:
       run: |
         df -h
         sudo apt-get update
-        openssl_ver=`sudo apt-cache madison openssl | grep xenial-updates | awk '{print $3}'`
-        libssl_ver=`sudo apt-cache madison libssl-dev | grep xenial-updates | awk '{print $3}'`
-        [ -n "${openssl_ver}" ] && [ -n "${libssl_ver}" ] && \
-          sudo apt-get install -y --allow-downgrades openssl=${openssl_ver} libssl-dev=${libssl_ver}
         sudo apt-get install -y \
                      ccache \
                      gcovr \
@@ -73,6 +69,8 @@ jobs:
       with:
         fetch-depth: 0
         submodules: recursive
+    - name: Pinned OpenSSL (>= 3.5) for fc::pq
+      uses: ./.github/actions/openssl-pq
     - name: Configure
       run: |
         pwd
@@ -97,6 +95,7 @@ jobs:
               -D CMAKE_C_COMPILER_LAUNCHER=ccache \
               -D CMAKE_CXX_COMPILER=g++ \
               -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -D OPENSSL_ROOT_DIR="$OPENSSL_PQ_ROOT" \
               -D CMAKE_C_FLAGS=--coverage \
               -D CMAKE_CXX_FLAGS=--coverage \
               -D Boost_USE_STATIC_LIBS=OFF \
@@ -106,7 +105,7 @@ jobs:
     - run: |
         echo "OS_VERSION=`lsb_release -sr`" >> $GITHUB_ENV
     - name: Load Cache
-      uses: actions/cache@v3
+      uses: actions/cache@v4
       with:
         path: |
           ccache
