@@ -194,8 +194,35 @@ commitment set at creation. No change to historical blocks.
   recovery is contested). Each guardian has one vote and may change it; the dispute ends
   when `threshold` current guardians have voted for the same outcome. CLI wallet
   `pq_set_guardians`, `pq_resolve_dispute`.
-- Not implemented: sections 2, 7 and 8 (co-signed owner change, sentinels, vault accounts)
-  and the formal model of section 10.
+- bitshares-core, sections 2 and 8 (recovery-key part): `pending_change_recovery_operation`
+  (op 88, signed by the recovery key). With `cancel = false` it co-signs a pending owner
+  change, which then takes effect 48 hours after its submission (halt-safe); with
+  `cancel = true` it cancels any pending change. The recovery key is spent either way; not
+  allowed while a recovery is pending.
+- bitshares-core, section 7: extension `sentinels` of `account_update_operation` (accounts,
+  at most 10; adding is an owner change, removing only takes 48 hours),
+  `sentinel_cancel_operation` (op 89; a sentinel cannot cancel a change of the sentinels, so
+  that the owner can always remove one), `sentinel_freeze_operation` (op 90; 7 days, at most
+  twice per sentinel per 30 days) and `sentinel_freeze_confirm_operation` (op 91, dual-family
+  owner: confirm, so the freeze does not expire, or lift a confirmed freeze). An accepted
+  recovery ends confirmed freezes. Interpretation of the open points: sentinels are accounts
+  (an account with a single key serves as a key sentinel); "confirmed by the recovery key"
+  is starting a recovery, whose freeze takes over.
+- bitshares-core, section 8: extension `vault_delay` of `account_update_operation` (0 or
+  48 hours to 365 days; every change is an owner change). Every operation that needs a vault
+  account's active authority, top-level or proposed, becomes a pending change that executes
+  after the delay (at most 64 at a time, fee paid at submission); authority changes of a
+  vault wait at least the vault delay. The operations that protect accounts (sentinel,
+  guardian and recovery-key operations) are not delayed. Cancellation by the owner
+  (`pending_change_cancel_operation`), a sentinel or the recovery key.
+- CLI wallet: `pq_recovery_key_pending_change`, `pq_set_sentinels`, `pq_sentinel_cancel`,
+  `pq_sentinel_freeze`, `pq_confirm_sentinel_freeze`, `pq_set_vault`. Tests:
+  `chain_test/pq_account_security_tests`.
+- Section 10: an explicit-state model of sections 2–8 with properties P1–P3 (one stolen
+  factor never changes authorities or moves vault funds; every freeze can be resolved by the
+  legitimate holder; nothing executes while frozen) in
+  `formal/pq_account_security/model_check.py`, checked in CI. Still open: a TLA+ version
+  checked with TLC, and replaying model traces as unit tests.
 
 # Copyright
 
