@@ -551,7 +551,9 @@ seed is never stored in the wallet file.
 - For **each** accepted scheme (secp256k1 ECDSA, every ML-DSA and SLH-DSA parameter set),
   a **canary public key with no known private key** is fixed in the protocol and generated
   publicly ("nothing up my sleeve"):
-  - ECDSA: hash-to-curve from a published seed.
+  - ECDSA: hash-to-curve from a published seed (try-and-increment: the first
+    `SHA-256("BTS-PQ-CANARY/secp256k1/" || seed || "/" || counter)` that is the
+    x-coordinate of a curve point, with even y).
   - ML-DSA: public seed ρ and `t1` derived from a published seed.
   - SLH-DSA: `PK.seed` and `PK.root` derived from a published seed.
 - Each canary holds a public bounty in BTS, funded from the reserve pool or a worker
@@ -782,11 +784,21 @@ assets.
 | **Emergency** | any time | **HF** | Pre-audited contingency hardforks (§6.3) activated via the fast path. |
 
 **Implementation status (December 2026):** a first draft of the Phase 1 fc layer exists
-in bitshares-fc (`fc::pq`; see its `POST_QUANTUM.md`). It provides ML-DSA-65/87, the four
-SLH-DSA parameter sets, ML-KEM-1024, dual verification against OpenSSL 3.5, commitments,
-canaries, key derivation and serialization, and passes NIST ACVP vectors and OpenSSL
-cross-checks. It still needs human review, fuzzing, sanitizer CI and an audit. Phases
-2–6, the hybrid KEM and HQC have not started. bitshares-core does not use `fc::pq` yet.
+in bitshares-fc (`fc::pq`; see its `POST_QUANTUM.md`):
+
+- ML-DSA-65/87, the four SLH-DSA parameter sets and ML-KEM-1024, with dual verification
+  against OpenSSL 3.5; commitments, canaries (including the ECDSA canary), key derivation,
+  serialization, and a counter of verifier disagreements for alerting.
+- The hybrid KEM of §4.2 (secp256k1-ECDH + ML-KEM-1024, HQC id reserved) with AES-256-GCM.
+- Tests: NIST ACVP vectors, OpenSSL cross-checks, an independent recomputation of the KEM
+  combiner.
+- Assurance builds in CI: ASan/UBSan, differential libFuzzer targets (vendored code vs.
+  OpenSSL), valgrind constant-time checks with a negative control, and fault injection of
+  the dual verifier.
+
+It still needs human review, long-running fuzzing, ARM64 CI and an external audit. HQC
+waits for the NIST standard. Phases 2–6 have not started; bitshares-core does not use
+`fc::pq` yet.
 
 ### 9.1 BSIP breakdown
 
