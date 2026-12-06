@@ -82,6 +82,13 @@ namespace graphene { namespace db {
          template<typename T>
          const index&  get_index()const { return get_index(T::space_id,T::type_id); }
          const index&  get_index(uint8_t space_id, uint8_t type_id)const;
+         /// The index of @p space_id . @p type_id, or nullptr if there is none
+         const index*  find_index(uint8_t space_id, uint8_t type_id)const
+         {
+            if( _index.size() <= space_id || _index[space_id].size() <= type_id )
+               return nullptr;
+            return _index[space_id][type_id].get();
+         }
          const index&  get_index(const object_id_type& id)const { return get_index(id.space(),id.type()); }
          /// @}
 

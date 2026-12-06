@@ -28,6 +28,8 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/account_object.hpp>
+#include <graphene/chain/asset_object.hpp>
+#include <graphene/chain/balance_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/chain_property_object.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
@@ -420,6 +422,65 @@ BOOST_AUTO_TEST_CASE( blocks_need_pq_witness_keys_after_sunset )
    generate_block();
    BOOST_CHECK( db.get_global_properties().active_witnesses == flat_set<witness_id_type>( { w } ) );
    generate_blocks( 3 );
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( genesis_balances_unclaimable_after_sunset )
+{ try {
+   // PQ-F section 2.7: a balance claim needs a signature by the ECDSA key behind the address,
+   // so unclaimed balances can no longer be claimed after the sunset. There is no deadline.
+   ACTORS( (alice) );
+   transfer( committee_account, alice_id, asset( 1000000 ) );   // pays post-quantum signature fees
+   generate_block();
+   const auto owner_key = fc::ecc::private_key::regenerate( fc::sha256::hash( std::string( "genesis" ) ) );
+   const public_key_type owner_pub = owner_key.get_public_key();
+   const auto make_balance = [&]() {
+      return db.create<balance_object>( [&owner_pub]( balance_object& b ) {
+         b.owner = address( owner_pub );
+         b.balance = asset( 1000 );
+      } ).get_id();
+   };
+   const balance_id_type early = make_balance();
+   const balance_id_type late = make_balance();
+   db.adjust_balance( committee_account, -asset( 2000 ) );   // funds the balances, keeps the supply
+   // the depositing account (the fee payer) has post-quantum keys only
+   db.modify( alice_id( db ), []( account_object& a ) {
+      a.owner = dual_family_authority();
+      a.active = dual_family_authority();
+   } );
+   generate_block();
+   pass( HARDFORK_PQ1_TIME );
+
+   // the same transaction before and after the sunset: alice's post-quantum signatures and an
+   // ECDSA signature by the key behind the balance's address
+   const auto claim = [&]( balance_id_type id ) {
+      balance_claim_operation op;
+      op.deposit_to_account = alice_id;
+      op.balance_to_claim = id;
+      op.balance_owner_key = owner_pub;
+      op.total_claimed = asset( 1000 );
+      signed_transaction_v2 t;
+      t.operations.push_back( op );
+      for( auto& o : t.operations ) db.current_fee_schedule().set_fee( o );
+      set_expiration( db, t );
+      t.sign( pq_key( fc::pq::scheme::ml_dsa_65, "l" ), db.get_chain_id() );
+      t.sign( pq_key( fc::pq::scheme::slh_dsa_sha2_128f, "h" ), db.get_chain_id() );
+      t.sign( owner_key, db.get_chain_id() );
+      return t.to_signed_transaction();
+   };
+
+   const share_type before = db.get_balance( alice_id, asset_id_type() ).amount;
+   PUSH_TX( db, claim( early ), database::skip_nothing );
+   BOOST_CHECK( db.find( early ) == nullptr );
+   const share_type after_early = db.get_balance( alice_id, asset_id_type() ).amount;
+   BOOST_CHECK( after_early > before );
+   generate_block();
+
+   pass( HARDFORK_PQ2_TIME );
+   pass( HARDFORK_PQ3_TIME );
+   GRAPHENE_REQUIRE_THROW( PUSH_TX( db, claim( late ), database::skip_nothing ), fc::exception );
+   generate_block();
+   BOOST_CHECK( db.find( late ) != nullptr );   // nothing is confiscated
+   BOOST_CHECK_EQUAL( late( db ).balance.amount.value, 1000 );
 } FC_LOG_AND_RETHROW() }
 
 BOOST_AUTO_TEST_SUITE_END()

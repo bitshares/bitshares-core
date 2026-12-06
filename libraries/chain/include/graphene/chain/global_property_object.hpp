@@ -126,6 +126,9 @@ namespace graphene { namespace chain {
          vector<fc::sha256>      pq_history_frontier;
          /// PQ-C section 6: the root anchored in the history anchor block, once it is applied
          optional<fc::sha256>    pq_v1_history_root;
+         /// BSIP PQ-C-1: hash of the state at the end of the last block before HF-PQ1, computed
+         /// when the first block at or after HF-PQ1 is applied (database::compute_pq_state_hash())
+         optional<fc::sha256>    pq_state_hash;
 
          enum dynamic_flag_bits
          {

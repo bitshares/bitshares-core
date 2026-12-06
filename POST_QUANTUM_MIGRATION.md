@@ -919,8 +919,9 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
   - PQ-C §6 history anchor: the first PQ-signed block after HF-PQ1 carries `v1_history_root`.
     That is a SHA3-256 Merkle root over all earlier block ids. Nodes keep it incrementally
-    and validate it on application and replay. `state_hash` is reserved until its companion
-    specification exists.
+    and validate it on application and replay. The anchor also carries `state_hash`, a
+    SHA3-256 hash of the canonical state at the end of the last block before HF-PQ1
+    (companion specification `bsip-drafts/bsip-pq-c-state-hash.md`).
   - HTLC v2 (PQ-E §4): SHA3-256 preimage hashes from HF-PQ1 on; after HF-PQ2 only SHA-256 and
     SHA3-256.
   - Parallel pre-computation: `database::precompute_parallel` verifies the v2 signatures from
@@ -928,8 +929,7 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     replay. It caches the provided keys on the transactions
     (`precomputable_transaction::precompute_v2_signature_keys`), so block application does
     not check them serially.
-  - Not done yet: `state_hash` and signed release checkpoints (PQ-C §6). The companion draft
-    `bsip-drafts/bsip-pq-c-state-hash.md` proposes the state serialization.
+  - Not done yet: signed release checkpoints (PQ-C §6), a release-process item.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,
 `HARDFORK_PQ3_TIME`; details in `bsip-drafts/bsip-pq-f.md`): dual-family owner and active
@@ -1029,8 +1029,9 @@ Sensitivities:
 ## 10. Accounts that never migrate
 
 - After HF-PQ3, ECDSA-only authorities are frozen. Nothing is confiscated.
-- Unclaimed genesis balances / address authorities get a published claim deadline before
-  HF-PQ3.
+- Unclaimed genesis balances / address authorities can no longer be claimed after HF-PQ3
+  (or the emergency sunset): a claim needs an ECDSA signature. There is no separate
+  deadline; claiming in time is the holder's responsibility. Nothing is confiscated.
 - Research item: a PQ-safe late recovery for keys derived from brain keys. The owner
   proves knowledge of the brain-key preimage with a hash-based zero-knowledge proof
   (STARK) and installs a dual-family authority, subject to a long delay (e.g. 90 days).

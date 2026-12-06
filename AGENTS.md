@@ -100,6 +100,11 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     block and appends its id to `dynamic_global_property_object::pq_history_frontier` until
     the anchor block. Any new header extension field must keep `pq_digest()` covering it,
     and tests that rebuild blocks must re-sign them (`sign_pq`, then `sign`).
+  - State hash (PQ-C-1, `database::compute_pq_state_hash`): it hashes every object of spaces 1
+    and 2. A new object type, or a new field written by a plugin or depending on a node option
+    or skip flag, must be added to its exclusion or normalization lists (and to
+    `bsip-drafts/bsip-pq-c-state-hash.md` and the reference test) or nodes will disagree on
+    the anchor block.
   - `database::precompute_parallel` caches the keys of v2 signatures taken from the block
     header (`precompute_v2_signature_keys`). Any change to `signed_block::attach_v2_signatures`
     must keep both in step: the cache must hold exactly the keys of the signatures that are

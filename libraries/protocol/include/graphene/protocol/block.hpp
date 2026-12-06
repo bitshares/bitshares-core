@@ -39,7 +39,9 @@ namespace graphene { namespace protocol {
       /// Root of the SHA3-256 Merkle tree over the ids of all blocks before the anchor block
       /// (pq_history_root())
       fc::sha256      v1_history_root;
-      /// Reserved for state_hash, whose serialization needs the companion specification
+      /// Hash of the chain state at the end of the last block before HF-PQ1 (BSIP PQ-C-1,
+      /// database::compute_pq_state_hash())
+      fc::sha256      state_hash;
       extensions_type extensions;
    };
 
@@ -149,7 +151,7 @@ namespace fc {
 }
 
 FC_REFLECT( graphene::protocol::trx_v2_signatures, (trx_in_block)(signatures) )
-FC_REFLECT( graphene::protocol::pq_history_anchor, (v1_history_root)(extensions) )
+FC_REFLECT( graphene::protocol::pq_history_anchor, (v1_history_root)(state_hash)(extensions) )
 FC_REFLECT( graphene::protocol::block_header_extensions, (v2_signatures)(pq_witness_signatures)(history_anchor) )
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature) )

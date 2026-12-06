@@ -28,10 +28,16 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/witness_object.hpp>
+#include <graphene/chain/account_object.hpp>
+#include <graphene/chain/operation_history_object.hpp>
+#include <graphene/chain/transaction_history_object.hpp>
+
+#include <fc/crypto/pq.hpp>
 
 #include <fc/io/json.hpp>
 #include <fc/io/raw.hpp>
 
+#include <algorithm>
 #include <cstring>
 
 #include "../common/database_fixture.hpp"
@@ -148,6 +154,8 @@ BOOST_AUTO_TEST_CASE( anchor_in_first_pq_signed_block )
    const signed_block good = produce();
    BOOST_REQUIRE( good.extensions.value.history_anchor.valid() );
    BOOST_CHECK( good.extensions.value.history_anchor->v1_history_root == expected_root );
+   BOOST_REQUIRE( db.get_dynamic_global_properties().pq_state_hash.valid() );
+   BOOST_CHECK( good.extensions.value.history_anchor->state_hash == *db.get_dynamic_global_properties().pq_state_hash );
    BOOST_REQUIRE( db.get_dynamic_global_properties().pq_v1_history_root.valid() );
    BOOST_CHECK( *db.get_dynamic_global_properties().pq_v1_history_root == expected_root );
    BOOST_CHECK( db.get_dynamic_global_properties().pq_history_frontier.empty() );
@@ -173,7 +181,12 @@ BOOST_AUTO_TEST_CASE( anchor_in_first_pq_signed_block )
    }
    {
       auto b = good;
-      b.extensions.value.history_anchor->extensions.insert( void_t() );   // state_hash not defined yet
+      b.extensions.value.history_anchor->state_hash = fc::sha256::hash( std::string( "forged" ) );
+      BOOST_CHECK_THROW( PUSH_BLOCK( db, resign( b ), skip ), fc::exception );
+   }
+   {
+      auto b = good;
+      b.extensions.value.history_anchor->extensions.insert( void_t() );   // no extension defined
       BOOST_CHECK_THROW( PUSH_BLOCK( db, resign( b ), skip ), fc::exception );
    }
    PUSH_BLOCK( db, good, skip );
@@ -197,6 +210,114 @@ BOOST_AUTO_TEST_CASE( anchor_in_first_pq_signed_block )
    }
    PUSH_BLOCK( db, next, skip );
    generate_block();
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( state_hash_snapshot_and_normalization )
+{ try {
+   // a standby witness (not in the active set)
+   ACTORS( (standby) );
+   upgrade_to_lifetime_member( standby_id );
+   const witness_id_type standby_wit = create_witness( standby_id, standby_private_key ).get_id();
+   generate_block();
+
+   generate_blocks( HARDFORK_PQ1_TIME );
+   generate_block();
+   BOOST_REQUIRE( db.get_dynamic_global_properties().pq_state_hash.valid() );
+   const fc::sha256 stored = *db.get_dynamic_global_properties().pq_state_hash;
+
+   // the stored hash is the hash of the state at the end of the last block before HF-PQ1
+   while( HARDFORK_PQ1_PASSED( db.head_block_time() ) )
+      db.pop_block();
+   db.clear_pending();
+   BOOST_CHECK( !db.get_dynamic_global_properties().pq_state_hash.valid() );
+   const fc::sha256 h0 = db.compute_pq_state_hash();
+   BOOST_CHECK( h0 == stored );
+   BOOST_CHECK( db.compute_pq_state_hash() == h0 );   // deterministic
+
+   // node-dependent objects and fields do not change it
+   BOOST_REQUIRE( !db.get_global_properties().active_witnesses.count( standby_wit ) );
+   db.modify( standby_id( db ).statistics( db ), []( account_statistics_object& s ) {
+      s.total_ops += 7;
+      s.removed_ops += 2;
+      s.most_recent_op = account_history_id_type( 5 );
+   } );
+   db.modify( standby_wit( db ), []( witness_object& w ) { w.total_votes = 123456; } );
+   if( db.find_index( protocol_ids, operation_history_object_type ) )   // account history plugin
+      db.create<operation_history_object>( []( operation_history_object& ) {} );
+   db.create<transaction_history_object>( []( transaction_history_object& t ) {
+      t.trx.expiration = fc::time_point_sec( 1 );
+   } );
+   BOOST_CHECK( db.compute_pq_state_hash() == h0 );
+
+   // consensus state does
+   const witness_id_type active = *db.get_global_properties().active_witnesses.begin();
+   db.modify( active( db ), []( witness_object& w ) { w.total_votes += 1; } );
+   const fc::sha256 h1 = db.compute_pq_state_hash();
+   BOOST_CHECK( h1 != h0 );
+   db.adjust_balance( standby_id, asset( 1 ) );
+   const fc::sha256 h2 = db.compute_pq_state_hash();
+   BOOST_CHECK( h2 != h1 && h2 != h0 );
+   db.adjust_balance( standby_id, -asset( 1 ) );   // keeps the fixture's supply check
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( state_hash_reference_vector )
+{ try {
+   // the encoding of BSIP PQ-C-1 section 2, rebuilt here byte by byte from the packed objects
+   const auto le = []( std::string& out, uint64_t v, size_t bytes ) {
+      for( size_t i = 0; i < bytes; ++i )
+         out.push_back( static_cast<char>( ( v >> ( 8 * i ) ) & 0xff ) );
+   };
+   const auto& gpo = db.get_global_properties();
+   std::string buf = "BTS-STATE/v1";
+   uint64_t count = 0;
+   for( const uint8_t space : { uint8_t( protocol_ids ), uint8_t( implementation_ids ) } )
+      for( uint32_t type = 0; type < 256; ++type )
+      {
+         if( ( space == protocol_ids && type == operation_history_object_type )
+             || ( space == implementation_ids && ( type == impl_transaction_history_object_type
+                                                   || type == impl_account_history_object_type ) ) )
+            continue;
+         const auto* idx = db.find_index( space, static_cast<uint8_t>( type ) );
+         if( !idx )
+            continue;
+         idx->inspect_all_objects( [&]( const object& o ) {
+            vector<char> bytes;
+            if( space == implementation_ids && type == impl_account_statistics_object_type )
+            {
+               auto s = static_cast<const account_statistics_object&>( o );
+               s.most_recent_op = account_history_id_type();
+               s.total_ops = 0;
+               s.removed_ops = 0;
+               bytes = fc::raw::pack( s );
+            }
+            else if( space == protocol_ids && type == witness_object_type )
+            {
+               auto w = static_cast<const witness_object&>( o );
+               if( !gpo.active_witnesses.count( w.get_id() ) )
+                  w.total_votes = 0;
+               bytes = fc::raw::pack( w );
+            }
+            else if( space == protocol_ids && type == committee_member_object_type )
+            {
+               auto c = static_cast<const committee_member_object&>( o );
+               if( std::find( gpo.active_committee_members.begin(), gpo.active_committee_members.end(), c.get_id() )
+                   == gpo.active_committee_members.end() )
+                  c.total_votes = 0;
+               bytes = fc::raw::pack( c );
+            }
+            else
+               bytes = o.pack();
+            buf.push_back( static_cast<char>( space ) );
+            buf.push_back( static_cast<char>( type ) );
+            le( buf, o.id.instance(), 8 );
+            le( buf, bytes.size(), 4 );
+            buf.append( bytes.begin(), bytes.end() );
+            ++count;
+         } );
+      }
+   le( buf, count, 8 );
+   BOOST_CHECK( count > 100 );
+   BOOST_CHECK( fc::pq::sha3_256( buf.data(), buf.size() ) == db.compute_pq_state_hash() );
 } FC_LOG_AND_RETHROW() }
 
 BOOST_AUTO_TEST_CASE( no_anchor_before_hardfork )

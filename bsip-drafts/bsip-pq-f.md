@@ -51,8 +51,11 @@ From `HARDFORK_PQ3_TIME` (no later than 2031-12-31 23:59:59 UTC):
 5. v1 history before the HF-PQ1 anchor is accepted only if it reproduces
    `v1_history_root` (PQ-C §6).
 6. ECDH memos can no longer be created. Old memos remain on chain (and readable by a CRQC).
-7. Unclaimed genesis balances and address authorities can no longer be claimed after a
-   deadline published at least 12 months before HF-PQ3.
+7. Unclaimed genesis balances and address authorities can no longer be claimed. There is
+   no separate claim deadline: a claim needs a signature by the ECDSA key behind the
+   address, and from the sunset no ECDSA signature provides a key (§2.1). Claiming in time
+   is the holder's responsibility; HF-PQ3 is scheduled years in advance, and the emergency
+   sunset (§3) can bring it forward. The balances stay in place and are not confiscated.
 
 ## 3. Emergency sunset
 
@@ -133,7 +136,10 @@ bitshares-core implements the following behind placeholder times (`HARDFORK_PQ2_
 - §2.5: the history anchor (PQ-C §6) is checked against the node's own history tree, so a
   replay accepts v1 history only if it reproduces `v1_history_root`.
 
-Not implemented: §2.7 genesis claim deadline (ECDSA claims already fail under §2.1). Memo v2 exists for `transfer`,
+- §2.7: genesis balance claims are ECDSA-only and stop with §2.1; no deadline is needed.
+  Test: `chain_test/pq_sunset_tests/genesis_balances_unclaimable_after_sunset`.
+
+Memo v2 exists for `transfer`,
 `override_transfer`, `asset_issue` and `htlc_create`; `withdraw_permission_claim` has no
 extension point and carries no memo after HF-PQ2.
 

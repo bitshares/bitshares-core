@@ -47,6 +47,7 @@
 #include <graphene/chain/witness_object.hpp>
 
 #include <fc/io/raw.hpp>
+#include <fc/crypto/pq.hpp>
 
 #include <graphene/protocol/pq_canary.hpp>
 
@@ -432,9 +433,100 @@ bool database::is_pq_history_anchor_block( fc::time_point_sec when, const witnes
        && pq_witness_has_pq_keys( producer, pq_disabled_schemes() );
 }
 
+fc::sha256 database::compute_pq_state_hash()const
+{
+   // BSIP PQ-C-1 section 2:
+   // SHA3-256( "BTS-STATE/v1" || entry_1 || ... || entry_n || n ), entries in (space, type,
+   // instance) order, entry = space (1) || type (1) || instance (8, LE) || size (4, LE) || bytes
+   const auto& gpo = get_global_properties();
+   const flat_set<witness_id_type> active_witnesses( gpo.active_witnesses.begin(), gpo.active_witnesses.end() );
+   const flat_set<committee_member_id_type> active_committee( gpo.active_committee_members.begin(),
+                                                              gpo.active_committee_members.end() );
+   // section 1: fields written by plugins or depending on node options
+   const auto normalized = [&]( const object& o ) -> vector<char> {
+      const object_id_type id = o.id;
+      if( id.space() == implementation_ids && id.type() == impl_account_statistics_object_type )
+      {
+         account_statistics_object s = static_cast<const account_statistics_object&>( o );
+         s.most_recent_op = account_history_id_type();
+         s.total_ops = 0;
+         s.removed_ops = 0;
+         return fc::raw::pack( s );
+      }
+      if( id.space() == protocol_ids && id.type() == witness_object_type )
+      {
+         witness_object w = static_cast<const witness_object&>( o );
+         if( 0 == active_witnesses.count( w.get_id() ) )
+            w.total_votes = 0;   // standby totals depend on track-standby-votes
+         return fc::raw::pack( w );
+      }
+      if( id.space() == protocol_ids && id.type() == committee_member_object_type )
+      {
+         committee_member_object c = static_cast<const committee_member_object&>( o );
+         if( 0 == active_committee.count( c.get_id() ) )
+            c.total_votes = 0;
+         return fc::raw::pack( c );
+      }
+      return o.pack();
+   };
+   const auto excluded = []( uint8_t space, uint8_t type ) {
+      return ( space == protocol_ids && type == operation_history_object_type )              // plugins
+          || ( space == implementation_ids && type == impl_transaction_history_object_type ) // skip flags
+          || ( space == implementation_ids && type == impl_account_history_object_type );    // plugins
+   };
+
+   const auto le = []( fc::pq::sha3_256_encoder& enc, uint64_t v, size_t bytes ) {
+      for( size_t i = 0; i < bytes; ++i )
+         enc.put( static_cast<char>( ( v >> ( 8 * i ) ) & 0xff ) );
+   };
+   fc::pq::sha3_256_encoder enc;
+   const std::string domain = "BTS-STATE/v1";
+   enc.write( domain.data(), domain.size() );
+   uint64_t count = 0;
+   for( const uint8_t space : { uint8_t( protocol_ids ), uint8_t( implementation_ids ) } )
+   {
+      for( uint32_t type = 0; type < 256; ++type )
+      {
+         const index* idx = find_index( space, static_cast<uint8_t>( type ) );
+         if( nullptr == idx || excluded( space, static_cast<uint8_t>( type ) ) )
+            continue;
+         uint64_t last = 0;
+         bool first = true;
+         idx->inspect_all_objects( [&]( const object& o ) {
+            const uint64_t instance = o.id.instance();
+            FC_ASSERT( first || instance > last, "State hash: index ${s}.${t} is not ordered by id",
+                       ("s", space)("t", type) );
+            first = false;
+            last = instance;
+            const vector<char> bytes = normalized( o );
+            enc.put( static_cast<char>( space ) );
+            enc.put( static_cast<char>( type ) );
+            le( enc, instance, 8 );
+            le( enc, bytes.size(), 4 );
+            enc.write( bytes.data(), bytes.size() );
+            ++count;
+         } );
+      }
+   }
+   le( enc, count, 8 );
+   return enc.result();
+}
+
 void database::apply_pq_history_anchor( const signed_block& next_block, const witness_object& producer )
 {
    const auto& dgp = get_dynamic_global_properties();
+   // BSIP PQ-C-1 section 4: the state at the end of the last block before HF-PQ1, hashed before
+   // the first block at or after HF-PQ1 changes it
+   if( HARDFORK_PQ1_PASSED( next_block.timestamp ) && !dgp.pq_state_hash.valid() )
+   {
+      fc::sha256 h;
+      if( _pq_state_hash_cache.valid() && _pq_state_hash_cache->first == head_block_id() )
+         h = _pq_state_hash_cache->second;
+      else
+         h = compute_pq_state_hash();
+      modify( dgp, [&h]( dynamic_global_property_object& d ) { d.pq_state_hash = h; } );
+   }
+   _pq_state_hash_cache.reset();
    const auto& anchor = next_block.extensions.value.history_anchor;
    if( dgp.pq_v1_history_root.valid() )
    {
@@ -448,7 +540,9 @@ void database::apply_pq_history_anchor( const signed_block& next_block, const wi
       const fc::sha256 root = pq_history_root( dgp.pq_history_frontier );
       FC_ASSERT( anchor->v1_history_root == root, "Wrong v1_history_root ${a}, expected ${r}",
                  ("a", anchor->v1_history_root)("r", root) );
-      FC_ASSERT( anchor->extensions.empty(), "state_hash is not defined yet (BSIP PQ-C section 6)" );
+      FC_ASSERT( dgp.pq_state_hash.valid() && anchor->state_hash == *dgp.pq_state_hash,
+                 "Wrong state_hash ${a}, expected ${h} (BSIP PQ-C-1)", ("a", anchor->state_hash)("h", dgp.pq_state_hash) );
+      FC_ASSERT( anchor->extensions.empty(), "Unknown history anchor extension (BSIP PQ-C section 6)" );
       modify( dgp, [&root]( dynamic_global_property_object& d ) {
          d.pq_v1_history_root = root;
          d.pq_history_frontier.clear();

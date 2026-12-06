@@ -539,8 +539,18 @@ signed_block database::_generate_block(
    // BSIP PQ-C section 6: the history anchor (covered by the signatures below)
    if( is_pq_history_anchor_block( when, witness_id( *this ) ) )
    {
+      const auto& dgp = get_dynamic_global_properties();
       pq_history_anchor anchor;
-      anchor.v1_history_root = pq_history_root( get_dynamic_global_properties().pq_history_frontier );
+      anchor.v1_history_root = pq_history_root( dgp.pq_history_frontier );
+      if( dgp.pq_state_hash.valid() )
+         anchor.state_hash = *dgp.pq_state_hash;
+      else
+      {
+         // this block is also the first one at or after HF-PQ1: hash the head state (the
+         // pending transactions were undone above); push_block() below reuses the result
+         anchor.state_hash = compute_pq_state_hash();
+         _pq_state_hash_cache = std::make_pair( head_block_id(), anchor.state_hash );
+      }
       pending_block.extensions.value.history_anchor = anchor;
    }
 

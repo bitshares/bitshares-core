@@ -121,6 +121,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::dynamic_global_property_object,
                     (last_irreversible_block_num)
                     (pq_history_frontier)
                     (pq_v1_history_root)
+                    (pq_state_hash)
                   )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::global_property_object, (graphene::db::object),
