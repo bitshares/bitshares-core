@@ -96,6 +96,10 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     `account_object::active/owner` directly, so that dual-family accounts keep working with
     the remaining family. The family-loss delay sits in `pq_classify_change`; the freeze of
     single-family accounts sits in `pq_check_operation_allowed`.
+  - History anchor (PQ-C §6): `database::apply_pq_history_anchor` runs for every applied
+    block and appends its id to `dynamic_global_property_object::pq_history_frontier` until
+    the anchor block. Any new header extension field must keep `pq_digest()` covering it,
+    and tests that rebuild blocks must re-sign them (`sign_pq`, then `sign`).
   - Committee approvals (PQ-C §7) go through `pq_counted_approvals`. Legacy tests that jump
     past `pq_liveness_time()` rely on its liveness guard (fewer than
     `min_committee_member_count` PQ-ready members: every approval counts).

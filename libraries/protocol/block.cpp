@@ -25,6 +25,8 @@
 #include <graphene/protocol/block.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
 #include <fc/io/raw.hpp>
+#include <fc/crypto/pq.hpp>
+#include <cstring>
 #include <algorithm>
 
 namespace graphene { namespace protocol {
@@ -189,6 +191,66 @@ namespace graphene { namespace protocol {
    {
       return extensions.value.v2_signatures.valid();
    }
+fc::sha256 pq_history_leaf( const block_id_type& id )
+{
+   char buf[ 1 + sizeof( id._hash ) ];
+   buf[0] = 0x00;
+   memcpy( buf + 1, id._hash, sizeof( id._hash ) );
+   return fc::pq::sha3_256( buf, sizeof( buf ) );
+}
+
+fc::sha256 pq_history_node( const fc::sha256& left, const fc::sha256& right )
+{
+   char buf[ 1 + 2 * 32 ];
+   buf[0] = 0x01;
+   memcpy( buf + 1, left.data(), 32 );
+   memcpy( buf + 33, right.data(), 32 );
+   return fc::pq::sha3_256( buf, sizeof( buf ) );
+}
+
+void pq_history_append( vector<fc::sha256>& frontier, uint64_t count, const fc::sha256& leaf )
+{
+   frontier.push_back( leaf );
+   // every trailing set bit of count is a perfect subtree of the same size: merge them
+   for( uint64_t k = count; ( k & 1 ) != 0; k >>= 1 )
+   {
+      FC_ASSERT( frontier.size() >= 2, "Inconsistent history frontier" );
+      const fc::sha256 right = frontier.back();
+      frontier.pop_back();
+      frontier.back() = pq_history_node( frontier.back(), right );
+   }
+}
+
+fc::sha256 pq_history_root( const vector<fc::sha256>& frontier )
+{
+   if( frontier.empty() )
+      return fc::sha256();
+   fc::sha256 acc = frontier.back();
+   for( size_t i = frontier.size() - 1; i > 0; --i )
+      acc = pq_history_node( frontier[i - 1], acc );
+   return acc;
+}
+
+fc::sha256 pq_history_root_of( const vector<block_id_type>& ids )
+{
+   if( ids.empty() )
+      return fc::sha256();
+   vector<fc::sha256> level;
+   level.reserve( ids.size() );
+   for( const auto& id : ids )
+      level.push_back( pq_history_leaf( id ) );
+   while( level.size() > 1 )
+   {
+      vector<fc::sha256> next;
+      for( size_t i = 0; i + 1 < level.size(); i += 2 )
+         next.push_back( pq_history_node( level[i], level[i + 1] ) );
+      if( level.size() % 2 == 1 )
+         next.push_back( level.back() );   // odd node promoted unchanged
+      level = std::move( next );
+   }
+   return level.front();
+}
+
 } }
 
 namespace fc {
@@ -197,7 +259,8 @@ namespace fc {
                     const graphene::protocol::extension<graphene::protocol::block_header_extensions>& value,
                     fc::variant& var, uint32_t max_depth )
    {
-      if( !value.value.v2_signatures.valid() && !value.value.pq_witness_signatures.valid() )
+      if( !value.value.v2_signatures.valid() && !value.value.pq_witness_signatures.valid()
+          && !value.value.history_anchor.valid() )
       {
          var = fc::variants();
          return;
@@ -209,6 +272,7 @@ namespace fc {
    }
 }
 
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::pq_history_anchor )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::block_header)
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::signed_block_header)
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::signed_block)

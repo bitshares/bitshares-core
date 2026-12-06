@@ -33,6 +33,32 @@ namespace graphene { namespace protocol {
       vector<any_signature> signatures;
    };
 
+   /// BSIP PQ-C section 6: the history anchor
+   struct pq_history_anchor
+   {
+      /// Root of the SHA3-256 Merkle tree over the ids of all blocks before the anchor block
+      /// (pq_history_root())
+      fc::sha256      v1_history_root;
+      /// Reserved for state_hash, whose serialization needs the companion specification
+      extensions_type extensions;
+   };
+
+   /// PQ-C section 6: leaf of the history tree, SHA3-256( 0x00 || block_id )
+   fc::sha256 pq_history_leaf( const block_id_type& id );
+   /// PQ-C section 6: inner node of the history tree, SHA3-256( 0x01 || left || right )
+   fc::sha256 pq_history_node( const fc::sha256& left, const fc::sha256& right );
+   /**
+    * PQ-C section 6, incremental form of the history tree: @p frontier holds the roots of the
+    * perfect subtrees of the first @p count leaves (one per set bit of @p count, largest first).
+    * Appends @p leaf as leaf number count + 1.
+    */
+   void pq_history_append( vector<fc::sha256>& frontier, uint64_t count, const fc::sha256& leaf );
+   /// The root of the tree that @p frontier describes; odd nodes are promoted unchanged, so it
+   /// equals the level-by-level construction. All zero for an empty tree.
+   fc::sha256 pq_history_root( const vector<fc::sha256>& frontier );
+   /// The root over @p ids, built level by level (reference construction)
+   fc::sha256 pq_history_root_of( const vector<block_id_type>& ids );
+
    struct block_header_extensions
    {
       /// Segregated signatures of the v2 transactions in the block, strictly ordered by
@@ -43,6 +69,9 @@ namespace graphene { namespace protocol {
       /// section 5, HF-PQ1), over signed_block_header::pq_digest(). The ECDSA witness signature
       /// and the block id cover them.
       optional< vector<pq_signature> >      pq_witness_signatures;
+      /// The history anchor (BSIP PQ-C section 6): only in the first block at or after HF-PQ1
+      /// whose producer has post-quantum signing keys
+      optional< pq_history_anchor >         history_anchor;
    };
 
    class block_header
@@ -120,11 +149,13 @@ namespace fc {
 }
 
 FC_REFLECT( graphene::protocol::trx_v2_signatures, (trx_in_block)(signatures) )
-FC_REFLECT( graphene::protocol::block_header_extensions, (v2_signatures)(pq_witness_signatures) )
+FC_REFLECT( graphene::protocol::pq_history_anchor, (v1_history_root)(extensions) )
+FC_REFLECT( graphene::protocol::block_header_extensions, (v2_signatures)(pq_witness_signatures)(history_anchor) )
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block, (graphene::protocol::signed_block_header), (transactions) )
 
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::pq_history_anchor )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::block_header)
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::signed_block_header)
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::signed_block)

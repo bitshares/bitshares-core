@@ -81,14 +81,18 @@ A delay of duration `D` has passed only when **both**
 
 ## 6. History anchor
 
-- The first block at or after `HARDFORK_PQ1_TIME` MUST contain, in a header extension:
+- The first block at or after `HARDFORK_PQ1_TIME` whose producer has post-quantum signing
+  keys (of schemes that are not disabled) is the anchor block. It MUST contain, in a header
+  extension:
   - `v1_history_root`: the root of a binary SHA3-256 Merkle tree over all v1 block ids
     (leaf = `SHA3-256(0x00 ‖ block_id)`, node = `SHA3-256(0x01 ‖ left ‖ right)`, odd nodes
     promoted unchanged);
   - `state_hash`: SHA3-256 of the canonical serialization of the object database at the end
     of the previous block *(serialization to be defined in a companion specification)*.
 - The anchor block MUST be signed with the witness's PQ signing keys (PQ-A §5). A witness
-  without PQ keys cannot produce it; the next eligible witness does.
+  without PQ keys cannot produce it; the next eligible witness does. Blocks of witnesses
+  without PQ keys before the anchor block carry no anchor and are part of the v1 history.
+  No other block may carry an anchor.
 - Releases ship hard-coded checkpoints (block number → v2 id) signed by the release keys.
 - After HF-PQ3, nodes accept v1 history only if it reproduces `v1_history_root`.
 
@@ -170,9 +174,22 @@ do not count for proposals that need the committee account (`pq_counted_approval
 guard: with fewer than `min_committee_member_count` PQ-ready members every approval counts). Tests:
 `chain_test/pq_sunset_tests`.
 
-Not implemented: the history anchor (section 6). Witness PQ signing keys exist now and
-`fc::pq::sha3_256` provides the hash, but the state hash needs its companion specification
-first.
+Section 6 (history anchor) is implemented except `state_hash`:
+- Block header extension `history_anchor` (`pq_history_anchor`): `v1_history_root` plus an
+  `extensions` field reserved for `state_hash`. It must stay empty until the companion
+  specification defines the serialization.
+- Every node keeps the tree incrementally in `dynamic_global_property_object`:
+  `pq_history_frontier` holds one subtree root per set bit of the block count
+  (`pq_history_append`). After the anchor block, `pq_v1_history_root` holds the anchored
+  root.
+- The anchor block is validated against the node's own tree. A replay therefore reproduces
+  `v1_history_root` from the v1 history, as required after HF-PQ3.
+- Block production adds the anchor. The block's post-quantum witness signatures cover it,
+  because `pq_digest` excludes only the signatures themselves.
+- Not implemented: `state_hash` and the signed release checkpoints.
+
+Tests: `chain_test/pq_history_anchor_tests`, with roots from an independent implementation
+(Python `hashlib.sha3_256`).
 
 # Copyright
 

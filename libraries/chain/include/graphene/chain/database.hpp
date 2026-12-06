@@ -770,9 +770,16 @@ namespace graphene { namespace chain {
          void process_pending_authority_changes();
          /// BSIP PQ-F sections 2.3 and 2.4, once when HF-PQ3 activates
          void apply_pq3_sunset();
+         /// BSIP PQ-C section 6: checks the history anchor of @p next_block and adds its id to
+         /// the history tree, or stores the anchored root
+         void apply_pq_history_anchor( const signed_block& next_block, const witness_object& producer );
       public:
          /// Schemes disabled by the chain parameters (pq_options)
          flat_set<uint8_t> pq_disabled_schemes()const;
+         /// BSIP PQ-C section 6: a block of @p producer at @p when must carry the history anchor
+         /// (no anchor yet, HF-PQ1 passed at @p when, and @p producer has post-quantum signing
+         /// keys of schemes that are not disabled)
+         bool is_pq_history_anchor_block( fc::time_point_sec when, const witness_object& producer )const;
          /// BSIP PQ-D sections 3, 4 and 6: ends a recovery. accepted: the new authorities take
          /// effect and pending authority changes of the account are cancelled. The recovery key
          /// is spent either way.

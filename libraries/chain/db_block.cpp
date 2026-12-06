@@ -536,6 +536,14 @@ signed_block database::_generate_block(
    pending_block.transaction_merkle_root = pending_block.calculate_merkle_root();
    pending_block.witness = witness_id;
 
+   // BSIP PQ-C section 6: the history anchor (covered by the signatures below)
+   if( is_pq_history_anchor_block( when, witness_id( *this ) ) )
+   {
+      pq_history_anchor anchor;
+      anchor.v1_history_root = pq_history_root( get_dynamic_global_properties().pq_history_frontier );
+      pending_block.extensions.value.history_anchor = anchor;
+   }
+
    // BSIP PQ-A section 5: sign with the witness's post-quantum keys first, the ECDSA signature
    // covers them
    if( HARDFORK_PQ1_PASSED( when ) )
@@ -657,6 +665,7 @@ void database::_apply_block( const signed_block& next_block )
               ("id",next_block.id()) );
 
    const witness_object& signing_witness = validate_block_header(skip, next_block);
+   apply_pq_history_anchor( next_block, signing_witness ); // BSIP PQ-C section 6, before head_block_number moves
    const auto& dynamic_global_props = get_dynamic_global_properties();
    bool maint_needed = (dynamic_global_props.next_maintenance_time <= next_block.timestamp);
 

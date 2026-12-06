@@ -426,6 +426,42 @@ operation_result database::pq_apply_or_defer( transaction_evaluation_state& eval
    return result;
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 
+bool database::is_pq_history_anchor_block( fc::time_point_sec when, const witness_object& producer )const
+{
+   return HARDFORK_PQ1_PASSED( when ) && !get_dynamic_global_properties().pq_v1_history_root.valid()
+       && pq_witness_has_pq_keys( producer, pq_disabled_schemes() );
+}
+
+void database::apply_pq_history_anchor( const signed_block& next_block, const witness_object& producer )
+{
+   const auto& dgp = get_dynamic_global_properties();
+   const auto& anchor = next_block.extensions.value.history_anchor;
+   if( dgp.pq_v1_history_root.valid() )
+   {
+      FC_ASSERT( !anchor.valid(), "The history anchor has already been set (BSIP PQ-C section 6)" );
+      return;
+   }
+   if( is_pq_history_anchor_block( next_block.timestamp, producer ) )
+   {
+      // The block's post-quantum witness signatures (validate_block_header) cover the anchor
+      FC_ASSERT( anchor.valid(), "This block must carry the history anchor (BSIP PQ-C section 6)" );
+      const fc::sha256 root = pq_history_root( dgp.pq_history_frontier );
+      FC_ASSERT( anchor->v1_history_root == root, "Wrong v1_history_root ${a}, expected ${r}",
+                 ("a", anchor->v1_history_root)("r", root) );
+      FC_ASSERT( anchor->extensions.empty(), "state_hash is not defined yet (BSIP PQ-C section 6)" );
+      modify( dgp, [&root]( dynamic_global_property_object& d ) {
+         d.pq_v1_history_root = root;
+         d.pq_history_frontier.clear();
+      } );
+      return;
+   }
+   FC_ASSERT( !anchor.valid(), "Only the history anchor block carries a history anchor (BSIP PQ-C section 6)" );
+   const fc::sha256 leaf = pq_history_leaf( next_block.id() );
+   modify( dgp, [&leaf]( dynamic_global_property_object& d ) {
+      pq_history_append( d.pq_history_frontier, d.head_block_number, leaf );
+   } );
+}
+
 void database::apply_pq3_sunset()
 {
    // PQ-F section 2.3: pending changes submitted with ECDSA signatures only are cancelled

@@ -914,11 +914,15 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
     `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests`, `pq_witness_tests`,
-    `pq_memo_tests`, `pq_family_loss_tests` and
+    `pq_memo_tests`, `pq_family_loss_tests`, `pq_history_anchor_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
-  - Not done yet: the history anchor (PQ-C §6, needs the state-hash companion
-    specification), the block signing part of the emergency ECDSA sunset,
+  - PQ-C §6 history anchor: the first PQ-signed block after HF-PQ1 carries `v1_history_root`.
+    That is a SHA3-256 Merkle root over all earlier block ids. Nodes keep it incrementally
+    and validate it on application and replay. `state_hash` is reserved until its companion
+    specification exists.
+  - Not done yet: `state_hash` and signed release checkpoints (PQ-C §6), the block signing
+    part of the emergency ECDSA sunset,
     parallel signature pre-computation for v2 transactions in blocks, HTLC v2.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,

@@ -121,6 +121,12 @@ namespace graphene { namespace chain {
 
          uint32_t last_irreversible_block_num = 0;
 
+         /// BSIP PQ-C section 6: the history tree over the ids of blocks 1 .. head_block_number
+         /// (pq_history_append()), until the anchor block; empty afterwards
+         vector<fc::sha256>      pq_history_frontier;
+         /// PQ-C section 6: the root anchored in the history anchor block, once it is applied
+         optional<fc::sha256>    pq_v1_history_root;
+
          enum dynamic_flag_bits
          {
             /**
