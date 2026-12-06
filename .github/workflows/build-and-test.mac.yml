@@ -8,7 +8,9 @@ jobs:
     name: Build and test in macOS
     strategy:
       matrix:
-        os: [macos-11]
+        # macos-11 is retired. macos-15-intel is the last x86_64 image (supported until about
+        # August 2027); it keeps Homebrew in /usr/local, where the boost@1.69 formula is tested.
+        os: [macos-15-intel]
     runs-on: ${{ matrix.os }}
     steps:
     - name: Install dependencies
@@ -20,6 +22,7 @@ jobs:
     - uses: actions/checkout@v3
       with:
         submodules: recursive
+    - uses: ./.github/actions/openssl-pq
     - name: Configure
       run: |
         mkdir -p _build
@@ -27,8 +30,8 @@ jobs:
         cmake -D CMAKE_BUILD_TYPE=Release \
               -D CMAKE_C_COMPILER_LAUNCHER=ccache \
               -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
-              -D BOOST_ROOT=/usr/local/opt/boost@1.69 \
-              -D OPENSSL_ROOT_DIR=/usr/local/opt/openssl@1.1 \
+              -D BOOST_ROOT="$(brew --prefix boost@1.69)" \
+              -D OPENSSL_ROOT_DIR="$OPENSSL_PQ_ROOT" \
               ..
     - name: Load Cache
       uses: actions/cache@v3

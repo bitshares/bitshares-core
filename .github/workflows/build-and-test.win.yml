@@ -7,7 +7,9 @@ env:
   BOOST_VERSION: 1_69_0
   BOOST_DOTTED_VERSION: 1.69.0
   CURL_VERSION: 8.4.0
-  OPENSSL_VERSION: 1.1.1w
+  # fc's post-quantum layer needs the pinned OpenSSL release of
+  # libraries/fc/scripts/build-openssl-pq.sh (keep both in step)
+  OPENSSL_VERSION: 3.5.10
   ZLIB_VERSION: 1.3.1
 jobs:
   prepare-mingw64-libs:
@@ -33,9 +35,8 @@ jobs:
     - name: Download library sources
       if: steps.cache-libs.outputs.cache-hit != 'true'
       run: |
-        curl -LO https://boostorg.jfrog.io/artifactory/main/release/${{ env.BOOST_DOTTED_VERSION }}/source/boost_${{ env.BOOST_VERSION }}.tar.bz2
+        curl -fLO https://archives.boost.io/release/${{ env.BOOST_DOTTED_VERSION }}/source/boost_${{ env.BOOST_VERSION }}.tar.bz2
         curl -LO https://curl.haxx.se/download/curl-${{ env.CURL_VERSION }}.tar.bz2
-        curl -LO https://www.openssl.org/source/openssl-${{ env.OPENSSL_VERSION }}.tar.gz
         curl -LO https://zlib.net/zlib-${{ env.ZLIB_VERSION }}.tar.gz
     - name: Build zlib
       if: steps.cache-libs.outputs.cache-hit != 'true'
@@ -50,11 +51,12 @@ jobs:
       if: steps.cache-libs.outputs.cache-hit != 'true'
       run: |
         LIBS="`pwd`/libs"
-        OPENSSL="`echo openssl-*`"
-        tar xfz "$OPENSSL"
-        pushd "${OPENSSL%.tar.gz}"
-        ./Configure --prefix="$LIBS" --cross-compile-prefix=x86_64-w64-mingw32- \
-                    no-shared zlib threads \
+        # same tag check as libraries/fc/scripts/build-openssl-pq.sh
+        git clone --depth 1 --branch openssl-${{ env.OPENSSL_VERSION }} https://github.com/openssl/openssl.git openssl-src
+        pushd openssl-src
+        test "$(git describe --tags --exact-match)" = "openssl-${{ env.OPENSSL_VERSION }}"
+        ./Configure --prefix="$LIBS" --libdir=lib --cross-compile-prefix=x86_64-w64-mingw32- \
+                    no-shared no-tests no-docs threads \
                     mingw64
         make CPPFLAGS="-I$LIBS/include" LDFLAGS="-L$LIBS/lib" build_libs
         make -j 2 install_dev
