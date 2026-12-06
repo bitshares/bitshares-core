@@ -544,6 +544,62 @@ signed_transaction wallet_api::pq_transfer( const string& from, const string& to
    return my->sign_transaction( tx, broadcast );
 } FC_CAPTURE_AND_RETHROW( (from)(to)(amount)(asset_symbol)(broadcast) ) }
 
+namespace {
+   /// memo_v2 from @p from to the memo_pq_key of @p to
+   memo_data_v2 seal_to_account( const chain_id_type& chain_id, const account_object& from,
+                                 const account_object& to, const string& memo )
+   {
+      FC_ASSERT( !memo.empty(), "A memo v2 needs a memo text" );
+      const auto& to_key = to.options.extensions.value.memo_pq_key;
+      FC_ASSERT( to_key.valid(), "${to} has no memo_pq_key", ("to", to.name) );
+      return seal_memo_v2( chain_id, from.options.extensions.value.memo_pq_key, *to_key, memo );
+   }
+}
+
+signed_transaction wallet_api::pq_issue_asset( const string& to_account, const string& amount, const string& symbol,
+                                               const string& memo, bool broadcast )
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   const auto asset_obj = my->get_asset( symbol );
+   const account_object issuer = my->get_account( asset_obj.issuer );
+   const account_object to = my->get_account( to_account );
+   asset_issue_operation op;
+   op.issuer = asset_obj.issuer;
+   op.asset_to_issue = asset_obj.amount_from_string( amount );
+   op.issue_to_account = to.get_id();
+   op.extensions.value.memo_v2 = seal_to_account( my->_wallet.chain_id, issuer, to, memo );
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (to_account)(amount)(symbol)(broadcast) ) }
+
+signed_transaction wallet_api::pq_htlc_create( const string& source, const string& destination, const string& amount,
+                                               const string& asset_symbol, const string& hash_algorithm,
+                                               const string& preimage_hash, uint32_t preimage_size,
+                                               uint32_t claim_period_seconds, const string& memo, bool broadcast )
+{ try {
+   FC_ASSERT( !is_locked(), "The wallet must be unlocked" );
+   const auto asset_obj = my->get_asset( asset_symbol );
+   const account_object from = my->get_account( source );
+   const account_object to = my->get_account( destination );
+   htlc_create_operation op;
+   op.from = from.get_id();
+   op.to = to.get_id();
+   op.amount = asset_obj.amount_from_string( amount );
+   op.claim_period_seconds = claim_period_seconds;
+   op.preimage_hash = my->do_hash( hash_algorithm, preimage_hash );
+   op.preimage_size = preimage_size;
+   op.extensions.value.memo_v2 = seal_to_account( my->_wallet.chain_id, from, to, memo );
+   signed_transaction tx;
+   tx.operations.push_back( op );
+   my->set_operation_fees( tx, my->_remote_db->get_global_properties().parameters.get_current_fees() );
+   tx.validate();
+   return my->sign_transaction( tx, broadcast );
+} FC_CAPTURE_AND_RETHROW( (source)(destination)(amount)(asset_symbol)(hash_algorithm)(preimage_hash)
+                          (preimage_size)(claim_period_seconds)(broadcast) ) }
+
 string wallet_api::pq_read_memo( const memo_data_v2& memo, uint32_t index )const
 { try {
    FC_ASSERT( !is_locked(), "The wallet must be unlocked" );

@@ -147,7 +147,8 @@ Section 4 (HTLC v2):
 - `htlc_hash` gains `htlc_algo_sha3_256` (variant index 4; 32 bytes, computed with
   `fc::pq::sha3_256`). It is accepted from HF-PQ1, also inside proposals.
 - After HF-PQ2 only `sha256` and `sha3_256` preimage hashes can be created (PQ-F section 1.4).
-- CLI wallet `htlc_create` accepts the algorithm name `SHA3-256`.
+- CLI wallet `htlc_create` accepts the algorithm name `SHA3-256`. `pq_issue_asset` and
+  `pq_htlc_create` attach a memo v2, and `pq_read_memo` reads it.
 - Tests: `chain_test/pq_memo_tests/htlc_v2_sha3_256` and `pq_sunset_tests/memo_and_htlc_rules`.
 
 # Copyright

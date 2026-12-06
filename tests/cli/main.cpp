@@ -2633,6 +2633,34 @@ BOOST_FIXTURE_TEST_CASE( cli_pq_memo_v2, cli_fixture )
       const auto carried = fc::json::from_string( fc::json::to_string( *memo ) )
             .as<memo_data_v2>( GRAPHENE_MAX_NESTED_OBJECTS );
       BOOST_CHECK_EQUAL( w.pq_read_memo( carried, 0 ), "secret" );
+
+      BOOST_TEST_MESSAGE( "Asset issue with a memo v2" );
+      graphene::chain::asset_options asset_ops;
+      asset_ops.issuer_permissions = DEFAULT_UIA_ASSET_ISSUER_PERMISSION;
+      asset_ops.flags = charge_market_fee;
+      asset_ops.max_supply = 1000000;
+      asset_ops.core_exchange_rate = price( asset( 2 ), asset( 1, asset_id_type( 1 ) ) );
+      w.create_asset( "nathan", "PQCOIN", 4, asset_ops, {}, true );
+      BOOST_CHECK( generate_block( app1 ) );
+      const auto issue_tx = w.pq_issue_asset( "init0", "10", "PQCOIN", "issued", true );
+      BOOST_CHECK( generate_block( app1 ) );
+      const auto& issue_memo = issue_tx.operations[0].get<asset_issue_operation>().extensions.value.memo_v2;
+      BOOST_REQUIRE( issue_memo.valid() );
+      BOOST_CHECK_EQUAL( w.pq_read_memo( *issue_memo, 0 ), "issued" );
+      BOOST_CHECK_EQUAL( w.list_account_balances( "init0" ).size(), 2u );
+
+      BOOST_TEST_MESSAGE( "HTLC with a SHA3-256 preimage hash (HTLC v2) and a memo v2, not broadcast" );
+      const std::string preimage = "preimage";
+      const auto h = htlc_algo_sha3_256::hash_of( preimage.data(), preimage.size() );
+      const auto htlc_tx = w.pq_htlc_create( "nathan", "init0", "1", "1.3.0", "SHA3-256", h.hash.str(),
+                                             preimage.size(), 3600, "locked", false );
+      const auto& htlc_op = htlc_tx.operations[0].get<htlc_create_operation>();
+      BOOST_REQUIRE( htlc_op.preimage_hash.is_type<htlc_algo_sha3_256>() );
+      BOOST_CHECK( htlc_op.preimage_hash.get<htlc_algo_sha3_256>() == h );
+      BOOST_REQUIRE( htlc_op.extensions.value.memo_v2.valid() );
+      BOOST_CHECK_EQUAL( w.pq_read_memo( *htlc_op.extensions.value.memo_v2, 0 ), "locked" );
+      BOOST_CHECK_THROW( w.pq_htlc_create( "nathan", "init0", "1", "1.3.0", "SHA3-256", h.hash.str(),
+                                           preimage.size(), 3600, "", false ), fc::exception );   // no memo
    }
    catch( fc::exception& e )
    {

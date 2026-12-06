@@ -898,7 +898,7 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     commitments plus the sealed message; AAD binds chain id and both commitments). Consensus
     checks that the memo is encrypted to the recipient's current key with exactly its
     components. Former `extensions_type` fields keep their serialization (`null_ext`). CLI
-    wallet `pq_set_memo_key`, `pq_transfer`, `pq_read_memo`. `memo_v2` also exists on
+    wallet `pq_set_memo_key`, `pq_transfer`, `pq_issue_asset`, `pq_htlc_create`, `pq_read_memo`. `memo_v2` also exists on
     `override_transfer`, `asset_issue` and `htlc_create` (`withdraw_permission_claim` has no
     extension point).
   - PQ-C §7 liveness rules from `HARDFORK_PQ1_TIME + 180 days`: only witnesses with PQ signing

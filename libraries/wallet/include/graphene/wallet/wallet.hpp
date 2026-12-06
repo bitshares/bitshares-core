@@ -1037,6 +1037,39 @@ class wallet_api
       signed_transaction pq_transfer( const string& from, const string& to, const string& amount,
                                       const string& asset_symbol, const string& memo, bool broadcast );
 
+      /** Issue an amount of a user-issued asset with a memo v2 (BSIP PQ-E, from HF-PQ1), sealed
+       * to the memo_pq_key of the receiving account.
+       *
+       * @param to_account the name or id of the receiving account; it must have a memo_pq_key
+       * @param amount the amount to issue (in nominal units)
+       * @param symbol the symbol or id of the asset to issue
+       * @param memo the memo text (required)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_issue_asset( const string& to_account, const string& amount, const string& symbol,
+                                         const string& memo, bool broadcast );
+
+      /** Create an HTLC with a memo v2 (BSIP PQ-E, from HF-PQ1), sealed to the memo_pq_key of the
+       * destination account. Use the hash algorithm SHA256 or SHA3-256 (HTLC v2).
+       *
+       * @param source the account that funds the HTLC
+       * @param destination the account that can redeem it; it must have a memo_pq_key
+       * @param amount the amount to lock (in nominal units)
+       * @param asset_symbol the symbol or id of the asset
+       * @param hash_algorithm SHA256 or SHA3-256
+       * @param preimage_hash the hash of the preimage (hex)
+       * @param preimage_size the size of the preimage in bytes
+       * @param claim_period_seconds how long the destination may redeem it
+       * @param memo the memo text (required)
+       * @param broadcast true to broadcast the transaction on the network
+       * @return the signed transaction
+       */
+      signed_transaction pq_htlc_create( const string& source, const string& destination, const string& amount,
+                                         const string& asset_symbol, const string& hash_algorithm,
+                                         const string& preimage_hash, uint32_t preimage_size,
+                                         uint32_t claim_period_seconds, const string& memo, bool broadcast );
+
       /** Decrypt a memo_data_v2 sent to a memo key of this wallet (see pq_set_memo_key).
        *
        * @param memo the memo_v2 object of the transfer operation
@@ -2367,6 +2400,8 @@ FC_API( graphene::wallet::wallet_api,
         (pq_get_witness_key_config)
         (pq_set_memo_key)
         (pq_transfer)
+        (pq_issue_asset)
+        (pq_htlc_create)
         (pq_read_memo)
         (pq_set_recovery_commitment)
         (pq_confirm_recovery_commitment)

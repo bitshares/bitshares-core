@@ -439,8 +439,10 @@ public:
 
    static_variant_map _operation_which_map = create_static_variant_map< operation >();
 
-private:
+   /// An htlc_hash from an algorithm name and a hex hash (also used by wallet_api::pq_htlc_create)
    static htlc_hash do_hash( const string& algorithm, const std::string& hash );
+
+private:
 
    void enable_umask_protection();
 
