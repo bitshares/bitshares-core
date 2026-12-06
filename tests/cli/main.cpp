@@ -21,6 +21,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
+#include <graphene/app/api.hpp>
 #include <graphene/app/application.hpp>
 #include <graphene/app/plugin.hpp>
 
@@ -2301,6 +2302,84 @@ BOOST_AUTO_TEST_CASE( cli_create_htlc_bsip64 )
       }
       con.wallet_api_ptr->unlock("supersecret");
 
+   } catch( fc::exception& e ) {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+///////////
+/// Drive broadcast_transaction_synchronous through the node's websocket API.
+/// One transaction is included; a second is dropped from pending and expires.
+///////////
+BOOST_FIXTURE_TEST_CASE( cli_broadcast_transaction_synchronous, cli_fixture )
+{
+   try
+   {
+      using namespace graphene::chain;
+      using namespace graphene::app;
+
+      BOOST_TEST_MESSAGE("Importing nathan's balance");
+      con.wallet_api_ptr->import_balance("nathan", nathan_keys, true);
+      BOOST_CHECK(generate_block(app1));
+
+      auto remote_broadcast = con.remote_login_api->network_broadcast();
+      auto db = app1->chain_database();
+
+      auto wait_until_known = [&]( const transaction_id_type& id )
+      {
+         const auto deadline = fc::time_point::now() + fc::seconds(10);
+         while( !db->is_known_transaction(id) && fc::time_point::now() < deadline )
+            fc::usleep( fc::milliseconds(10) );
+         BOOST_REQUIRE_MESSAGE( db->is_known_transaction(id), "broadcast was not accepted" );
+         // push_transaction() has returned; give the handler time to block in wait().
+         fc::usleep( fc::milliseconds(50) );
+      };
+
+      BOOST_TEST_MESSAGE("Synchronous broadcast included in the next block");
+      signed_transaction included = con.wallet_api_ptr->transfer(
+            "nathan", "committee-account", "1", "1.3.0", "", false );
+      auto included_result = fc::async( [&]() {
+         return remote_broadcast->broadcast_transaction_synchronous( included );
+      } );
+      wait_until_known( included.id() );
+      BOOST_CHECK( generate_block(app1) );
+      fc::usleep( fc::milliseconds(300) );
+      BOOST_REQUIRE( included_result.ready() );
+      BOOST_REQUIRE( !included_result.error() );
+      const auto confirmation = included_result.wait()
+            .as<network_broadcast_api::transaction_confirmation>( 200 );
+      BOOST_CHECK( confirmation.id == included.id() );
+      BOOST_CHECK_EQUAL( confirmation.trx.operations.size(), confirmation.trx.operation_results.size() );
+      BOOST_CHECK_EQUAL( confirmation.block_num, db->head_block_num() );
+
+      BOOST_TEST_MESSAGE("Synchronous broadcast that expires before inclusion");
+      signed_transaction expired_tx = con.wallet_api_ptr->transfer(
+            "nathan", "committee-account", "2", "1.3.0", "", false );
+      const auto expiration = expired_tx.expiration;
+      auto expired_result = fc::async( [&]() {
+         return remote_broadcast->broadcast_transaction_synchronous( expired_tx );
+      } );
+      wait_until_known( expired_tx.id() );
+      db->clear_pending();
+      for( int i = 0; i < 40 && db->head_block_time() <= expiration; ++i )
+         BOOST_REQUIRE( generate_block(app1) );
+      fc::usleep( fc::milliseconds(300) );
+
+      BOOST_REQUIRE( db->head_block_time() > expiration );
+      BOOST_REQUIRE( expired_result.ready() );
+      bool saw_expired = false;
+      try {
+         expired_result.wait();
+         BOOST_FAIL( "expired broadcast returned a confirmation" );
+      } catch( const fc::exception& e ) {
+         const auto detail = e.to_detail_string();
+         // The websocket client wraps the node's exception. The payload still names tx_expired.
+         saw_expired = detail.find( "tx_expired" ) != std::string::npos
+                    || detail.find( "expired and was not included" ) != std::string::npos;
+         BOOST_TEST_MESSAGE( detail );
+      }
+      BOOST_CHECK( saw_expired );
    } catch( fc::exception& e ) {
       edump((e.to_detail_string()));
       throw;
