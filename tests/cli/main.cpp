@@ -76,6 +76,8 @@ int sockQuit(void)
 using std::exception;
 using std::cerr;
 
+using graphene::utilities::wif_to_key;
+
 #define INVOKE(test) ((struct test*)this)->test_method();
 
 ///////////

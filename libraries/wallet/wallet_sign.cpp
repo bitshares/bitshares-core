@@ -33,6 +33,8 @@
 
 namespace graphene { namespace wallet { namespace detail {
 
+using graphene::utilities::wif_to_key;
+
    string address_to_shorthash( const graphene::protocol::address& addr )
    {
       uint32_t x = addr.addr._hash[0].value();
