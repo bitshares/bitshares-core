@@ -1,5 +1,5 @@
 # The image for building
-FROM phusion/baseimage:noble-1.0.2 AS build
+FROM ubuntu:24.04 AS build
 ENV LANG=en_US.UTF-8
 
 ENV CCACHE_DIR=/ccache
@@ -73,7 +73,7 @@ RUN --mount=type=cache,id=cpp-ccache,target=/ccache \
     git rev-parse --short HEAD > /etc/bitshares/version
 
 # The final image
-FROM phusion/baseimage:noble-1.0.2
+FROM ubuntu:24.04
 LABEL maintainer="The bitshares decentralized organisation"
 ENV LANG=en_US.UTF-8
 

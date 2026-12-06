@@ -8,7 +8,7 @@ jobs:
     name: Build and test in Release mode
     strategy:
       matrix:
-        os: [ ubuntu-24.04 ]
+        os: [ ubuntu-24.04, ubuntu-26.04 ]
     runs-on: ${{ matrix.os }}
     services:
       elasticsearch8:
@@ -28,6 +28,8 @@ jobs:
         sudo apt-get install -y \
                      ccache \
                      parallel \
+                     libssl-dev \
+                     liboqs-dev \
                      libboost-thread-dev \
                      libboost-iostreams-dev \
                      libboost-date-time-dev \
@@ -43,6 +45,8 @@ jobs:
                      libbz2-dev \
                      liblzma-dev \
                      libcurl4-openssl-dev
+        # AWS-LC (FIPS-aligned backend) is built from source or via PPA when
+        # not available as an apt package; FC_PQ_IMPL=aws-lc selects it.
         sudo apt-get auto-remove -y
         sudo apt-get clean -y
         df -h
