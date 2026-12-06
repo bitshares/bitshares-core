@@ -14,6 +14,12 @@ and who can decide. Tasks are listed in `TASKS.md`.
   witness hardware. The P2P message limit has to go up in a coordinated release before any
   step. Needed: load test results and a release decision. The block size itself is already
   a committee parameter.
+- **macOS and Windows CI are disabled in the repository settings** (tasks 6 and 7). The
+  workflows `macOS` (bitshares-core and bitshares-fc) and `Windows MinGW64` (bitshares-core)
+  have the state `disabled_manually`, so the fixed workflow files have not run in CI yet.
+  Enabling them is the repository owner's decision (macOS runner minutes are billed at a
+  higher rate). Checked locally instead: OpenSSL 3.5.10, the vendored post-quantum sources
+  and fc's `src/crypto/pq.cpp` cross-compile with MinGW-w64 13.2; macOS was not tested.
 
 ## Outside the code
 
