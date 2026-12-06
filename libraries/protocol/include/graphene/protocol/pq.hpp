@@ -104,6 +104,28 @@ namespace graphene { namespace protocol {
    bool is_dual_family_authority( const authority& auth, const authority_lookup& get_active,
                                   uint32_t max_depth );
 
+   /// PQ-B section 4: delay of value-moving operations of accounts that lost a family (72 h)
+   constexpr uint32_t pq_family_loss_delay = 72 * 60 * 60;
+
+   /**
+    * PQ-B section 4, "remaining family alone suffices": if @p auth is dual-family and has keys
+    * of @p disabled_schemes (all of one family, section 2), the authority used for signature
+    * checking: those keys removed and the threshold lowered by their weight, so the remaining
+    * family can reach it alone. Nothing if the rule does not apply: not dual-family or no key
+    * of a disabled scheme. The disabled family cannot reach the lowered threshold alone (its
+    * weight was below the threshold before, and both drop by the same amount); this is checked
+    * again as a safeguard. Only keys directly in @p auth count; account authorities keep their
+    * weight.
+    */
+   fc::optional<authority> pq_remaining_family_authority( const authority& auth,
+                                                          const flat_set<uint8_t>& disabled_schemes,
+                                                          const authority_lookup& get_active,
+                                                          uint32_t max_depth );
+
+   /// PQ-B section 4: true if @p auth has a key of @p disabled_schemes and cannot reach its
+   /// threshold without such keys, even if every other key and account approves
+   bool pq_authority_needs_disabled_scheme( const authority& auth, const flat_set<uint8_t>& disabled_schemes );
+
    /**
     * Signature fees (PQ-A section 7): fee = sum over schemes of count(scheme) * fee(scheme),
     * added to the required fee of the transaction's first operation. Sizes are fixed per

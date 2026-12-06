@@ -91,6 +91,14 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     `is_pq_frozen`. Vault delays are applied in `pq_classify_change`; an operation that
     protects accounts (sentinel, guardian, recovery-key operations) must be added to its
     `protective` list, otherwise a vault would delay it as well.
+  - PQ-B §4 (disabled schemes): code that checks signatures against account authorities
+    must take the authorities from `pq_authority_view` (`pq_rules.hpp`), not from
+    `account_object::active/owner` directly, so that dual-family accounts keep working with
+    the remaining family. The family-loss delay sits in `pq_classify_change`; the freeze of
+    single-family accounts sits in `pq_check_operation_allowed`.
+  - Committee approvals (PQ-C §7) go through `pq_counted_approvals`. Legacy tests that jump
+    past `pq_liveness_time()` rely on its liveness guard (fewer than
+    `min_committee_member_count` PQ-ready members: every approval counts).
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
 
@@ -98,6 +106,8 @@ Guidance for AI coding agents working in this repository (bitshares-core).
 - `generate_block()` / `generate_blocks()` undo and re-apply pending transactions: objects created
   by a pending transaction are recreated, so references to them dangle afterwards. Keep ids, not
   references, across block generation, and call `generate_block()` before a direct `db.modify`.
+  This also holds after a failed `PUSH_TX`: it leaves the pending undo session open, and a
+  direct `db.modify` made then is undone with the next block.
 - `operation_get_required_authorities` always lists the fee payer as an active authority, even for
   operations that need the owner authority; check the owner set before treating an account as
   acting with its active authority.

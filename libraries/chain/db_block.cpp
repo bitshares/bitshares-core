@@ -38,6 +38,7 @@
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/evaluator.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
+#include <graphene/chain/pq_rules.hpp>
 
 #include <graphene/protocol/fee_schedule.hpp>
 
@@ -795,8 +796,10 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    if( 0 == (skip & skip_transaction_signatures) )
    {
       bool allow_non_immediate_owner = ( head_block_time() >= HARDFORK_CORE_584_TIME );
-      auto get_active = [this]( account_id_type id ) { return &id(*this).active; };
-      auto get_owner  = [this]( account_id_type id ) { return &id(*this).owner;  };
+      // BSIP PQ-B section 4: dual-family accounts that lost a family through a disable
+      pq_authority_view view( *this );
+      auto get_active = [&view]( account_id_type id ) { return view.active( id ); };
+      auto get_owner  = [&view]( account_id_type id ) { return view.owner( id );  };
       auto get_custom = [this]( account_id_type id, const operation& op, rejected_predicate_map* rejects ) {
          return get_viable_custom_authorities(id, op, rejects);
       };

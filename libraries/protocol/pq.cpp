@@ -132,6 +132,62 @@ bool is_dual_family_authority( const authority& auth, const authority_lookup& ge
        && !can_be_satisfied_by_family( auth, fc::pq::family::hash_based, get_active, max_depth );
 }
 
+namespace {
+   bool is_disabled_key( const public_key_type& key, const flat_set<uint8_t>& disabled_schemes )
+   {
+      if( !is_pq_commitment( key ) )
+         return false;
+      const auto s = pq_commitment_scheme( key );
+      return s.valid() && disabled_schemes.count( static_cast<uint8_t>( *s ) );
+   }
+}
+
+fc::optional<authority> pq_remaining_family_authority( const authority& auth,
+                                                       const flat_set<uint8_t>& disabled_schemes,
+                                                       const authority_lookup& get_active, uint32_t max_depth )
+{
+   if( disabled_schemes.empty() || !is_dual_family_authority( auth, get_active, max_depth ) )
+      return {};
+   const auto disabled_family =
+         fc::pq::get_scheme_info( static_cast<fc::pq::scheme>( *disabled_schemes.begin() ) ).fam;
+   authority reduced = auth;
+   uint64_t removed = 0;
+   for( const auto& k : auth.key_auths )
+      if( is_disabled_key( k.first, disabled_schemes ) )
+      {
+         removed += k.second;
+         reduced.key_auths.erase( k.first );
+      }
+   if( removed == 0 )
+      return {};
+   // A dual-family authority cannot be reached by one family, so removed < threshold
+   reduced.weight_threshold = removed >= auth.weight_threshold
+                              ? 1 : static_cast<uint32_t>( auth.weight_threshold - removed );
+   if( can_be_satisfied_by_family( reduced, disabled_family, get_active, max_depth ) )
+      return {};
+   return reduced;
+}
+
+bool pq_authority_needs_disabled_scheme( const authority& auth, const flat_set<uint8_t>& disabled_schemes )
+{
+   bool has_disabled = false;
+   uint64_t weight = 0;
+   for( const auto& k : auth.key_auths )
+   {
+      if( is_disabled_key( k.first, disabled_schemes ) )
+         has_disabled = true;
+      else
+         weight += k.second;
+   }
+   if( !has_disabled )
+      return false;
+   for( const auto& a : auth.address_auths )
+      weight += a.second;
+   for( const auto& a : auth.account_auths )
+      weight += a.second;
+   return weight < auth.weight_threshold;
+}
+
 share_type pq_signature_fee( const std::map<fc::pq::scheme, uint32_t>& signatures_per_scheme,
                              const pq_fee_parameters& params )
 {

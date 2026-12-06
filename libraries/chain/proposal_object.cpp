@@ -41,10 +41,11 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
       // BSIP PQ-C section 7: committee members need a dual-family owner for their approval to count
       const auto active_approvals = pq_counted_approvals( db, *this, available_active_approvals );
       const auto owner_approvals = pq_counted_approvals( db, *this, available_owner_approvals );
+      pq_authority_view view( db );   // BSIP PQ-B section 4
       verify_authority( proposed_transaction.operations,
                         available_key_approvals,
-                        [&db]( account_id_type id ){ return &id( db ).active; },
-                        [&db]( account_id_type id ){ return &id( db ).owner;  },
+                        [&view]( account_id_type id ){ return view.active( id ); },
+                        [&view]( account_id_type id ){ return view.owner( id );  },
                         [&db]( account_id_type id, const operation& op, rejected_predicate_map* rejects ){
                            return db.get_viable_custom_authorities(id, op, rejects); },
                         allow_non_immediate_owner,

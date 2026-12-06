@@ -905,16 +905,20 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     keys are scheduled (vote-based schedule if fewer than `min_witness_count` qualify), and
     committee members need a dual-family owner for their approvals to count (all approvals
     count while fewer than `min_committee_member_count` members qualify).
+  - PQ-B §4 while a scheme is disabled:
+    - Dual-family accounts sign with the remaining family alone. Keys of disabled schemes
+      are removed and the threshold is lowered by their weight (`pq_authority_view`).
+    - Their value-moving operations are delayed 72 h and the owner can cancel them.
+    - Single-family accounts that need a disabled scheme are frozen until they recover.
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
     `pq_chain_v2_tests`, `pq_governance_tests`, `pq_delay_tests`, `pq_witness_tests`,
-    `pq_memo_tests` and
+    `pq_memo_tests`, `pq_family_loss_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
   - Not done yet: the history anchor (PQ-C §6, needs the state-hash companion
-    specification), the "remaining family" authority rule and 72 h delays of PQ-B §4 for
-    accounts that lost a family, the block signing part of the emergency ECDSA sunset,
+    specification), the block signing part of the emergency ECDSA sunset,
     parallel signature pre-computation for v2 transactions in blocks, HTLC v2.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,

@@ -761,8 +761,6 @@ namespace graphene { namespace chain {
          void apply_fallen_pq_canaries( chain_parameters& params )const;
          /// Rejects value-moving operations while both post-quantum families are disabled
          void pq_check_operation_allowed( const operation& op )const;
-         /// Schemes disabled by the chain parameters (pq_options)
-         flat_set<uint8_t> pq_disabled_schemes()const;
          /// Records a canary claim if @p op required a canary account's authority
          void pq_detect_canary( const transaction_evaluation_state& eval_state, const operation& op );
          /// PQ-C: applies @p op, or stores it as a pending authority change (fee paid now)
@@ -773,6 +771,8 @@ namespace graphene { namespace chain {
          /// BSIP PQ-F sections 2.3 and 2.4, once when HF-PQ3 activates
          void apply_pq3_sunset();
       public:
+         /// Schemes disabled by the chain parameters (pq_options)
+         flat_set<uint8_t> pq_disabled_schemes()const;
          /// BSIP PQ-D sections 3, 4 and 6: ends a recovery. accepted: the new authorities take
          /// effect and pending authority changes of the account are cancelled. The recovery key
          /// is spent either way.

@@ -159,6 +159,22 @@ void database::pq_check_operation_allowed( const operation& op )const
                        ("a", a) );
    }
    const auto& pq_options = get_global_properties().parameters.extensions.value.pq_options;
+   // BSIP PQ-B section 4: single-family accounts that need a disabled scheme are frozen until
+   // they recover (PQ-D)
+   if( pq_options.valid() && !pq_options->disabled_pq_schemes.empty()
+       && !op.is_type<account_recovery_operation>() && !op.is_type<recovery_withdraw_operation>() )
+   {
+      flat_set<account_id_type> active;
+      flat_set<account_id_type> owner;
+      vector<authority> other;
+      operation_get_required_authorities( op, active, owner, other,
+                                          MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( head_block_time() ) );
+      for( const auto* accounts : { &active, &owner } )
+         for( const auto& a : *accounts )
+            FC_ASSERT( !pq_account_frozen_by_disable( *this, a( *this ) ),
+                       "Account ${a} needs a disabled post-quantum scheme and is frozen until it recovers "
+                       "(BSIP PQ-B section 4)", ("a", a) );
+   }
    if( !pq_options.valid() || !both_pq_families_disabled( pq_options->disabled_pq_schemes ) )
       return;
    FC_ASSERT( !is_value_moving_operation( op ),
@@ -298,6 +314,10 @@ fc::optional<pq_delayed_change> pq_classify_change( const database& db, const op
    const bool protective = op.is_type<sentinel_cancel_operation>() || op.is_type<sentinel_freeze_operation>()
          || op.is_type<dispute_resolve_operation>() || op.is_type<account_recovery_operation>()
          || op.is_type<recovery_withdraw_operation>() || op.is_type<pending_change_recovery_operation>();
+   // BSIP PQ-B section 4: value-moving operations of accounts that lost a family are delayed by
+   // pq_family_loss_delay (operations inside proposals when the proposal executes)
+   const bool family_loss = !db.pq_disabled_schemes().empty() && is_value_moving_operation( op )
+                            && !op.is_type<proposal_create_operation>();
    if( !change.valid() && !protective )
    {
       flat_set<account_id_type> active;
@@ -309,7 +329,9 @@ fc::optional<pq_delayed_change> pq_classify_change( const database& db, const op
       {
          if( owner.count( a ) )   // the fee payer is always listed as active; this one acts as owner
             continue;
-         const uint32_t vault_delay = a( db ).vault_delay;
+         uint32_t vault_delay = a( db ).vault_delay;
+         if( family_loss && pq_account_lost_family( db, a( db ) ) )
+            vault_delay = std::max( vault_delay, pq_family_loss_delay );
          if( vault_delay > 0 && ( !change.valid() || vault_delay > change->delay ) )
          {
             pq_delayed_change c;
@@ -321,7 +343,11 @@ fc::optional<pq_delayed_change> pq_classify_change( const database& db, const op
       }
    }
    else if( change.valid() && !change->is_owner )
+   {
       change->delay = std::max( change->delay, change->account( db ).vault_delay );   // at least the vault delay
+      if( !db.pq_disabled_schemes().empty() && pq_account_lost_family( db, change->account( db ) ) )
+         change->delay = std::max( change->delay, pq_family_loss_delay );   // PQ-B section 4
+   }
    if( !change.valid() )
       return change;
    // Section 5: special accounts (committee, witness, relaxed committee, null, temp, proxy) and
@@ -730,6 +756,68 @@ flat_set<account_id_type> pq_counted_approvals( const database& db, const propos
    for( const auto& id : single_family )
       counted.erase( id );
    return counted;
+}
+
+pq_authority_view::pq_authority_view( const database& db ) : _db( db )
+{
+   if( HARDFORK_PQ1_PASSED( db.head_block_time() ) )
+      _disabled = db.pq_disabled_schemes();
+   _max_depth = db.get_global_properties().parameters.max_authority_depth;
+}
+
+const authority* pq_authority_view::active( account_id_type id ) { return get( id, false ); }
+const authority* pq_authority_view::owner( account_id_type id ) { return get( id, true ); }
+
+const authority* pq_authority_view::get( account_id_type id, bool owner )
+{
+   const auto& acc = id( _db );
+   const authority& stored = owner ? acc.owner : acc.active;
+   if( _disabled.empty() )
+      return &stored;
+   const auto key = std::make_pair( id, owner );
+   auto itr = _reduced.find( key );
+   if( itr == _reduced.end() )
+   {
+      const auto get_active = [this]( account_id_type a ) -> const authority* {
+         const auto* o = _db.find( a );
+         return o ? &o->active : nullptr;
+      };
+      itr = _reduced.emplace( key, pq_remaining_family_authority( stored, _disabled, get_active, _max_depth ) ).first;
+   }
+   return itr->second.valid() ? &*itr->second : &stored;
+}
+
+bool pq_account_lost_family( const database& db, const account_object& account )
+{
+   const auto disabled = db.pq_disabled_schemes();
+   if( disabled.empty() || !HARDFORK_PQ1_PASSED( db.head_block_time() ) )
+      return false;
+   const auto get_active = [&db]( account_id_type a ) -> const authority* {
+      const auto* o = db.find( a );
+      return o ? &o->active : nullptr;
+   };
+   const uint32_t depth = db.get_global_properties().parameters.max_authority_depth;
+   return pq_remaining_family_authority( account.owner, disabled, get_active, depth ).valid()
+       || pq_remaining_family_authority( account.active, disabled, get_active, depth ).valid();
+}
+
+bool pq_account_frozen_by_disable( const database& db, const account_object& account )
+{
+   const auto disabled = db.pq_disabled_schemes();
+   if( disabled.empty() || !HARDFORK_PQ1_PASSED( db.head_block_time() )
+       || db.get_global_properties().pq_state.canary_accounts.count( account.get_id() ) )   // claims stay possible
+      return false;
+   const auto get_active = [&db]( account_id_type a ) -> const authority* {
+      const auto* o = db.find( a );
+      return o ? &o->active : nullptr;
+   };
+   const uint32_t depth = db.get_global_properties().parameters.max_authority_depth;
+   // a dual-family authority keeps working with the remaining family
+   const auto lost = [&]( const authority& auth ) {
+      return pq_authority_needs_disabled_scheme( auth, disabled )
+          && !pq_remaining_family_authority( auth, disabled, get_active, depth ).valid();
+   };
+   return lost( account.owner ) && lost( account.active );
 }
 
 bool pq_witness_is_dual_family( const witness_object& w, const flat_set<uint8_t>& disabled )

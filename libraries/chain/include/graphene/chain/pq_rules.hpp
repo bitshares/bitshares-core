@@ -25,6 +25,8 @@
 
 #include <graphene/protocol/operations.hpp>
 
+#include <map>
+
 namespace graphene { namespace chain {
 
    class database;
@@ -109,5 +111,33 @@ namespace graphene { namespace chain {
    /// are dropped for proposals that need the committee account.
    flat_set<account_id_type> pq_counted_approvals( const database& db, const proposal_object& proposal,
                                                    const flat_set<account_id_type>& approvals );
+
+   /**
+    * BSIP PQ-B section 4: the owner and active authorities used for signature checking. While
+    * schemes are disabled (after HF-PQ1), a dual-family authority with keys of a disabled scheme
+    * is replaced by pq_remaining_family_authority(); every other authority is the stored one.
+    * Pointers stay valid while the view exists.
+    */
+   class pq_authority_view
+   {
+      public:
+         explicit pq_authority_view( const database& db );
+         const protocol::authority* active( account_id_type id );
+         const protocol::authority* owner( account_id_type id );
+      private:
+         const protocol::authority* get( account_id_type id, bool owner );
+         const database&   _db;
+         flat_set<uint8_t> _disabled;
+         uint32_t          _max_depth = 0;
+         std::map< std::pair<account_id_type, bool>, fc::optional<protocol::authority> > _reduced;
+   };
+
+   /// BSIP PQ-B section 4: @p account lost a post-quantum family through a disable (its owner or
+   /// active authority is checked as pq_remaining_family_authority())
+   bool pq_account_lost_family( const database& db, const account_object& account );
+
+   /// BSIP PQ-B section 4: a single-family account whose owner and active authorities both need
+   /// keys of disabled schemes is frozen until it recovers (PQ-D); canary accounts are exempt
+   bool pq_account_frozen_by_disable( const database& db, const account_object& account );
 
 } } // graphene::chain

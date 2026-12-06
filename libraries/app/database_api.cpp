@@ -29,6 +29,7 @@
 #include <graphene/app/util.hpp>
 #include <graphene/chain/get_config.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
 
@@ -2557,17 +2558,18 @@ set<public_key_type> database_api_impl::get_potential_signatures( const signed_t
    bool ignore_custom_op_reqd_auths = MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( chain_time );
 
    set<public_key_type> result;
-   auto get_active = [this, &result]( account_id_type id ){
-      const auto& auth = id( _db ).active;
-      for( const auto& k : auth.get_keys() )
+   pq_authority_view view( _db );   // BSIP PQ-B section 4
+   auto get_active = [&view, &result]( account_id_type id ){
+      const auto* auth = view.active( id );
+      for( const auto& k : auth->get_keys() )
          result.insert( k );
-      return &auth;
+      return auth;
    };
-   auto get_owner = [this, &result]( account_id_type id ){
-      const auto& auth = id( _db ).owner;
-      for( const auto& k : auth.get_keys() )
+   auto get_owner = [&view, &result]( account_id_type id ){
+      const auto* auth = view.owner( id );
+      for( const auto& k : auth->get_keys() )
          result.insert( k );
-      return &auth;
+      return auth;
    };
 
    trx.get_required_signatures( _db.get_chain_id(),
@@ -2626,9 +2628,10 @@ bool database_api::verify_authority( const signed_transaction& trx )const
 bool database_api_impl::verify_authority( const signed_transaction& trx )const
 {
    bool allow_non_immediate_owner = ( _db.head_block_time() >= HARDFORK_CORE_584_TIME );
+   pq_authority_view view( _db );   // BSIP PQ-B section 4
    trx.verify_authority( _db.get_chain_id(),
-                         [this]( account_id_type id ){ return &id(_db).active; },
-                         [this]( account_id_type id ){ return &id(_db).owner; },
+                         [&view]( account_id_type id ){ return view.active( id ); },
+                         [&view]( account_id_type id ){ return view.owner( id ); },
                          [this]( account_id_type id, const operation& op, rejected_predicate_map* rejects ) {
                            return _db.get_viable_custom_authorities(id, op, rejects); },
                          allow_non_immediate_owner,
@@ -2653,9 +2656,10 @@ bool database_api_impl::verify_account_authority( const string& account_name_or_
 
    try
    {
+      pq_authority_view view( _db );   // BSIP PQ-B section 4
       graphene::chain::verify_authority(ops, keys,
-            [this]( account_id_type id ){ return &id(_db).active; },
-            [this]( account_id_type id ){ return &id(_db).owner; },
+            [&view]( account_id_type id ){ return view.active( id ); },
+            [&view]( account_id_type id ){ return view.owner( id ); },
             // Use a no-op lookup for custom authorities; we don't want it even if one does apply for our dummy op
             [](auto, auto, auto*) { return vector<authority>(); },
             true, MUST_IGNORE_CUSTOM_OP_REQD_AUTHS(_db.head_block_time()) );

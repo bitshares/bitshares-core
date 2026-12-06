@@ -172,12 +172,27 @@ Implemented in bitshares-core behind the placeholder `HARDFORK_PQ1_TIME`:
 Witnesses with dual signing keys sign blocks with the remaining family while one family is
 disabled (keys of disabled schemes are not required, PQ-A section 5).
 
-Not implemented: section 4's "remaining family alone suffices" authority rule, the 72 h
-delays of value-moving operations for accounts that lost a family (the pending-operation
-mechanism of PQ-C and the vault accounts of PQ-D can carry them), and frozen single-family
-accounts.
+- Section 4:
+  - "Remaining family alone suffices": `pq_remaining_family_authority` removes the keys of
+    disabled schemes from a dual-family authority and lowers its threshold by their weight.
+    The disabled family still cannot reach the lowered threshold alone, because its weight
+    and the threshold drop by the same amount, so the remaining family stays necessary.
+    Only keys directly in the authority count; account authorities keep their weight. Signature checking for transactions, proposals and the database API
+    (`verify_authority`, `verify_account_authority`, `get_potential_signatures`) goes
+    through `pq_authority_view`, which applies the rule. Signatures of disabled schemes
+    stay invalid.
+  - Accounts that lost a family (`pq_account_lost_family`): value-moving operations are
+    delayed by `pq_family_loss_delay` (72 h). They use the pending-operation mechanism of
+    PQ-C and count as vault operations (PQ-D section 8), so the owner can cancel them.
+    Operations inside proposals are delayed when the proposal executes. PQ-C section 2
+    changes take at least 72 h.
+  - Single-family accounts whose owner and active authorities both need keys of disabled
+    schemes (`pq_account_frozen_by_disable`) are frozen. Only `account_recovery` and
+    `recovery_withdraw` stay allowed. Canary accounts are exempt, so claims of a fallen
+    canary still change nothing.
 
-Tests: `chain_test` suites `pq_governance_tests` and `pq_protocol_tests`.
+Tests: `chain_test` suites `pq_governance_tests`, `pq_protocol_tests` and
+`pq_family_loss_tests`.
 
 # Copyright
 
