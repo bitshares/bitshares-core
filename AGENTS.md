@@ -100,6 +100,10 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     block and appends its id to `dynamic_global_property_object::pq_history_frontier` until
     the anchor block. Any new header extension field must keep `pq_digest()` covering it,
     and tests that rebuild blocks must re-sign them (`sign_pq`, then `sign`).
+  - `database::precompute_parallel` caches the keys of v2 signatures taken from the block
+    header (`precompute_v2_signature_keys`). Any change to `signed_block::attach_v2_signatures`
+    must keep both in step: the cache must hold exactly the keys of the signatures that are
+    attached later.
   - Committee approvals (PQ-C §7) go through `pq_counted_approvals`. Legacy tests that jump
     past `pq_liveness_time()` rely on its liveness guard (fewer than
     `min_committee_member_count` PQ-ready members: every approval counts).
