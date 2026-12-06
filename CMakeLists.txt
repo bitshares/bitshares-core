@@ -1,5 +1,5 @@
 # Defines BitShares library target.
-cmake_minimum_required( VERSION 3.2 FATAL_ERROR )
+cmake_minimum_required( VERSION 3.16 FATAL_ERROR )
 project( BitShares LANGUAGES CXX C)
 
 set( BLOCKCHAIN_NAME "BitShares" )
@@ -9,8 +9,14 @@ set( GUI_CLIENT_EXECUTABLE_NAME BitShares )
 set( CUSTOM_URL_SCHEME "gcs" )
 set( INSTALLER_APP_ID "68ad7005-8eee-49c9-95ce-9eed97e5b347" )
 
-set( CMAKE_CXX_STANDARD 14 )
+set( CMAKE_CXX_STANDARD 20 )
 set( CMAKE_CXX_STANDARD_REQUIRED ON )
+
+include(CheckCXXCompilerFlag)
+check_cxx_compiler_flag("-std=c++20" COMPILER_SUPPORTS_CXX20)
+if(NOT COMPILER_SUPPORTS_CXX20)
+  message(FATAL_ERROR "Compiler does not support C++20. C++20 is required for BTS-PQ-1.")
+endif()
 
 if( "${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU" OR
     "${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang" )
@@ -227,6 +233,38 @@ ELSE( WIN32 )
 ENDIF(WIN32)
 
 FIND_PACKAGE(Boost CONFIG REQUIRED COMPONENTS ${BOOST_COMPONENTS})
+
+if(Boost_VERSION VERSION_LESS 1.83)
+  message(FATAL_ERROR "Boost version must be at least 1.83 for BTS-PQ-1 (found ${Boost_VERSION}).")
+endif()
+message(STATUS "Boost version: ${Boost_VERSION} (floor 1.83 for BTS-PQ-1)")
+
+# ---------------------------------------------------------------------------
+# FC_PQ_IMPL: post-quantum crypto backend selection (BTS-PQ-1 WP-C0, step 5)
+#   openssl  - OpenSSL 3.5 native ML-KEM/ML-DSA (default)
+#   aws-lc   - AWS-LC (FIPS 3.1 CMVP-validated ML-KEM; FIPS 4.x ML-DSA)
+#   liboqs   - liboqs (agility and interop testing only, not production)
+# ---------------------------------------------------------------------------
+option(FC_PQ_IMPL "Post-quantum crypto backend: openssl, aws-lc, or liboqs" openssl)
+set(FC_PQ_IMPL_VALUES openssl aws-lc liboqs)
+if(NOT FC_PQ_IMPL IN_LIST FC_PQ_IMPL_VALUES)
+  message(FATAL_ERROR "FC_PQ_IMPL must be one of ${FC_PQ_IMPL_VALUES}, got '${FC_PQ_IMPL}'")
+endif()
+message(STATUS "FC_PQ_IMPL = ${FC_PQ_IMPL}")
+
+# Backend find-module stubs
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMakeModules/PQ")
+
+if(FC_PQ_IMPL STREQUAL "openssl")
+  find_package(OpenSSL 3.5 REQUIRED)
+  message(STATUS "OpenSSL version: ${OPENSSL_VERSION}")
+elseif(FC_PQ_IMPL STREQUAL "aws-lc")
+  find_package(AWSLC REQUIRED)
+  message(STATUS "AWS-LC backend selected")
+elseif(FC_PQ_IMPL STREQUAL "liboqs")
+  find_package(oqs REQUIRED)
+  message(STATUS "liboqs backend selected (agility/interop only)")
+endif()
 
 # enforce more strict compiler warnings and errors
 add_compiler_flag_if_available("-Wall")

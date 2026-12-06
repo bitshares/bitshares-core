@@ -2,6 +2,7 @@
 *.sw*
 
 *.cmake
+!CMakeModules/PQ/*.cmake
 CMakeCache.txt
 CMakeFiles
 Makefile
