@@ -13,7 +13,7 @@ affected test suites must pass (`chain_test`, `cli_test`, `app_test` in bitshare
 - [x] **1. Signature fee in `get_required_fees`** (plan §6.8, PQ-A §7). Add an optional list of
   expected signature schemes, so that clients can compute the full required fee before they
   sign. Without the list the result stays exactly as it is now.
-- [ ] **2. Peer scoring for invalid post-quantum signatures** (plan §6.7). A peer that relays a
+- [x] **2. Peer scoring for invalid post-quantum signatures** (plan §6.7). A peer that relays a
   transaction with a PQ signature that fails cryptographic verification is disconnected.
   Count only verification failures, because they do not depend on chain state. A signature
   of a disabled scheme, or one that does not match the required authorities, can be valid

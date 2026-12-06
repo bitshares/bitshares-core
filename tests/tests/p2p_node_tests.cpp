@@ -44,6 +44,8 @@
 #include <fc/log/logger_config.hpp>
 
 #include <graphene/protocol/fee_schedule.hpp>
+#include <graphene/protocol/exceptions.hpp>
+#include <graphene/protocol/transaction_v2.hpp>
 
 #include "../../libraries/net/node_impl.hxx"
 
@@ -334,8 +336,27 @@ public:
          }).wait();
    }
 
+   /// Lets @p peer deliver @p id, as if this node had requested it from that peer
+   void expect_item_from_peer( const std::shared_ptr<test_peer>& peer, const graphene::net::item_id& id )
+   {
+      this->my->get_thread()->async( [&](){
+            peer->items_requested_from_peer.insert(
+                  graphene::net::peer_connection::item_to_time_map_type::value_type( id, fc::time_point::now() ) );
+         }).wait();
+   }
+
 private:
    std::string node_name;
+};
+
+/// A node delegate that rejects every transaction with a given error
+class rejecting_node_delegate : public test_node_delegate
+{
+public:
+   explicit rejecting_node_delegate( const std::string& name ) : test_node_delegate( name ) {}
+   std::function<void()> reject;
+   void handle_transaction( const graphene::net::trx_message& ) override { reject(); }
+   void handle_message( const graphene::net::message& ) override { reject(); }
 };
 
 // this class is to simulate that a test_node started to connect to the network and accepting connections
@@ -1000,6 +1021,59 @@ BOOST_AUTO_TEST_CASE( advertising_all_test )
    test_address_message( msg1, 3 );
    const auto& msg2 = peer3_ptr->messages_received.back();
    test_closing_connection_message( msg2 );
+}
+
+/****
+ * Plan section 6.7: a peer that relays a transaction with an invalid post-quantum signature is
+ * disconnected; other rejections (here: an insufficient fee) are not held against the peer
+ */
+BOOST_AUTO_TEST_CASE( disconnect_on_invalid_pq_signature )
+{
+   using namespace graphene::protocol;
+   fc::temp_directory node_dir( graphene::utilities::temp_directory_path() );
+   test_node node( "Node", node_dir.path(), 1111 );
+   auto delegate = std::make_shared<rejecting_node_delegate>( "Node" );
+   node.set_node_delegate( delegate );
+
+   signed_transaction_v2 trx;
+   transfer_operation op;
+   op.from = account_id_type( 17 );
+   op.to = account_id_type( 18 );
+   op.amount = asset( 5 );
+   trx.operations.push_back( op );
+   trx.set_expiration( fc::time_point_sec( 1700000000 ) );
+   trx.sign( fc::pq::private_key::from_seed( fc::pq::scheme::ml_dsa_65, fc::sha256::hash( std::string( "p2p" ) ) ),
+             fc::sha256::hash( std::string( "p2p_test_chain" ) ) );
+   const graphene::net::message msg{ graphene::net::trx_message_v2{ trx } };
+   const graphene::net::item_id id( msg.msg_type.value(), msg.id() );
+
+   auto has_closing_message = []( const std::shared_ptr<test_peer>& p ) {
+      for( const auto& m : p->messages_received )
+         if( m.msg_type.value() == graphene::net::closing_connection_message::type )
+            return true;
+      return false;
+   };
+
+   // another rejection: the peer stays connected
+   {
+      delegate->reject = [](){ FC_THROW_EXCEPTION( insufficient_fee, "Insufficient Fee Paid" ); };
+      auto peer = node.create_test_peer( "1.2.3.4:5678" ).second;
+      node.expect_item_from_peer( peer, id );
+      node.on_message( peer, msg );
+      BOOST_CHECK( !peer->we_have_requested_close );
+      BOOST_CHECK( !has_closing_message( peer ) );
+   }
+   // an invalid post-quantum signature: the peer is disconnected
+   {
+      delegate->reject = [](){ FC_THROW_EXCEPTION( tx_invalid_pq_signature, "Invalid post-quantum signature" ); };
+      auto peer = node.create_test_peer( "1.2.3.5:5678" ).second;
+      node.expect_item_from_peer( peer, id );
+      node.on_message( peer, msg );
+      BOOST_CHECK( peer->we_have_requested_close );
+      BOOST_CHECK( has_closing_message( peer ) );
+   }
+   // existing handlers of tx_irrelevant_sig still catch the new exception
+   BOOST_CHECK_THROW( FC_THROW_EXCEPTION( tx_invalid_pq_signature, "x" ), tx_irrelevant_sig );
 }
 
 BOOST_AUTO_TEST_SUITE_END()

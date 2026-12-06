@@ -112,8 +112,9 @@ flat_set<public_key_type> get_v2_signature_keys( const transaction& trx, const v
          const auto& p = s.get<pq_signature>();
          if( fc::pq::get_scheme_info( p.public_key.get_scheme() ).fam != fam )
             continue;
+         // disabled schemes were rejected above, so an empty result means that verification failed
          const auto k = p.provided_key( d, limits.disabled_pq_schemes );
-         GRAPHENE_ASSERT( k.valid(), tx_irrelevant_sig, "Invalid post-quantum signature" );
+         GRAPHENE_ASSERT( k.valid(), tx_invalid_pq_signature, "Invalid post-quantum signature" );
          add( *k );
       }
    }

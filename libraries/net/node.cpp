@@ -3823,6 +3823,20 @@ namespace graphene { namespace net { namespace detail {
         }
         catch ( const fc::exception& e )
         {
+          // plan section 6.7: a post-quantum signature that fails verification is invalid whatever the
+          // chain state is, and honest nodes verify transactions before they relay them. The sender
+          // is disconnected, and the error is recorded in its peer database entry.
+          if( e.code() == graphene::protocol::tx_invalid_pq_signature::code_enum::code_value
+                && is_transaction_item_type( message_to_process.msg_type.value() ) )
+          {
+            wlog( "peer ${peer} relayed a transaction with an invalid post-quantum signature, disconnecting",
+                  ("peer", originating_peer->get_remote_endpoint()) );
+            _recently_failed_items.insert( peer_connection::timestamped_item_id(
+                  item_id( message_to_process.msg_type.value(), message_hash ), fc::time_point::now() ) );
+            disconnect_from_peer( originating_peer, "You relayed a transaction with an invalid post-quantum signature",
+                                  true, e );
+            return;
+          }
           switch( e.code() )
           {
           // log common exceptions in debug level

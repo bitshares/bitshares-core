@@ -183,14 +183,14 @@ BOOST_AUTO_TEST_CASE( invalid_and_duplicate_signatures )
       data[17] ^= 0x01;
       p.signature = fc::pq::signature( p.signature.get_scheme(), data );
    }
-   BOOST_REQUIRE_THROW( bad.get_signature_keys( chain_id, {} ), tx_irrelevant_sig );
+   BOOST_REQUIRE_THROW( bad.get_signature_keys( chain_id, {} ), tx_invalid_pq_signature );
 
    // a signature over a modified transaction
    auto modified = make_trx( dual_account );
    modified.sign( lattice_key, chain_id );
    modified.sign( hash_key, chain_id );
    modified.expiration += 1;
-   BOOST_REQUIRE_THROW( modified.get_signature_keys( chain_id, {} ), tx_irrelevant_sig );
+   BOOST_REQUIRE_THROW( modified.get_signature_keys( chain_id, {} ), tx_invalid_pq_signature );
 }
 
 BOOST_AUTO_TEST_CASE( limits_and_disabled_schemes )

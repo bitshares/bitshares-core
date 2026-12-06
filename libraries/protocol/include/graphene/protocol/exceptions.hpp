@@ -44,5 +44,9 @@ namespace graphene { namespace protocol {
    FC_DECLARE_DERIVED_EXCEPTION( tx_duplicate_sig,           transaction_exception, 4010005 )
    FC_DECLARE_DERIVED_EXCEPTION( invalid_committee_approval, transaction_exception, 4010006 )
    FC_DECLARE_DERIVED_EXCEPTION( insufficient_fee,           transaction_exception, 4010007 )
+   /// A post-quantum signature that fails cryptographic verification against its own public key.
+   /// This does not depend on chain state, so a peer that relays such a transaction misbehaves
+   /// (plan section 6.7). Derived from tx_irrelevant_sig, which was thrown in this case before.
+   FC_DECLARE_DERIVED_EXCEPTION( tx_invalid_pq_signature,    tx_irrelevant_sig,     4010008 )
 
 } } // graphene::protocol
