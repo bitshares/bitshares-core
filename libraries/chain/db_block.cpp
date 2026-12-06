@@ -649,6 +649,13 @@ void database::apply_block( const signed_block& next_block, uint32_t skip )
          skip = ~0;// WE CAN SKIP ALMOST EVERYTHING
    }
 
+   // BSIP PQ-C section 6: signed release checkpoints pin the whole block
+   const auto pq_itr = _pq_checkpoints.find( block_num );
+   if( pq_itr != _pq_checkpoints.end() )
+      FC_ASSERT( pq_block_id_v2( next_block ) == pq_itr->second,
+                 "Block ${n} does not match the release checkpoint (BSIP PQ-C section 6)",
+                 ("n", block_num)("checkpoint", pq_itr->second)("v2_id", pq_block_id_v2( next_block )) );
+
    detail::with_skip_flags( *this, skip, [&]()
    {
       _apply_block( next_block );
@@ -985,6 +992,39 @@ void database::add_checkpoints( const flat_map<uint32_t,block_id_type>& checkpts
 {
    for( const auto& i : checkpts )
       _checkpoints[i.first] = i.second;
+}
+
+void database::add_pq_release_checkpoints( const vector<pq_release_checkpoints>& sets,
+                                           const flat_set<public_key_type>& release_keys, uint32_t threshold )
+{
+   _pending_pq_release_checkpoints.push_back( { sets, release_keys, threshold } );
+   if( nullptr != _p_chain_property_obj )   // open: the chain id is known
+      load_pq_release_checkpoints();
+}
+
+void database::load_pq_release_checkpoints()
+{
+   const chain_id_type id = get_chain_id();
+   const auto pending = std::move( _pending_pq_release_checkpoints );
+   _pending_pq_release_checkpoints.clear();
+   for( const auto& p : pending )
+      for( const auto& set : p.sets )
+      {
+         if( set.chain_id != id )
+         {
+            ilog( "Ignoring release checkpoints ${r} for chain ${c}", ("r", set.release)("c", set.chain_id) );
+            continue;
+         }
+         set.verify( id, p.release_keys, p.threshold );
+         for( const auto& cp : set.checkpoints )
+         {
+            const auto itr = _pq_checkpoints.find( cp.first );
+            FC_ASSERT( itr == _pq_checkpoints.end() || itr->second == cp.second,
+                       "Conflicting release checkpoints for block ${n}", ("n", cp.first) );
+            _pq_checkpoints[cp.first] = cp.second;
+         }
+         ilog( "Loaded ${n} release checkpoints of release ${r}", ("n", set.checkpoints.size())("r", set.release) );
+      }
 }
 
 bool database::before_last_checkpoint()const

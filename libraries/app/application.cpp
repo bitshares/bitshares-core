@@ -25,6 +25,7 @@
 #include <graphene/app/api_access.hpp>
 #include <graphene/app/application.hpp>
 #include <graphene/app/plugin.hpp>
+#include <graphene/app/pq_release.hpp>
 
 #include <graphene/chain/db_with.hpp>
 #include <graphene/chain/genesis_state.hpp>
@@ -551,6 +552,31 @@ void application_impl::open_chain_database() const
       }
    }
    _chain_db->add_checkpoints( loaded_checkpoints );
+
+   // BSIP PQ-C section 6: signed release checkpoints (compiled in, plus the node's options)
+   {
+      pq_release_config release = embedded_pq_release_config();
+      if( _options->count("pq-release-key") > 0 )
+      {
+         for( const auto& k : _options->at("pq-release-key").as<vector<string>>() )
+         {
+            const protocol::public_key_type key( k );
+            FC_ASSERT( protocol::is_pq_commitment( key ), "pq-release-key ${k} is not a post-quantum key", ("k", k) );
+            release.keys.insert( key );
+         }
+      }
+      if( _options->count("pq-release-threshold") > 0 )
+         release.threshold = _options->at("pq-release-threshold").as<uint32_t>();
+      if( _options->count("pq-release-checkpoints") > 0 )
+      {
+         std::string json;
+         fc::read_file_contents( _options->at("pq-release-checkpoints").as<boost::filesystem::path>(), json );
+         const auto sets = parse_pq_release_checkpoints( json );
+         release.sets.insert( release.sets.end(), sets.begin(), sets.end() );
+      }
+      if( !release.sets.empty() )
+         _chain_db->add_pq_release_checkpoints( release.sets, release.keys, release.threshold );
+   }
 
    if( _options->count("enable-standby-votes-tracking") > 0 )
    {
@@ -1228,6 +1254,12 @@ void application::set_program_options(boost::program_options::options_descriptio
           "JSON array of P2P peers to connect to on startup")
          ("checkpoint,c", bpo::value<vector<string>>()->composing(),
           "Pairs of [BLOCK_NUM,BLOCK_ID] that should be enforced as checkpoints.")
+         ("pq-release-checkpoints", bpo::value<boost::filesystem::path>(),
+          "JSON file with signed release checkpoints (BSIP PQ-C section 6), in addition to the compiled-in ones")
+         ("pq-release-key", bpo::value<vector<string>>()->composing(),
+          "Additional post-quantum release key (BTSPQ...) trusted for release checkpoints (may specify multiple times)")
+         ("pq-release-threshold", bpo::value<uint32_t>(),
+          "Number of release key signatures required for release checkpoints (at least 2, both families)")
          ("rpc-endpoint", bpo::value<string>()->implicit_value("127.0.0.1:8090"),
           "Endpoint for websocket RPC to listen on")
          ("rpc-tls-endpoint", bpo::value<string>()->implicit_value("127.0.0.1:8089"),

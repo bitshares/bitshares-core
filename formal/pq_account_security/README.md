@@ -58,9 +58,14 @@ account over, as expected.
 ## Status and limits
 
 - The model is abstract: one account, no fees, no multi-signature authorities, no proposals,
-  a bounded number of pending changes (one per kind and author), and sentinel freeze limits
-  without the 30-day window.
+  a bounded number of pending changes (one per kind and author, at most one owner change per
+  account as in PQ-C section 3), and sentinel freeze limits without the 30-day window.
 - P2 is checked within a bound of 12 steps of `L`; the Python and TLA+ models share the bound.
-- Model traces are not yet replayed as unit tests; the chain tests in
-  `tests/tests/pq_recovery_tests.cpp` and `tests/tests/pq_account_security_tests.cpp` cover
-  the same scenarios by hand.
+- Model traces are replayed on the chain: `model_check.py --export-traces` writes 96 random
+  walks (8 per configuration, 14 steps, fixed seed) to `tests/tests/pq_model_traces.hxx`, and
+  `chain_test/pq_model_trace_tests` performs each move as an operation, lets time pass for
+  each tick (only as far as the model's remaining delays allow), and compares owner, active,
+  recovery key, pending changes, recovery, freeze, executed changes and vault transfers with
+  the model after every step. `--check-traces` (run by CI) fails if the header is out of date.
+  The replay found one difference, now fixed in both models: they allowed a pending owner
+  change per author, the chain allows one per account (PQ-C section 3).

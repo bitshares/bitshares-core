@@ -24,7 +24,9 @@ Conventions used in all drafts:
 - "MUST", "MUST NOT", "SHOULD" and "MAY" follow RFC 2119.
 - `‖` denotes byte concatenation.
 - Section references of the form "plan §x" point to `POST_QUANTUM_MIGRATION.md`.
-- Constants marked *(open)* are not final; the matching open question of plan §13 is cited.
+- The former open constants are decided (plan §13 lists each decision and its reason). The
+  values below are those of the reference implementation; committee parameters among them
+  can still be changed by the committee within the stated limits.
 
 Reference implementation: the cryptographic layer (`fc::pq`) lives in bitshares-fc on the
 branch `claude/post-quantum-migration-plan-7igkwy`; see its `POST_QUANTUM.md`. The

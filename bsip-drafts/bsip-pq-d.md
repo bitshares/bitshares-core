@@ -71,7 +71,7 @@ then spent (section 6).
 
 ## 5. Guardians
 
-- Account extension `guardians { threshold, accounts[] }` (m of n, n ≤ 10 *(open)*), set
+- Account extension `guardians { threshold, accounts[] }` (m of n, n ≤ 10), set
   through an owner change.
 - Guardian accounts must themselves have dual-family owner authorities.
 - `dispute_resolve_operation { account, outcome: keep_owner | accept_recovery }` takes effect
@@ -90,7 +90,7 @@ the full `owner_change_delay`, because no unspent recovery key exists to co-sign
 - Account extension `sentinels[]`: key commitments or accounts, set through an owner change.
 - A sentinel can submit `sentinel_cancel_operation` (cancel one pending change) or
   `sentinel_freeze_operation` (freeze the account).
-- Limits *(open, plan §13 Q8)*: each sentinel may freeze at most twice per 30 days; a
+- Limits (plan §13 Q8): each sentinel may freeze at most twice per 30 days; a
   sentinel freeze expires after 7 days unless the owner or the recovery key confirms it;
   the owner can remove a sentinel, effective after 48 hours.
 - Sentinels can never move funds or change authorities.
@@ -223,8 +223,12 @@ commitment set at creation. No change to historical blocks.
   legitimate holder; nothing executes while frozen) in
   `formal/pq_account_security/model_check.py`, and the same model in TLA+
   (`formal/pq_account_security/PQAccountSecurity.tla`), checked with TLC; CI runs both and
-  requires them to find the same number of states. Still open: replaying model traces as
-  unit tests.
+  requires them to find the same number of states. 96 random walks of the model (12
+  configurations) are exported to `tests/tests/pq_model_traces.hxx` and replayed on the chain
+  by `chain_test/pq_model_trace_tests`, comparing the projected chain state with the model's
+  after every step; CI checks that the exported traces match the model. The replay found
+  that the model allowed two pending owner changes (one per author), while section 3 of
+  PQ-C allows one per account; the model now has the limit, and P1–P3 still hold.
 
 # Copyright
 

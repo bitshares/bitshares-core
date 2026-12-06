@@ -20,3 +20,5 @@ jobs:
           | sha256sum -c -
     - name: Check the TLA+ specification with TLC
       run: formal/pq_account_security/tlc_check.sh "$RUNNER_TEMP/tla2tools.jar"
+    - name: Check that the replayed model traces are up to date
+      run: python3 -I formal/pq_account_security/model_check.py --check-traces tests/tests/pq_model_traces.hxx

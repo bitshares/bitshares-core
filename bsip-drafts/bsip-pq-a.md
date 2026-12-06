@@ -106,7 +106,7 @@ struct signed_transaction_v2 : transaction {
 - **Size limits:** `maximum_transaction_size` is split into
   `maximum_transaction_payload_size` (default 2048, operations etc.) and
   `maximum_transaction_signature_size` (default 65 536). `max_pq_signatures_per_trx`
-  (default 16 *(open)*) limits the count independently.
+  (default 16, a committee parameter) limits the count independently.
 - **Key collection:** ECDSA entries are recovered as today; PQ entries provide their
   commitment as above. A PQ signature that does not verify, or whose scheme is disabled,
   makes the transaction invalid. Duplicate detection ("Duplicate Signature detected") and the

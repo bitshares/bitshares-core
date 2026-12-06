@@ -929,7 +929,10 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     replay. It caches the provided keys on the transactions
     (`precomputable_transaction::precompute_v2_signature_keys`), so block application does
     not check them serially.
-  - Not done yet: signed release checkpoints (PQ-C §6), a release-process item.
+  - Signed release checkpoints (PQ-C §6): checkpoint sets signed by at least two release keys
+    of both families, compiled into releases or given as node options, enforced in
+    `apply_block`; `programs/pq_release_tool` for the release process. Tests:
+    `chain_test/pq_checkpoint_tests`.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,
 `HARDFORK_PQ3_TIME`; details in `bsip-drafts/bsip-pq-f.md`): dual-family owner and active
@@ -1078,25 +1081,61 @@ Sensitivities:
   by mid-2027, the 2031 sunset is at risk. This is the largest *practical* risk to the
   whole plan and is tracked as gate G1.
 
-## 13. Open questions
+## 13. Decisions on the former open questions
 
-1. Is the dual-signature default for active authorities worth roughly 3× fewer
-   transactions per block, or should the light profile with limits be the default for
-   small accounts? (Recommendation: dual by default; light as an opt-in from HF-PQ1b.)
-2. Exact delay values (owner change 30 d, recovery 14 d, vault) and guardian rules.
-   Users may lengthen the delays, never shorten them below the chain minimum.
-3. Fast-path thresholds and review period for `disabled_pq_schemes`.
-4. Swap ML-DSA for FN-DSA once FIPS 206 is final? Smaller, but the floating-point
-   signing is harder to implement safely.
-5. When to add HQC to the KEM combiner, and whether Classic McEliece (ISO, not NIST) should
-   be offered as an option.
-6. A long-term replacement for confidential transfers (hash-based proofs).
-7. Canary bounty sizes and the delay N between a canary claim and the automatic disable.
-8. Sentinel rules. Proposal: each sentinel may freeze at most twice per 30 days; the owner
-   can remove a sentinel after 48 h; freezes by a sentinel expire after 7 days unless
-   confirmed by the owner or the recovery key.
-9. Fee-cap multiple for PQ signatures relative to ECDSA.
-10. Number and funding of archive nodes.
+The questions of earlier revisions are decided as follows. Each decision is what the
+reference implementation does; the committee parameters can still be changed by the committee
+within their consensus limits, the constants only by a hardfork.
+
+1. **Dual signatures by default.** Owner and active authorities are dual-family by default
+   (from HF-PQ2 required for new accounts and authority updates). The light profile
+   (ML-DSA-only active) is an opt-in that needs a confirmed recovery commitment and a
+   dual-family owner (PQ-D section 9). Reason: the cost is about 3× fewer transactions per
+   block at the signature-size limit, which BitShares' current load does not reach, while a
+   single-family default would leave most accounts without protection against a break of
+   their one family.
+2. **Delays and guardian rules.** Owner change 30 days (floor; users may set up to 365 days),
+   spending-power changes 48 h, owner change co-signed by the recovery key 48 h, recovery
+   14 days (floor), vault operations at least 48 h, sentinel removal 48 h. Guardians: m of n
+   with n ≤ 10, each guardian with a dual-family owner; they only decide disputes. Users may
+   lengthen every delay, never shorten it below the floor.
+3. **Fast path for `disabled_pq_schemes`.** Review period 24 h, if at execution ≥ 2/3 of the
+   active witnesses and ≥ 2/3 of the active committee members approve; only adding lattice ids.
+4. **FN-DSA.** ML-DSA is not replaced. FN-DSA may be added as a further lattice scheme with a
+   new scheme id once FIPS 206 is final and an implementation with constant-time, integer-only
+   signing is available; until then nothing is implemented. Reason: FN-DSA's smaller
+   signatures do not outweigh the risk of its floating-point signing for keys that wallets
+   use daily.
+5. **HQC and Classic McEliece.** HQC-128 joins the hybrid KEM as component 3 (already
+   reserved, and the combiner already defines its place in the key derivation) once NIST
+   publishes FIPS 207; as an additive change it needs new key and ciphertext formats but no
+   new combiner. Classic McEliece is not offered: it is not a NIST standard and its public
+   keys (≥ 261 KB) do not fit memo keys or P2P handshakes.
+6. **Confidential transfers.** Blinded balances are withdrawal-only from HF-PQ1 (PQ-A section
+   8). A post-quantum replacement (hash-based proofs) is not part of this migration; it needs
+   its own BSIP once a proof system with acceptable proof sizes is standardised or reviewed.
+7. **Canaries.** The delay between a canary claim and its effect is N = 100 blocks. The seed
+   `S` is the hash of a Bitcoin block whose height the HF-PQ1 release candidate announces at
+   least 100 Bitcoin blocks in advance; the release replaces the placeholder
+   `pq_canary_seed` with it. Bounty sizes are not part of the protocol: the canary accounts
+   are funded by a worker proposal or from the reserve pool, and anyone can add funds.
+8. **Sentinel rules.** As proposed: each sentinel may freeze at most twice per 30 days, a
+   freeze expires after 7 days unless the owner or the recovery key confirms it, the owner can
+   remove a sentinel after 48 h, and at most 10 sentinels per account.
+9. **Fee cap.** A PQ signature fee may not exceed 10 × the transfer fee (consensus check on
+   every fee schedule update).
+10. **Archive nodes.** The protocol does not depend on them: nodes start from the history
+    anchor and the signed release checkpoints. For full-history verification, at least three
+    independently operated archive nodes should be funded by a worker proposal; operating
+    them is up to the community.
+
+Further decisions made during implementation: no separate `pending_change_fee` (the delayed
+operation's own fee is charged at submission, and the limits of PQ-C section 3 bound the
+number of pending changes); at most 16 PQ signatures per transaction (committee parameter);
+release checkpoints need at least two release keys of both signature families.
+
+What remains outside this plan's control: the final hardfork times, the canary seed value
+(fixed at release, see 7), FIPS 206 and FIPS 207, human review, and the external audits.
 
 ## 14. Review history
 

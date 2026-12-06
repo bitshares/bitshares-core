@@ -48,7 +48,7 @@ lattice scheme.
 ## 3. Fast path for disabling
 
 A committee proposal whose only effect is to **add lattice scheme ids** to
-`disabled_pq_schemes` gets a review period of 24 h *(open, plan §13 Q3)* instead of
+`disabled_pq_schemes` gets a review period of 24 h (plan §13 Q3) instead of
 `committee_proposal_review_period`, if and only if, when it executes, it is approved by
 **≥ 2/3 of the active witnesses and ≥ 2/3 of the active committee members**. Otherwise the
 normal review period applies.
@@ -73,7 +73,8 @@ normal review period applies.
 
 For each accepted scheme, a canary public key with no known private key is fixed in the
 protocol. All are derived from one published seed `S` (fixed in the HF-PQ1 release, for
-example the hash of a Bitcoin block chosen in advance *(open)*):
+the procedure is decided in plan §13 Q7: the hash of a Bitcoin block whose height is
+announced in advance):
 
 - **ML-DSA and SLH-DSA:** `pk = SHAKE256("BTS-PQ-CANARY/" ‖ scheme_name ‖ "/" ‖ S)` truncated
   to the scheme's public-key size, with `scheme_name` as in FIPS 204/205 (e.g.
@@ -95,7 +96,7 @@ the dual-family rule.
 ### 5.3 Automatic disable
 
 When an applied transaction is authorised by a canary key, the chain:
-- adds the scheme to `disabled_pq_schemes` after `N` blocks *(open, plan §13 Q7)*, or, for
+- adds the scheme to `disabled_pq_schemes` after `N` = 100 blocks (plan §13 Q7), or, for
   the secp256k1 canary, activates the emergency ECDSA sunset (PQ-F §3) after `N` blocks;
 - emits a virtual operation `canary_triggered_operation { scheme, trx_id }`;
 - still enforces the hard limits of section 2. If a canary of the second family falls while
@@ -107,7 +108,7 @@ The transaction signature covers the recipient, so a relay cannot front-run the 
 ## 6. Fee caps
 
 - `pq_signature_fee(scheme)` (PQ-A §7) is capped in consensus at
-  `K × transfer_operation fee` per signature, with `K` = 10 *(open, plan §13 Q9)*.
+  `K × transfer_operation fee` per signature, with `K` = 10 (plan §13 Q9).
 - A fee schedule update that exceeds the cap is rejected.
 
 ## 7. Contingency hardforks

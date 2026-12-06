@@ -62,7 +62,8 @@ executes.
   - Execution is automatic in block processing when the change is due; it emits a virtual
     operation `pending_change_executed_operation`.
 - At most **1 pending owner change** and **4 other pending changes** per account. Each
-  creation pays a fee (`pending_change_fee` *(open)*).
+  creation pays a fee: the fee of the delayed operation itself, charged at submission
+  (`pending_change_fee`; no extra fee: the limits above bound the pending changes).
 - While a change is pending, the old authorities remain valid.
 
 ## 4. Halt-safe delays
@@ -95,6 +96,13 @@ A delay of duration `D` has passed only when **both**
   without PQ keys before the anchor block carry no anchor and are part of the v1 history.
   No other block may carry an anchor.
 - Releases ship hard-coded checkpoints (block number → v2 id) signed by the release keys.
+  The v2 id of a block is SHA3-256("BTS-BLOCK/v2" || serialized signed block). A checkpoint
+  set (`pq_release_checkpoints`: chain id, release name, checkpoints) is signed over
+  SHA3-256("BTS-CHECKPOINTS/v1" || chain id || release || checkpoints). A node accepts a set
+  only with signatures of at least `threshold` (≥ 2) distinct release keys, covering both
+  families (lattice and hash-based); a set that does not verify stops the node. A block at a
+  checkpoint height must have the checkpointed v2 id. Release keys are PQ key commitments;
+  their list is part of the release, not of the chain state.
 - After HF-PQ3, nodes accept v1 history only if it reproduces `v1_history_root`.
 
 ## 7. Liveness rules
@@ -151,7 +159,8 @@ Sections 1 to 5 are implemented in bitshares-core behind the placeholder `HARDFO
 - `database::pq_apply_or_defer` evaluates a delayed operation and charges its fee at
   submission (top level and inside executed proposals), then stores it in
   `pending_authority_change_object` (1.23.x) with a zero fee. `pending_change_fee` is
-  therefore the fee of the delayed operation itself; no extra fee is charged *(open)*.
+  therefore the fee of the delayed operation itself; no extra fee is charged (the limits of
+  section 3 already bound the number of pending changes per account).
 - `database::process_pending_authority_changes` applies due changes in block processing (both
   conditions of section 4), with a full re-evaluation; a change that is no longer valid fails
   without effect. It emits `pending_change_executed_operation` (virtual, op 80) with a
@@ -175,7 +184,7 @@ do not count for proposals that need the committee account (`pq_counted_approval
 guard: with fewer than `min_committee_member_count` PQ-ready members every approval counts). Tests:
 `chain_test/pq_sunset_tests`.
 
-Section 6 (history anchor) is implemented except the signed release checkpoints:
+Section 6 (history anchor and release checkpoints) is implemented:
 - Block header extension `history_anchor` (`pq_history_anchor`): `v1_history_root`,
   `state_hash` and an `extensions` field that must stay empty.
 - `state_hash` follows PQ-C-1: nodes hash the state when they apply the first block at or
@@ -189,11 +198,18 @@ Section 6 (history anchor) is implemented except the signed release checkpoints:
   `v1_history_root` from the v1 history, as required after HF-PQ3.
 - Block production adds the anchor. The block's post-quantum witness signatures cover it,
   because `pq_digest` excludes only the signatures themselves.
-- Not implemented: the signed release checkpoints, which belong to the release process
-  rather than to consensus.
+- Signed release checkpoints: `pq_release_checkpoints` and `pq_block_id_v2`
+  (`libraries/protocol/pq_checkpoints.cpp`); `database::add_pq_release_checkpoints` verifies
+  the sets and `apply_block` enforces them. Releases compile `libraries/app/pq_release/`
+  (`release_keys.json`, `checkpoints.json`; empty until release keys are created) into the
+  node; the options `pq-release-key`, `pq-release-threshold` and `pq-release-checkpoints`
+  add keys and sets. `programs/pq_release_tool` creates keys, computes v2 block ids, creates,
+  signs and verifies sets (release process: `libraries/app/pq_release/README.md`).
 
 Tests: `chain_test/pq_history_anchor_tests`, with roots from an independent implementation
-(Python `hashlib.sha3_256`).
+(Python `hashlib.sha3_256`); `chain_test/pq_checkpoint_tests` (threshold, both families,
+duplicate and unknown signers, tampering, other chains, conflicting sets, blocks at
+checkpoint heights, configuration parsing).
 
 # Copyright
 

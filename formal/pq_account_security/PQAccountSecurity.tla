@@ -69,9 +69,10 @@ CompleteRecovery(s, accepted) ==
                         !.changed = @ \cup {a}]
         ELSE s1
 
-\* One pending change per kind and author: the empty set if there is one already
+\* One pending change per kind and author, and at most one pending owner change per account
+\* (PQ-C section 3): the empty set if the limit is reached
 AddPending(s, kind, x, delay) ==
-    IF \E p \in s.pending : p[1] = kind /\ p[2] = x
+    IF \E p \in s.pending : p[1] = kind /\ (p[2] = x \/ kind = "owner")
     THEN {}
     ELSE {[s EXCEPT !.pending = @ \cup {<<kind, x, delay>>}]}
 

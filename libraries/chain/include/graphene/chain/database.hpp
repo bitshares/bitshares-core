@@ -24,6 +24,7 @@
 #pragma once
 
 #include <graphene/protocol/fee_schedule.hpp>
+#include <graphene/protocol/pq_checkpoints.hpp>
 
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/node_property_object.hpp>
@@ -573,6 +574,17 @@ namespace graphene { namespace chain {
          const flat_map<uint32_t,block_id_type> get_checkpoints()const { return _checkpoints; }
          bool before_last_checkpoint()const;
 
+         /**
+          * BSIP PQ-C section 6: signed release checkpoints. Sets for other chains are ignored;
+          * the others must verify against @p release_keys with @p threshold (see
+          * pq_release_checkpoints::verify()), or this throws. Before open() the sets are kept
+          * and verified once the chain id is known, so they apply during replay too.
+          */
+         void add_pq_release_checkpoints( const vector<pq_release_checkpoints>& sets,
+                                          const flat_set<public_key_type>& release_keys, uint32_t threshold );
+         /// Block number -> pq_block_id_v2() of the verified release checkpoints
+         const flat_map<uint32_t, fc::sha256>& get_pq_checkpoints()const { return _pq_checkpoints; }
+
          bool push_block( const signed_block& b, uint32_t skip = skip_nothing );
          processed_transaction push_transaction( const precomputable_transaction& trx, uint32_t skip = skip_nothing );
       private:
@@ -871,6 +883,15 @@ namespace graphene { namespace chain {
                                                                 // as in vote_id_type::vote_type
 
          flat_map<uint32_t,block_id_type>  _checkpoints;
+         flat_map<uint32_t,fc::sha256>     _pq_checkpoints;
+         struct pending_pq_release_checkpoints
+         {
+            vector<pq_release_checkpoints> sets;
+            flat_set<public_key_type>      release_keys;
+            uint32_t                       threshold = 0;
+         };
+         vector<pending_pq_release_checkpoints> _pending_pq_release_checkpoints;
+         void load_pq_release_checkpoints();
 
          node_property_object              _node_property_object;
 

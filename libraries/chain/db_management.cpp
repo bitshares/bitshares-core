@@ -213,6 +213,7 @@ void database::open(
          _p_dyn_global_prop_obj = &get( dynamic_global_property_id_type() );
          _p_witness_schedule_obj = &get( witness_schedule_id_type() );
       }
+      load_pq_release_checkpoints();   // BSIP PQ-C section 6, before a replay
 
       fc::optional<block_id_type> last_block = _block_id_to_block.last_id();
       if( last_block.valid() )

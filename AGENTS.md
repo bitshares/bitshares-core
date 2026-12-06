@@ -114,6 +114,14 @@ Guidance for AI coding agents working in this repository (bitshares-core).
     `min_committee_member_count` PQ-ready members: every approval counts).
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
+  - Release checkpoints (PQ-C §6): `pq_block_id_v2` hashes the whole serialized
+    `signed_block`, so any change to the block's serialization changes every v2 id and
+    invalidates the checkpoints of earlier releases. Never commit release key seeds; only
+    commitments go into `libraries/app/pq_release/release_keys.json`.
+  - PQ-D model (`formal/pq_account_security/`): a rule change in the chain's account security
+    must be made in `model_check.py` and `PQAccountSecurity.tla` too; then regenerate the
+    traces (`model_check.py --export-traces tests/tests/pq_model_traces.hxx`), run
+    `tlc_check.sh` and `chain_test -t pq_model_trace_tests`. CI fails on stale traces.
 
 ## Test pitfalls (chain_test)
 - `generate_block()` / `generate_blocks()` undo and re-apply pending transactions: objects created
