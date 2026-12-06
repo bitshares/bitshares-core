@@ -19,6 +19,9 @@ file(GLOB UNIT_TESTS "tests/*.cpp")
 add_executable( chain_test ${UNIT_TESTS} )
 target_link_libraries( chain_test database_fixture
                        graphene_witness graphene_wallet graphene_app ${PLATFORM_SPECIFIC_LIBS} )
+# published post-quantum test vectors (plan section 8.4), checked by tests/pq_vector_tests.cpp
+target_compile_definitions( chain_test PRIVATE
+                            GRAPHENE_PQ_VECTORS_FILE="${CMAKE_CURRENT_SOURCE_DIR}/pq_vectors/bitshares_pq_vectors.json" )
 if(MSVC)
   set_source_files_properties( tests/serialization_tests.cpp PROPERTIES COMPILE_FLAGS "/bigobj" )
   set_source_files_properties( tests/common/database_fixture.cpp PROPERTIES COMPILE_FLAGS "/bigobj" )

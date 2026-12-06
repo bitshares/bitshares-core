@@ -24,7 +24,7 @@ affected test suites must pass (`chain_test`, `cli_test`, `app_test` in bitshare
   Dashboards can then aggregate the pages.
 - [x] **4. Feed producer readiness per asset** (plan §8.6). Add an API for the share of a
   market-issued asset's feed producers that have migrated, and a warning in the CLI wallet.
-- [ ] **5. Published test vectors** (plan §8.4). Add deterministic vectors for v2
+- [x] **5. Published test vectors** (plan §8.4). Add deterministic vectors for v2
   transaction serialization and digest, key commitments, dual-family signatures and the
   memo v2 KEM, with a test that recomputes them, for integrators in other languages.
 - [ ] **6. fc macOS CI runner** (bitshares-fc). Replace the retired `macos-11.0` runner, so

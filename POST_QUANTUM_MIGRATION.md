@@ -841,6 +841,9 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
   - `get_pq_feed_producer_readiness` shows, per market-issued asset, which feed producers have
     migrated and whether the asset keeps its minimum number of feeds after an ECDSA sunset.
     The CLI wallet (`pq_get_feed_producer_readiness`) prints a warning if not.
+- Published test vectors for integrators (§8.4) in `tests/pq_vectors/`: key commitments, v2
+  transaction serialization and digest, a dual-family signed v2 transaction and memo v2 (hybrid
+  KEM with fixed randomness, and a sealed memo). `chain_test/pq_vector_tests` checks them.
 - Offline signing: `pq_sign_transaction_v2( tx, role, index, false )` returns a signed v2
   transaction that can be carried to an online node and sent with `broadcast_transaction_v2`.
 - Timing on ARM64: the differences first seen on GitHub's ARM64 runners were analysed in fc
