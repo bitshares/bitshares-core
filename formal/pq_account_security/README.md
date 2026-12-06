@@ -9,8 +9,24 @@ states) written in plain Python 3, with the model and the properties in the same
 
     python3 -I formal/pq_account_security/model_check.py
 
-It runs in a few seconds and exits with 0 if every property holds. CI runs it on every push
-(`.github/workflows/formal-model.yml`).
+It runs in a few seconds and exits with 0 if every property holds.
+
+`PQAccountSecurity.tla` is the same model as a TLA+ specification, checked with TLC:
+
+    formal/pq_account_security/tlc_check.sh /path/to/tla2tools.jar
+
+The script checks every configuration of the Python model with TLC (TLA+ tools v1.8.0, Java
+11 or later) and requires TLC to find exactly as many distinct states as the Python model,
+which cross-checks the two implementations against each other. CI runs both on every push
+(`.github/workflows/formal-model.yml`, with the TLA+ tools pinned by SHA-256).
+
+The TLA+ state is one record (`st`) and the successor relation is the set-valued operator
+`Succ`. P1 is an invariant, P3 an action property, and P2, which says that a good state is
+*reachable* (a branching-time property that temporal logic in TLC cannot state directly), is
+an invariant that runs a bounded breadth-first search over `Succ` from every frozen state,
+exactly as the Python model does. Each property was confirmed to be non-vacuous by mutation:
+without vigilance P1 fails, with confirmed freezes that cannot be lifted P2 fails, and with
+changes that execute while the account is frozen P3 fails.
 
 ## Model
 
@@ -44,8 +60,7 @@ account over, as expected.
 - The model is abstract: one account, no fees, no multi-signature authorities, no proposals,
   a bounded number of pending changes (one per kind and author), and sentinel freeze limits
   without the 30-day window.
-- A TLA+ version (checked with TLC) is still to be written; the TLA+ tools could not be
-  downloaded in the environment where this model was written.
+- P2 is checked within a bound of 12 steps of `L`; the Python and TLA+ models share the bound.
 - Model traces are not yet replayed as unit tests; the chain tests in
   `tests/tests/pq_recovery_tests.cpp` and `tests/tests/pq_account_security_tests.cpp` cover
   the same scenarios by hand.

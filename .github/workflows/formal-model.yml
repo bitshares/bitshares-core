@@ -2,9 +2,21 @@ name: Check the PQ-D account-security model
 on: [ push, pull_request ]
 jobs:
   model-check:
-    name: Explicit-state model check (BSIP PQ-D section 10)
+    name: Model checks (BSIP PQ-D section 10)
     runs-on: ubuntu-24.04
     steps:
     - uses: actions/checkout@v4
-    - name: Run the model checker
+    - name: Run the Python model checker
       run: python3 -I formal/pq_account_security/model_check.py
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - name: Download the TLA+ tools (pinned)
+      run: |
+        curl -fsSL -o "$RUNNER_TEMP/tla2tools.jar" \
+          https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+        echo "28db9aefb82351b746c3d87cfab58a9c82ae704ebcc9ee7544b79e68462d6f1b  $RUNNER_TEMP/tla2tools.jar" \
+          | sha256sum -c -
+    - name: Check the TLA+ specification with TLC
+      run: formal/pq_account_security/tlc_check.sh "$RUNNER_TEMP/tla2tools.jar"

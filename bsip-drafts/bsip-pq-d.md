@@ -221,8 +221,10 @@ commitment set at creation. No change to historical blocks.
 - Section 10: an explicit-state model of sections 2–8 with properties P1–P3 (one stolen
   factor never changes authorities or moves vault funds; every freeze can be resolved by the
   legitimate holder; nothing executes while frozen) in
-  `formal/pq_account_security/model_check.py`, checked in CI. Still open: a TLA+ version
-  checked with TLC, and replaying model traces as unit tests.
+  `formal/pq_account_security/model_check.py`, and the same model in TLA+
+  (`formal/pq_account_security/PQAccountSecurity.tla`), checked with TLC; CI runs both and
+  requires them to find the same number of states. Still open: replaying model traces as
+  unit tests.
 
 # Copyright
 

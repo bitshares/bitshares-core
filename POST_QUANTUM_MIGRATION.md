@@ -964,11 +964,11 @@ owner confirmation (ops 89–91); vault accounts delay every operation of their 
 authority (`vault_delay`, at least 48 hours). CLI wallet `pq_recovery_key_pending_change`,
 `pq_set_sentinels`, `pq_sentinel_cancel`, `pq_sentinel_freeze`,
 `pq_confirm_sentinel_freeze`, `pq_set_vault`. Tests: `chain_test/pq_account_security_tests`.
-The state machine is model-checked (explicit-state, `formal/pq_account_security/`, in CI);
-a TLA+ version is still open.
+The state machine is model-checked in CI (`formal/pq_account_security/`): an explicit-state
+checker in Python and the same model in TLA+, checked with TLC.
 
 Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
-standard yet), the rest of HF-PQ1 listed above, a TLA+ version of the PQ-D model, and the PQ-F parts that depend
+standard yet), the rest of HF-PQ1 listed above, and the PQ-F parts that depend
 on it.
 
 ### 9.1 BSIP breakdown
