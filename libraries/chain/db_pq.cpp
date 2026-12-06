@@ -667,8 +667,9 @@ namespace {
       {
          no_v1_memo( op.extensions.value.memo );
          no_ecdh_memo( op.extensions.value.memo_v2 );
-         FC_ASSERT( op.preimage_hash.is_type<fc::sha256>(),
-                    "Only SHA-256 HTLC preimage hashes can be created after HF-PQ2 (BSIP PQ-E section 4)" );
+         FC_ASSERT( op.preimage_hash.is_type<fc::sha256>() || op.preimage_hash.is_type<htlc_algo_sha3_256>(),
+                    "Only SHA-256 and SHA3-256 HTLC preimage hashes can be created after HF-PQ2 "
+                    "(BSIP PQ-E section 4)" );
       }
       void operator()( const account_create_operation& op )const { no_ecdh_key( op.options ); }
       void operator()( const account_update_operation& op )const

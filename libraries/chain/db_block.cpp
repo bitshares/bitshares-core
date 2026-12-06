@@ -942,6 +942,11 @@ const witness_object& database::validate_block_header( uint32_t skip, const sign
       }
       FC_ASSERT( next_block.pq_signees( disabled ) == expected,
                  "The block must be signed with exactly the witness's post-quantum signing keys" );
+      // BSIP PQ-F sections 2 and 3, block level: after the ECDSA sunset the ECDSA witness
+      // signature proves nothing, so the producer needs post-quantum keys
+      if( HARDFORK_PQ3_PASSED( next_block.timestamp ) || get_global_properties().pq_state.ecdsa_sunset() )
+         FC_ASSERT( !expected.empty(),
+                    "After the ECDSA sunset a block must carry post-quantum witness signatures" );
    }
 
    if( 0 == (skip&skip_witness_schedule_check) )

@@ -32,6 +32,7 @@
 
 #include <fc/io/json.hpp>
 #include <fc/io/raw.hpp>
+#include <fc/crypto/pq.hpp>
 
 #include "../common/database_fixture.hpp"
 
@@ -311,6 +312,58 @@ BOOST_AUTO_TEST_CASE( memo_v2_on_other_operations )
    auto wrong_htlc = htlc;
    wrong_htlc.extensions.value.memo_v2 = to_alice;
    GRAPHENE_REQUIRE_THROW( push_unsigned( wrong_htlc ), fc::exception );
+   generate_block();
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( htlc_v2_sha3_256 )
+{ try {
+   generate_blocks( HARDFORK_CORE_1468_TIME );
+   generate_block();
+   set_expiration( db, trx );
+   set_htlc_committee_parameters();
+   set_expiration( db, trx );
+   ACTORS( (alice)(bob) );
+   transfer( committee_account, alice_id, asset( 100000 * GRAPHENE_BLOCKCHAIN_PRECISION ) );
+   transfer( committee_account, bob_id, asset( 100000 * GRAPHENE_BLOCKCHAIN_PRECISION ) );
+   generate_block();
+
+   const std::string secret = "pq-secret";
+   const auto hash = htlc_algo_sha3_256::hash_of( secret.data(), secret.size() );
+   BOOST_CHECK( hash.hash == fc::pq::sha3_256( secret.data(), secret.size() ) );
+   BOOST_CHECK( hash.hash != fc::sha256::hash( secret ) );
+   // serialized as 32 bytes after the variant tag
+   const htlc_hash as_variant = hash;
+   BOOST_CHECK_EQUAL( fc::raw::pack( as_variant ).size(), 33u );
+   BOOST_CHECK( fc::raw::unpack<htlc_hash>( fc::raw::pack( as_variant ) ).get<htlc_algo_sha3_256>() == hash );
+
+   htlc_create_operation create;
+   create.from = alice_id;
+   create.to = bob_id;
+   create.amount = asset( 1000 );
+   create.preimage_hash = hash;
+   create.preimage_size = secret.size();
+   create.claim_period_seconds = 3600;
+   create.fee = db.current_fee_schedule().calculate_fee( create );
+
+   // section 4: SHA3-256 preimage hashes only from HF-PQ1 on
+   GRAPHENE_REQUIRE_THROW( push_unsigned( create ), fc::exception );
+   pass_pq1();
+   set_expiration( db, trx );
+   const auto r = push_unsigned( create );
+   const htlc_id_type htlc_id{ r.operation_results.front().get<object_id_type>() };
+   generate_block();
+
+   htlc_redeem_operation redeem;
+   redeem.htlc_id = htlc_id;
+   redeem.redeemer = bob_id;
+   redeem.preimage = std::vector<char>( secret.begin(), secret.end() );
+   redeem.fee = db.current_fee_schedule().calculate_fee( redeem );
+   auto wrong = redeem;
+   wrong.preimage.back() ^= 1;
+   GRAPHENE_REQUIRE_THROW( push_unsigned( wrong ), fc::exception );
+   const auto bob_before = get_balance( bob_id, asset_id_type() );
+   push_unsigned( redeem );
+   BOOST_CHECK_EQUAL( get_balance( bob_id, asset_id_type() ), bob_before + 1000 - redeem.fee.amount.value );
    generate_block();
 } FC_LOG_AND_RETHROW() }
 

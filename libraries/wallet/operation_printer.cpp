@@ -51,6 +51,10 @@ public:
    {
       return "HASH160 " + hash.str();
    }
+   result_type operator()( const htlc_algo_sha3_256& hash )const
+   {
+      return "SHA3-256 " + hash.hash.str();
+   }
 };
 
 std::string operation_printer::format_asset(const graphene::protocol::asset& a)const

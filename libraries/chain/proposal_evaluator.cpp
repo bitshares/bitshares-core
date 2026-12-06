@@ -283,7 +283,11 @@ struct proposal_operation_hardfork_visitor
                "HASH160 unavailable until after HARDFORK BSIP64" );   
       }
       if( !HARDFORK_PQ1_PASSED(block_time) )
+      {
          FC_ASSERT( !op.extensions.value.memo_v2.valid(), "memo_v2 is not allowed before HF-PQ1" );
+         FC_ASSERT( !op.preimage_hash.is_type<htlc_algo_sha3_256>(),
+                    "SHA3-256 HTLC preimage hashes are not allowed before HF-PQ1" );
+      }
    }
    void operator()(const graphene::chain::htlc_redeem_operation&) const {
       FC_ASSERT( block_time >= HARDFORK_CORE_1468_TIME, "Not allowed until hardfork 1468" );

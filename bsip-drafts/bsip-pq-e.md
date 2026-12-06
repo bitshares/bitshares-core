@@ -141,8 +141,14 @@ extension `memo_v2` (same checks: encrypted to the recipient's current `memo_pq_
 exactly its components) also exists on `override_transfer_operation` (recipient `to`),
 `asset_issue_operation` (recipient `issue_to_account`) and in the additional options of
 `htlc_create_operation` (recipient `to`). `withdraw_permission_claim_operation` has no
-extension point, so withdrawal claims carry no memo after HF-PQ2. Not implemented: HTLC v2
-(section 4; the HF-PQ2 restriction is part of PQ-F).
+extension point, so withdrawal claims carry no memo after HF-PQ2.
+
+Section 4 (HTLC v2):
+- `htlc_hash` gains `htlc_algo_sha3_256` (variant index 4; 32 bytes, computed with
+  `fc::pq::sha3_256`). It is accepted from HF-PQ1, also inside proposals.
+- After HF-PQ2 only `sha256` and `sha3_256` preimage hashes can be created (PQ-F section 1.4).
+- CLI wallet `htlc_create` accepts the algorithm name `SHA3-256`.
+- Tests: `chain_test/pq_memo_tests/htlc_v2_sha3_256` and `pq_sunset_tests/memo_and_htlc_rules`.
 
 # Copyright
 

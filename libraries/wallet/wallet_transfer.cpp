@@ -45,6 +45,8 @@ namespace graphene { namespace wallet { namespace detail {
          return fc::sha1( hash );
       if( name_upper == "HASH160" )
          return fc::hash160( hash );
+      if( name_upper == "SHA3-256" || name_upper == "SHA3_256" || name_upper == "SHA3256" )   // HTLC v2
+         return htlc_algo_sha3_256{ fc::sha256( hash ) };
       FC_THROW_EXCEPTION( fc::invalid_arg_exception, "Unknown algorithm '${a}'", ("a",algorithm) );
    }
 

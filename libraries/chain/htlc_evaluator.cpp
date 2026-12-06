@@ -93,6 +93,8 @@ namespace graphene {
          const auto& from_account = o.from( d );
          const auto& to_account = o.to( d );
          detail::check_htlc_create_hf_bsip64(d.head_block_time(), o, asset_to_transfer);
+         FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ) || !o.preimage_hash.is_type<htlc_algo_sha3_256>(),
+                    "SHA3-256 HTLC preimage hashes are not allowed before HF-PQ1 (BSIP PQ-E section 4)" );
          FC_ASSERT( is_authorized_asset( d, from_account, asset_to_transfer ),
                "Asset ${asset} is not authorized for account ${acct}.",
                ( "asset", asset_to_transfer.id )( "acct", from_account.id ) );
@@ -138,6 +140,10 @@ namespace graphene {
          bool operator()( const T& preimage_hash )const
          {
             return T::hash( (const char*)data.data(), (uint32_t) data.size() ) == preimage_hash;
+         }
+         bool operator()( const htlc_algo_sha3_256& preimage_hash )const   // HTLC v2
+         {
+            return htlc_algo_sha3_256::hash_of( (const char*)data.data(), (uint32_t) data.size() ) == preimage_hash;
          }
       };
 

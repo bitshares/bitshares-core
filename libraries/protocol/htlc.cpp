@@ -24,10 +24,16 @@
 #include <graphene/protocol/htlc.hpp>
 
 #include <fc/io/raw.hpp>
+#include <fc/crypto/pq.hpp>
 
 #define SECONDS_PER_DAY (60 * 60 * 24)
 
 namespace graphene { namespace protocol {
+
+   htlc_algo_sha3_256 htlc_algo_sha3_256::hash_of( const char* data, uint32_t size )
+   {
+      return htlc_algo_sha3_256{ fc::pq::sha3_256( data, size ) };
+   }
 
    void htlc_create_operation::validate()const {
       FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );

@@ -116,8 +116,10 @@ BOOST_AUTO_TEST_CASE( memo_and_htlc_rules )
    ai.memo = memo_data();
    BOOST_CHECK_THROW( pq_check_sunset_rules( ai, pq2 ), fc::exception );
 
-   // HTLC: only SHA-256 after HF-PQ2
+   // HTLC: only SHA-256 and SHA3-256 (HTLC v2, PQ-E section 4) after HF-PQ2
    htlc_create_operation h;
+   h.preimage_hash = htlc_algo_sha3_256::hash_of( "x", 1 );
+   BOOST_CHECK_NO_THROW( pq_check_sunset_rules( h, pq2 ) );
    h.preimage_hash = fc::ripemd160::hash( std::string( "x" ) );
    BOOST_CHECK_NO_THROW( pq_check_sunset_rules( h, pq1 ) );
    BOOST_CHECK_THROW( pq_check_sunset_rules( h, pq2 ), fc::exception );
@@ -393,6 +395,31 @@ BOOST_AUTO_TEST_CASE( committee_approvals_after_liveness_time )
    db.modify( alice_id( db ), []( account_object& a ) { a.owner = dual_family_authority(); } );
    BOOST_CHECK( after( db ).is_authorized_to_execute( db ) );
    generate_block();
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( blocks_need_pq_witness_keys_after_sunset )
+{ try {
+   pass( HARDFORK_PQ3_TIME );
+   const auto lattice = pq_key( fc::pq::scheme::ml_dsa_65, "l" );
+   const witness_id_type w = db.get_scheduled_witness( 1 );
+   BOOST_REQUIRE( w( db ).pq_signing_keys.empty() );
+
+   // section 2, block level: a witness without post-quantum keys cannot produce blocks any more
+   GRAPHENE_REQUIRE_THROW( db.generate_block( db.get_slot_time( 1 ), w, init_account_priv_key,
+                                              database::skip_nothing ), fc::exception );
+
+   // with a key it can (this first post-quantum signed block also carries the history anchor)
+   db.modify( w( db ), []( witness_object& o ) { o.pq_signing_keys = { lattice_c }; } );
+   const auto b = db.generate_block( db.get_slot_time( 1 ), w, init_account_priv_key, { lattice },
+                                     database::skip_nothing );
+   BOOST_CHECK( db.head_block_id() == b.id() );
+   BOOST_CHECK( b.extensions.value.history_anchor.valid() );
+
+   // only witnesses with keys are scheduled, however few
+   generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
+   generate_block();
+   BOOST_CHECK( db.get_global_properties().active_witnesses == flat_set<witness_id_type>( { w } ) );
+   generate_blocks( 3 );
 } FC_LOG_AND_RETHROW() }
 
 BOOST_AUTO_TEST_SUITE_END()

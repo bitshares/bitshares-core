@@ -921,16 +921,19 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     That is a SHA3-256 Merkle root over all earlier block ids. Nodes keep it incrementally
     and validate it on application and replay. `state_hash` is reserved until its companion
     specification exists.
-  - Not done yet: `state_hash` and signed release checkpoints (PQ-C §6), the block signing
-    part of the emergency ECDSA sunset,
-    parallel signature pre-computation for v2 transactions in blocks, HTLC v2.
+  - HTLC v2 (PQ-E §4): SHA3-256 preimage hashes from HF-PQ1 on; after HF-PQ2 only SHA-256 and
+    SHA3-256.
+  - Not done yet: `state_hash` and signed release checkpoints (PQ-C §6),
+    parallel signature pre-computation for v2 transactions in blocks.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,
 `HARDFORK_PQ3_TIME`; details in `bsip-drafts/bsip-pq-f.md`): dual-family owner and active
 authorities for new accounts and authority updates, scheduling only of witnesses with
 dual-family PQ keys (with a liveness guard), no v1 memos and SHA-256-only HTLCs from HF-PQ2;
 from HF-PQ3 no v1 transactions or ECDSA signatures, cancellation of ECDSA-only pending
-changes, expiry of ECDSA-approved proposals, no ECDH memo components. Tests:
+changes, expiry of ECDSA-approved proposals, no ECDH memo components. After the ECDSA
+sunset (HF-PQ3 or the secp256k1 canary) blocks also need post-quantum witness signatures,
+and only witnesses with post-quantum keys are scheduled. Tests:
 `chain_test/pq_sunset_tests`.
 
 **PQ-D, first part** (gated by HF-PQ1): recovery commitments (set at creation and confirmed

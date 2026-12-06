@@ -238,6 +238,8 @@ fc::optional<fc::variant> wallet_api::get_htlc(const htlc_id_type& htlc_id) cons
          { return convert("SHA256", obj.str()); }
          result_type operator()(const fc::hash160& obj)const
          { return convert("HASH160", obj.str()); }
+         result_type operator()(const htlc_algo_sha3_256& obj)const
+         { return convert("SHA3-256", obj.hash.str()); }
          private:
          result_type convert(const string& type, const string& hash)const
          {

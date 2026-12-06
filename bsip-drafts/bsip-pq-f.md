@@ -110,7 +110,7 @@ bitshares-core implements the following behind placeholder times (`HARDFORK_PQ2_
   if no witness qualifies, the vote-based schedule stays (and is logged).
 - §1.4: from HF-PQ2, v1 memos (`memo_data`) are rejected in `transfer`,
   `override_transfer`, `withdraw_permission_claim`, `asset_issue` and `htlc_create`, and
-  `htlc_create` accepts only SHA-256 preimage hashes.
+  `htlc_create` accepts only SHA-256 and SHA3-256 (HTLC v2) preimage hashes.
 - §1.5: blinded transfers are already withdrawal-only from HF-PQ1 (PQ-A §8).
 - §2.1: from HF-PQ3, v1 transactions and ECDSA entries of v2 transactions are rejected (the
   same check as the emergency sunset of §3, which the secp256k1 canary triggers).
@@ -124,10 +124,16 @@ bitshares-core implements the following behind placeholder times (`HARDFORK_PQ2_
   (PQ-D §1), and an ML-DSA-65-only active authority is accepted under the conditions of
   PQ-D §9.
 
-Not implemented: §2.5 history
-anchor check (PQ-C §6), §2.7 genesis claim deadline (ECDSA claims already fail under §2.1),
-the block-level part of the sunset (block headers still carry an ECDSA witness signature
-next to the required post-quantum signatures). Memo v2 exists for `transfer`,
+- §2 and §3, block level: after the ECDSA sunset (HF-PQ3 or the secp256k1 canary), a block
+  is valid only if its producer has post-quantum signing keys of schemes that are not
+  disabled, and signs with them. The ECDSA witness signature stays in the header format but
+  proves nothing on its own. From the next maintenance only witnesses with such keys are
+  scheduled, without the `min_witness_count` guard, as long as at least one qualifies.
+  Test: `chain_test/pq_sunset_tests/blocks_need_pq_witness_keys_after_sunset`.
+- §2.5: the history anchor (PQ-C §6) is checked against the node's own history tree, so a
+  replay accepts v1 history only if it reproduces `v1_history_root`.
+
+Not implemented: §2.7 genesis claim deadline (ECDSA claims already fail under §2.1). Memo v2 exists for `transfer`,
 `override_transfer`, `asset_issue` and `htlc_create`; `withdraw_permission_claim` has no
 extension point and carries no memo after HF-PQ2.
 

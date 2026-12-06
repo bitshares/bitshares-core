@@ -36,11 +36,21 @@ namespace graphene { namespace protocol {
       typedef fc::sha256       htlc_algo_sha256;
       typedef fc::hash160      htlc_algo_hash160;
 
+      /// HTLC v2 (BSIP PQ-E section 4, from HF-PQ1): a SHA3-256 preimage hash. A type of its
+      /// own, because SHA-256 already uses fc::sha256 in htlc_hash; serialized as 32 bytes.
+      struct htlc_algo_sha3_256
+      {
+         fc::sha256 hash;
+         static htlc_algo_sha3_256 hash_of( const char* data, uint32_t size );
+         friend bool operator==( const htlc_algo_sha3_256& a, const htlc_algo_sha3_256& b ) { return a.hash == b.hash; }
+      };
+
       typedef fc::static_variant<
          htlc_algo_ripemd160,
          htlc_algo_sha1,
          htlc_algo_sha256,
-         htlc_algo_hash160
+         htlc_algo_hash160,
+         htlc_algo_sha3_256
       > htlc_hash;
 
       struct htlc_create_operation : public base_operation 
@@ -218,6 +228,7 @@ namespace graphene { namespace protocol {
    } 
 }
 
+FC_REFLECT( graphene::protocol::htlc_algo_sha3_256, (hash) )
 FC_REFLECT_TYPENAME( graphene::protocol::htlc_hash )
 
 FC_REFLECT( graphene::protocol::htlc_create_operation::fee_params_t, (fee) (fee_per_day) )

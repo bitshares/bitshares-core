@@ -262,6 +262,30 @@ void database::update_active_witnesses()
          wits = std::move( eligible );
    }
 
+   // BSIP PQ-F sections 2 and 3, block level: after the ECDSA sunset blocks of witnesses without
+   // post-quantum keys are invalid, so only witnesses with keys are scheduled, however few
+   if( HARDFORK_PQ3_PASSED( head_block_time() ) || get_global_properties().pq_state.ecdsa_sunset() )
+   {
+      const auto disabled = pq_disabled_schemes();
+      const auto ranked = sort_votable_objects<witness_index>( get_index_type<witness_index>().indices().size() );
+      decltype(wits) eligible;
+      for( const witness_object& w : ranked )
+         if( eligible.size() < witness_count && pq_witness_has_pq_keys( w, disabled ) )
+            eligible.push_back( std::cref( w ) );
+      if( eligible.empty() )
+         wlog( "After the ECDSA sunset no witness has post-quantum signing keys; no block can be produced" );
+      else
+      {
+         // keep the choice of the rules above (e.g. dual-family witnesses) if all of its
+         // witnesses have keys
+         bool all_have_keys = true;
+         for( const witness_object& w : wits )
+            all_have_keys = all_have_keys && pq_witness_has_pq_keys( w, disabled );
+         if( !all_have_keys )
+            wits = std::move( eligible );
+      }
+   }
+
    const global_property_object& gpo = get_global_properties();
 
    auto update_witness_total_votes = [this]( const witness_object& wit ) {
