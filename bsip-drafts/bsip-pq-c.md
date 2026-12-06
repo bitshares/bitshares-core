@@ -82,9 +82,11 @@ A delay of duration `D` has passed only when **both**
 
 ## 6. History anchor
 
-- The first block at or after `HARDFORK_PQ1_TIME` whose producer has post-quantum signing
-  keys (of schemes that are not disabled) is the anchor block. It MUST contain, in a header
-  extension:
+- The first block at or after `HARDFORK_PQ1_TIME` + 10 minutes (`pq_history_anchor_delay`)
+  whose producer has post-quantum signing keys (of schemes that are not disabled) is the
+  anchor block. The delay lets every node take the state snapshot (PQ-C-1) at the first block
+  after HF-PQ1 well before the anchor's producer needs it. The anchor block MUST contain, in a
+  header extension:
   - `v1_history_root`: the root of a binary SHA3-256 Merkle tree over all v1 block ids
     (leaf = `SHA3-256(0x00 ‖ block_id)`, node = `SHA3-256(0x01 ‖ left ‖ right)`, odd nodes
     promoted unchanged);

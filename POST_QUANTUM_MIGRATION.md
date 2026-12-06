@@ -917,7 +917,9 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     `pq_memo_tests`, `pq_family_loss_tests`, `pq_history_anchor_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
-  - PQ-C §6 history anchor: the first PQ-signed block after HF-PQ1 carries `v1_history_root`.
+  - PQ-C §6 history anchor: the first PQ-signed block at least 10 minutes after HF-PQ1 carries
+    `v1_history_root` and `state_hash` (the delay follows from the state hash measurements:
+    about 5 s for mainnet's 1.0 GB state).
     That is a SHA3-256 Merkle root over all earlier block ids. Nodes keep it incrementally
     and validate it on application and replay. The anchor also carries `state_hash`, a
     SHA3-256 hash of the canonical state at the end of the last block before HF-PQ1
@@ -970,9 +972,13 @@ authority (`vault_delay`, at least 48 hours). CLI wallet `pq_recovery_key_pendin
 The state machine is model-checked in CI (`formal/pq_account_security/`): an explicit-state
 checker in Python and the same model in TLA+, checked with TLC.
 
-Still open: human review, the external audits, OSS-Fuzz onboarding, HQC (no NIST draft
-standard yet), the rest of HF-PQ1 listed above, and the PQ-F parts that depend
-on it.
+Everything in BSIPs PQ-A to PQ-F that can be implemented now is implemented, behind the
+placeholder hardfork times, and tested; the PQ-D model traces are replayed on the chain.
+What remains is outside the code: human review (two reviewers for consensus code), the
+two external audits, timing measurements on dedicated hardware, OSS-Fuzz's acceptance of
+the project (files in `bitshares-fc/oss-fuzz/`), the final hardfork times and the canary
+seed (release decisions), HQC (NIST has published no FIPS 207 draft yet) and FN-DSA (FIPS 206
+not final).
 
 ### 9.1 BSIP breakdown
 

@@ -27,6 +27,7 @@
 
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
@@ -146,6 +147,20 @@ BOOST_AUTO_TEST_CASE( anchor_in_first_pq_signed_block )
       BOOST_CHECK( pq_history_root( dgp.pq_history_frontier ) == pq_history_root_of( chain_ids() ) );
       BOOST_CHECK( !db.fetch_block_by_number( db.head_block_num() )->extensions.value.history_anchor.valid() );
    }
+
+   // a producer with a post-quantum key carries no anchor before HF-PQ1 + pq_history_anchor_delay
+   {
+      const witness_id_type early = db.get_scheduled_witness( 1 );
+      db.modify( early( db ), []( witness_object& o ) { o.pq_signing_keys = { wl_c }; } );
+      BOOST_REQUIRE( db.get_slot_time( 1 ) < HARDFORK_PQ1_TIME + pq_history_anchor_delay );
+      const signed_block b = produce();
+      BOOST_CHECK( !b.extensions.value.history_anchor.valid() );
+      BOOST_CHECK( !db.get_dynamic_global_properties().pq_v1_history_root.valid() );
+      db.modify( early( db ), []( witness_object& o ) { o.pq_signing_keys.clear(); } );
+   }
+   generate_blocks( HARDFORK_PQ1_TIME + pq_history_anchor_delay );
+   generate_block();
+   BOOST_CHECK( !db.get_dynamic_global_properties().pq_v1_history_root.valid() );
 
    // the next producer gets a post-quantum key: its block is the anchor block
    const witness_id_type w = db.get_scheduled_witness( 1 );

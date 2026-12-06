@@ -429,7 +429,8 @@ operation_result database::pq_apply_or_defer( transaction_evaluation_state& eval
 
 bool database::is_pq_history_anchor_block( fc::time_point_sec when, const witness_object& producer )const
 {
-   return HARDFORK_PQ1_PASSED( when ) && !get_dynamic_global_properties().pq_v1_history_root.valid()
+   return when >= HARDFORK_PQ1_TIME + pq_history_anchor_delay
+       && !get_dynamic_global_properties().pq_v1_history_root.valid()
        && pq_witness_has_pq_keys( producer, pq_disabled_schemes() );
 }
 

@@ -7,8 +7,8 @@
 
 # Abstract
 
-BSIP PQ-C section 6 anchors the v1 history in the first post-quantum signed block after
-HF-PQ1. Two values go in: `v1_history_root` and `state_hash`. This companion specification
+BSIP PQ-C section 6 anchors the v1 history in the first post-quantum signed block at least
+10 minutes after HF-PQ1. Two values go in: `v1_history_root` and `state_hash`. This companion specification
 defines `state_hash`: a canonical serialization of the object database, the parts of the
 state that are not identical on all nodes and so are excluded or normalized, and the
 snapshot point.
@@ -94,22 +94,47 @@ with. Until such a member is defined, `extensions` must be empty.
 - Every node computes it when it applies the first block whose timestamp is at or after
   `HARDFORK_PQ1_TIME`, before that block changes anything, and stores it in
   `dynamic_global_property_object::pq_state_hash`.
-- The anchor block (the first block at or after HF-PQ1 whose producer has post-quantum
-  signing keys, PQ-C section 6) carries the stored value, and its post-quantum witness
-  signatures cover it. The anchor block may come later than the snapshot block when the
-  first producers after HF-PQ1 have no post-quantum keys.
-- If the anchor block is also the first block at or after HF-PQ1, its producer computes the
-  hash from the head state while it generates the block, and reuses the result when it
-  applies the block.
+- The anchor block (the first block at or after HF-PQ1 + 10 minutes whose producer has
+  post-quantum signing keys, PQ-C section 6) carries the stored value, and its post-quantum
+  witness signatures cover it. The anchor block comes at least 10 minutes (200 blocks at 3 s)
+  after the snapshot block, because hashing mainnet's state takes longer than a block interval
+  (see Measurements): a producer that had to hash in its own slot would be late.
+- Only if the chain stalls across the whole delay is the anchor block also the first block at
+  or after HF-PQ1. Its producer then computes the hash from the head state while it generates
+  the block, and reuses the result when it applies the block.
 - The computation is synchronous and happens once. Nodes that take longer than a block
   interval fall behind briefly; they do not fork.
 
-# Open questions
+# Measurements
 
-1. Measurements: the size of the serialized mainnet state and the hashing time on reference
-   hardware, before HF-PQ1 is scheduled.
-2. Whether a Merkle structure (per object type) is worth it. It would let light clients
-   prove single objects against the anchor, at the cost of a larger specification.
+Mainnet object counts (2026-12-06, head block about 116.7 million; estimated by
+`tests/performance/pq_state_object_counts.py` from public API nodes, stored in
+`tests/performance/pq_state_mainnet_counts.txt`): about 7.5 million objects that the hash
+covers, mostly balances (2.5: 3.43 M), accounts (1.2: 1.86 M), account statistics (2.6:
+1.86 M), genesis balances (1.15: 0.11 M), budget records (2.13: 0.09 M), block summaries
+(2.8: 0.07 M), vesting balances (1.13: 0.03 M) and limit orders (1.7: about 0.03 M).
+
+`performance_test -t pq_state_hash_benchmarks` builds a synthetic state of the same shape
+(200 000 accounts, each with statistics and two balances) and times
+`compute_pq_state_hash()`. On one core of an Intel Xeon at 2.1 GHz (shared cloud machine):
+about 200 MB/s, or 1.6 million objects/s. With the measured sizes per type (account 270
+bytes, statistics 184, balance 35, block summary 42, the overall average for the other types)
+mainnet's state serializes to about 1.0 GB, and the hash takes about **5 seconds**, once.
+
+Consequences: the snapshot costs every node a few seconds once and is harmless; the anchor
+must not be produced in the same slot, hence the 10-minute delay above. Memory is not an
+issue: the hash streams over the objects and never holds the serialization.
+
+# Decisions
+
+1. Measurements: done (see Measurements); they led to the anchor delay. They should be
+   repeated with the release candidate's counts before HF-PQ1 is scheduled, with the same
+   tools.
+2. No Merkle structure in v1. Proofs of single objects would need a tree over 7.5 million
+   objects, specified to the byte and computed by every node, for a use (light clients
+   proving pre-HF-PQ1 objects) that nobody has asked for; nodes and light clients can rely on
+   the anchor and the release checkpoints. A later hardfork can add a tree root as a new
+   `BTS-STATE` version without changing v1.
 
 # Reference implementation status
 
@@ -124,8 +149,11 @@ Tests (`chain_test/pq_history_anchor_tests`):
   before HF-PQ1, node-dependent objects and fields do not change it, consensus fields do.
 - `state_hash_reference_vector`: an independent byte-by-byte construction of the encoding
   gives the same hash.
-- `anchor_in_first_pq_signed_block`: the anchor carries the stored hash; a wrong
-  `state_hash` or an unknown extension is rejected.
+- `anchor_in_first_pq_signed_block`: no anchor before HF-PQ1 + 10 minutes; the anchor
+  carries the stored hash; a wrong `state_hash` or an unknown extension is rejected.
+
+Benchmark: `performance_test -t pq_state_hash_benchmarks` (`PQ_STATE_BENCH_ACCOUNTS`,
+`PQ_STATE_COUNTS=tests/performance/pq_state_mainnet_counts.txt` for the mainnet estimate).
 
 # Copyright
 

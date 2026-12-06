@@ -179,11 +179,11 @@ namespace graphene { namespace protocol {
     */
    constexpr uint8_t pq_canary_secp256k1 = 0;
 
-   /// Blocks between a canary claim and its effect (PQ-B section 5.3; open, plan section 13 Q7)
+   /// Blocks between a canary claim and its effect (PQ-B section 5.3; decided in plan section 13 Q7)
    constexpr uint32_t pq_canary_delay_blocks = 100;
 
-   /// The published seed S of PQ-B section 5.1. Placeholder: the HF-PQ1 release fixes it, for
-   /// example as the hash of a Bitcoin block chosen in advance (open).
+   /// The published seed S of PQ-B section 5.1. Placeholder: the HF-PQ1 release replaces it with
+   /// the hash of a Bitcoin block whose height the release candidate announces (plan section 13 Q7).
    extern const char* const pq_canary_seed;
 
    struct pq_canary

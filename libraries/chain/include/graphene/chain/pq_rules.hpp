@@ -34,8 +34,13 @@ namespace graphene { namespace chain {
    class witness_object;
    class account_object;
 
+   /// PQ-C section 6 / PQ-C-1 section 4: the history anchor comes at least this long after
+   /// HF-PQ1, so that its producer has the state hash from the snapshot (about 5 s of hashing
+   /// for mainnet's state, more than a block interval) instead of computing it in its slot
+   constexpr uint32_t pq_history_anchor_delay = 10 * 60;
+
    /// PQ-B section 3: review period of the fast path for disabling lattice schemes
-   /// (open, plan section 13 Q3)
+   /// (decided in plan section 13 Q3)
    constexpr uint32_t pq_fast_path_review_period = 24 * 60 * 60;
 
    /**
