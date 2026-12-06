@@ -18,11 +18,11 @@ affected test suites must pass (`chain_test`, `cli_test`, `app_test` in bitshare
   Count only verification failures, because they do not depend on chain state. A signature
   of a disabled scheme, or one that does not match the required authorities, can be valid
   from the sender's point of view.
-- [ ] **3. Migration KPIs** (plan §8.5). Add a database API that returns the KPI counts,
+- [x] **3. Migration KPIs** (plan §8.5). Add a database API that returns the KPI counts,
   paged over accounts: accounts and stake migrated (ECDSA alone cannot satisfy owner and
   active), with a recovery commitment, plus witnesses and committee members migrated.
   Dashboards can then aggregate the pages.
-- [ ] **4. Feed producer readiness per asset** (plan §8.6). Add an API for the share of a
+- [x] **4. Feed producer readiness per asset** (plan §8.6). Add an API for the share of a
   market-issued asset's feed producers that have migrated, and a warning in the CLI wallet.
 - [ ] **5. Published test vectors** (plan §8.4). Add deterministic vectors for v2
   transaction serialization and digest, key commitments, dual-family signatures and the

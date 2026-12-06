@@ -124,6 +124,33 @@ bool can_be_satisfied_by_family( const authority& auth, fc::pq::family fam,
    return satisfiable( auth, fam, get_active, 0, max_depth );
 }
 
+namespace {
+   bool ecdsa_satisfiable( const authority& auth, const authority_lookup& get_active, uint32_t depth,
+                           uint32_t max_depth )
+   {
+      uint64_t weight = 0;
+      for( const auto& k : auth.key_auths )
+         if( !is_pq_commitment( k.first ) )
+            weight += k.second;
+      for( const auto& a : auth.address_auths )   // hashes of secp256k1 keys
+         weight += a.second;
+      for( const auto& a : auth.account_auths )
+      {
+         if( weight >= auth.weight_threshold )
+            break;
+         const authority* sub = depth < max_depth ? get_active( a.first ) : nullptr;
+         if( sub == nullptr || ecdsa_satisfiable( *sub, get_active, depth + 1, max_depth ) )
+            weight += a.second;   // beyond the limit or missing: assume it can (conservative)
+      }
+      return weight >= auth.weight_threshold;
+   }
+}
+
+bool can_be_satisfied_by_ecdsa( const authority& auth, const authority_lookup& get_active, uint32_t max_depth )
+{
+   return ecdsa_satisfiable( auth, get_active, 0, max_depth );
+}
+
 bool is_dual_family_authority( const authority& auth, const authority_lookup& get_active, uint32_t max_depth )
 {
    if( auth.weight_threshold == 0 )

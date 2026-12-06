@@ -478,6 +478,10 @@ void application_impl::set_api_limit() {
       _app_options.api_limit_get_storage_info =
             _options->at("api-limit-get-storage-info").as<uint32_t>();
    }
+   if(_options->count("api-limit-get-pq-migration-stats") > 0) {
+      _app_options.api_limit_get_pq_migration_stats =
+            _options->at("api-limit-get-pq-migration-stats").as<uint32_t>();
+   }
 }
 
 graphene::chain::genesis_state_type application_impl::initialize_genesis_state() const
@@ -1394,6 +1398,9 @@ void application::set_program_options(boost::program_options::options_descriptio
          ("api-limit-get-storage-info",
           bpo::value<uint32_t>()->default_value(default_opts.api_limit_get_storage_info),
           "Set maximum limit value for APIs which query for account storage info")
+         ("api-limit-get-pq-migration-stats",
+          bpo::value<uint32_t>()->default_value(default_opts.api_limit_get_pq_migration_stats),
+          "Set maximum number of accounts that get_pq_migration_stats examines per call")
          ;
    command_line_options.add(configuration_file_options);
    command_line_options.add_options()

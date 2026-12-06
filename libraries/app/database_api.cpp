@@ -3082,6 +3082,139 @@ vector<pending_authority_change_object> database_api::get_pending_authority_chan
    return result;
 }
 
+namespace {
+   /// Plan section 8.5: neither owner nor active can be satisfied by secp256k1 signatures alone
+   bool pq_account_is_migrated( const database& db, const account_object& account )
+   {
+      const auto get_active = [&db]( account_id_type id ) -> const authority* {
+         const account_object* a = db.find( id );
+         return a != nullptr ? &a->active : nullptr;
+      };
+      const uint32_t depth = db.get_global_properties().parameters.max_authority_depth;
+      return !can_be_satisfied_by_ecdsa( account.owner, get_active, depth )
+          && !can_be_satisfied_by_ecdsa( account.active, get_active, depth );
+   }
+}
+
+pq_migration_stats database_api::get_pq_migration_stats( const optional<uint32_t>& olimit,
+                                                         const optional<account_id_type>& start_id )const
+{
+   FC_ASSERT( my->_app_options, "Internal error" );
+   const uint32_t configured_limit = my->_app_options->api_limit_get_pq_migration_stats;
+   const uint32_t limit = olimit.valid() ? *olimit : configured_limit;
+   FC_ASSERT( limit <= configured_limit, "limit can not be greater than ${configured_limit}",
+              ("configured_limit", configured_limit) );
+
+   const database& db = my->_db;
+   const auto get_active = [&db]( account_id_type id ) -> const authority* {
+      const account_object* a = db.find( id );
+      return a != nullptr ? &a->active : nullptr;
+   };
+   const uint32_t depth = db.get_global_properties().parameters.max_authority_depth;
+
+   pq_migration_stats result;
+   const auto& idx = db.get_index_type<account_index>().indices().get<by_id>();
+   auto itr = idx.lower_bound( object_id_type( start_id.valid() ? *start_id : account_id_type() ) );
+   for( ; itr != idx.end() && result.accounts < limit; ++itr )
+   {
+      const account_object& a = *itr;
+      const account_statistics_object& stats = a.statistics( db );
+      const share_type stake = db.get_balance( a.get_id(), asset_id_type() ).amount + stats.total_core_in_orders
+                             + stats.total_core_inactive + stats.total_core_pob + stats.total_core_pol;
+      const bool migrated = pq_account_is_migrated( db, a );
+      const bool recovery = a.has_confirmed_recovery();
+      const bool owner_dual = is_dual_family_authority( a.owner, get_active, depth );
+      ++result.accounts;
+      result.stake += stake;
+      if( recovery )
+         ++result.with_recovery;
+      if( owner_dual && is_dual_family_authority( a.active, get_active, depth ) )
+         ++result.dual_family;
+      else if( owner_dual && recovery && is_light_profile_authority( a.active ) )
+         ++result.light_profile;
+      if( migrated )
+      {
+         ++result.migrated;
+         result.stake_migrated += stake;
+         if( recovery )
+         {
+            ++result.migrated_with_recovery;
+            result.stake_migrated_with_recovery += stake;
+         }
+      }
+   }
+   if( itr != idx.end() )
+      result.next_start_id = itr->get_id();
+   return result;
+}
+
+pq_governance_readiness database_api::get_pq_governance_readiness()const
+{
+   const database& db = my->_db;
+   const auto& gpo = db.get_global_properties();
+   const auto disabled = db.pq_disabled_schemes();
+   pq_governance_readiness result;
+   for( const auto& wid : gpo.active_witnesses )
+   {
+      const witness_object& w = wid( db );
+      ++result.active_witnesses;
+      if( pq_witness_has_pq_keys( w, disabled ) )
+         ++result.active_witnesses_with_pq_keys;
+      if( pq_witness_is_dual_family( w, disabled ) )
+         ++result.active_witnesses_dual_family;
+   }
+   for( const auto& cid : gpo.active_committee_members )
+   {
+      ++result.active_committee_members;
+      if( pq_owner_is_dual_family( db, cid( db ).committee_member_account( db ) ) )
+         ++result.active_committee_members_dual_family_owner;
+   }
+   return result;
+}
+
+pq_feed_readiness database_api::get_pq_feed_producer_readiness( const std::string& asset_symbol_or_id )const
+{
+   const database& db = my->_db;
+   const asset_object& a = *my->get_asset_from_string( asset_symbol_or_id );
+   FC_ASSERT( a.is_market_issued(), "Not a market-issued asset" );
+   const asset_bitasset_data_object& bitasset = a.bitasset_data( db );
+
+   flat_set<account_id_type> producers;
+   if( 0 != ( a.options.flags & witness_fed_asset ) )
+      for( const auto& p : GRAPHENE_WITNESS_ACCOUNT( db ).active.account_auths )
+         producers.insert( p.first );
+   else if( 0 != ( a.options.flags & committee_fed_asset ) )
+      for( const auto& p : GRAPHENE_COMMITTEE_ACCOUNT( db ).active.account_auths )
+         producers.insert( p.first );
+   else
+      for( const auto& f : bitasset.feeds )
+         producers.insert( f.first );
+
+   pq_feed_readiness result;
+   result.asset_id = a.get_id();
+   result.minimum_feeds = bitasset.options.minimum_feeds;
+   const time_point_sec now = db.head_block_time();
+   for( const auto& p : producers )
+   {
+      pq_feed_producer_status s;
+      s.producer = p;
+      s.migrated = pq_account_is_migrated( db, p( db ) );
+      const auto f = bitasset.feeds.find( p );
+      if( f != bitasset.feeds.end() && f->second.first != time_point_sec() )
+      {
+         s.last_feed_time = f->second.first;
+         s.feed_current = f->second.first + bitasset.options.feed_lifetime_sec > now;
+      }
+      result.migrated += s.migrated ? 1 : 0;
+      result.current_feeds += s.feed_current ? 1 : 0;
+      result.current_feeds_of_migrated += ( s.migrated && s.feed_current ) ? 1 : 0;
+      result.producers.push_back( s );
+   }
+   result.all_migrated = !producers.empty() && result.migrated == producers.size();
+   result.at_risk = result.current_feeds_of_migrated < result.minimum_feeds;
+   return result;
+}
+
 //////////////////////////////////////////////////////////////////////
 //                                                                  //
 // Private methods                                                  //

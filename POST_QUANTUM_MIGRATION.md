@@ -833,6 +833,14 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     (the stcp ECDH is unauthenticated, as before), so this protects against "record now,
     decrypt later", not against an active man in the middle; identity pinning per peer would
     be needed for that. The transport stays AES-256-CBC without a MAC, as before.
+- Migration monitoring (§8.5, §8.6), non-consensus:
+  - `get_pq_migration_stats` returns the KPI counts over a page of accounts (migrated, dual-family,
+    light profile, recovery commitment, and the stake of each); dashboards add up the pages.
+  - `get_pq_governance_readiness` counts the active witnesses with PQ keys and the committee
+    members with a dual-family owner.
+  - `get_pq_feed_producer_readiness` shows, per market-issued asset, which feed producers have
+    migrated and whether the asset keeps its minimum number of feeds after an ECDSA sunset.
+    The CLI wallet (`pq_get_feed_producer_readiness`) prints a warning if not.
 - Offline signing: `pq_sign_transaction_v2( tx, role, index, false )` returns a signed v2
   transaction that can be carried to an online node and sent with `broadcast_transaction_v2`.
 - Timing on ARM64: the differences first seen on GitHub's ARM64 runners were analysed in fc

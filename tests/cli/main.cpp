@@ -2718,6 +2718,46 @@ BOOST_FIXTURE_TEST_CASE( cli_pq_recovery, cli_fixture )
    }
 }
 
+// Plan sections 8.5 and 8.6: readiness queries and the feed producer warning
+BOOST_FIXTURE_TEST_CASE( cli_pq_readiness, cli_fixture )
+{
+   try
+   {
+      auto& w = *con.wallet_api_ptr;
+      const auto g = w.pq_get_governance_readiness();
+      const auto gpo = w.get_global_properties();
+      BOOST_CHECK_GT( g.active_witnesses, 0u );
+      BOOST_CHECK_EQUAL( g.active_witnesses, gpo.active_witnesses.size() );
+      BOOST_CHECK_EQUAL( g.active_witnesses_with_pq_keys, 0u );
+      BOOST_CHECK_EQUAL( g.active_committee_members, gpo.active_committee_members.size() );
+
+      // not a market-issued asset
+      BOOST_CHECK_THROW( w.pq_get_feed_producer_readiness( "BTS" ), fc::exception );
+
+      // the console warns when producers have not migrated or the feeds would drop below the minimum
+      auto formatters = w.get_result_formatters();
+      const auto format = formatters.find( "pq_get_feed_producer_readiness" );
+      BOOST_REQUIRE( format != formatters.end() );
+      graphene::app::pq_feed_readiness r;
+      r.producers.resize( 3 );
+      r.migrated = 1;
+      r.current_feeds_of_migrated = 1;
+      r.minimum_feeds = 2;
+      r.at_risk = true;
+      std::string out = format->second( fc::variant( r, GRAPHENE_MAX_NESTED_OBJECTS ), {} );
+      BOOST_CHECK( out.find( "WARNING: 2 of 3 feed producers" ) != std::string::npos );
+      BOOST_CHECK( out.find( "fewer than the minimum of 2" ) != std::string::npos );
+      r.migrated = 3;
+      r.all_migrated = true;
+      r.at_risk = false;
+      out = format->second( fc::variant( r, GRAPHENE_MAX_NESTED_OBJECTS ), {} );
+      BOOST_CHECK( out.find( "WARNING" ) == std::string::npos );
+   } catch( fc::exception& e ) {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
 BOOST_FIXTURE_TEST_CASE( cli_pq_light_profile, cli_fixture )
 {
    try

@@ -185,6 +185,61 @@ namespace graphene { namespace app {
       optional<signature_type> witness_signature;
    };
 
+   /**
+    * Post-quantum migration KPIs over one page of accounts (plan section 8.5). An account is
+    * migrated if neither its owner nor its active authority can be satisfied by secp256k1
+    * signatures alone. Stake is the CORE an account holds: balance, open orders and tickets.
+    */
+   struct pq_migration_stats
+   {
+      uint32_t                  accounts = 0;
+      uint32_t                  migrated = 0;
+      uint32_t                  dual_family = 0;            ///< owner and active dual-family
+      uint32_t                  light_profile = 0;          ///< BSIP PQ-D section 9
+      uint32_t                  with_recovery = 0;          ///< confirmed recovery commitment
+      uint32_t                  migrated_with_recovery = 0;
+      share_type                stake;
+      share_type                stake_migrated;
+      share_type                stake_migrated_with_recovery;
+      optional<account_id_type> next_start_id;              ///< first account of the next page, if any
+   };
+
+   /// Readiness of the active witnesses and committee members (plan section 8.5, PQ-C section 7)
+   struct pq_governance_readiness
+   {
+      uint32_t active_witnesses = 0;
+      uint32_t active_witnesses_with_pq_keys = 0;               ///< PQ-C section 7
+      uint32_t active_witnesses_dual_family = 0;                ///< PQ-F section 1.3
+      uint32_t active_committee_members = 0;
+      uint32_t active_committee_members_dual_family_owner = 0;  ///< PQ-C section 7
+   };
+
+   /// Feed producer of a market-issued asset and whether it has migrated (plan section 8.6)
+   struct pq_feed_producer_status
+   {
+      account_id_type          producer;
+      bool                     migrated = false;
+      optional<time_point_sec> last_feed_time;
+      bool                     feed_current = false;   ///< published within the feed lifetime
+   };
+
+   /**
+    * Plan section 8.6: an ECDSA sunset freezes producers that have not migrated, and their
+    * feeds expire. at_risk is set if the current feeds of migrated producers are fewer than
+    * the asset's minimum_feeds.
+    */
+   struct pq_feed_readiness
+   {
+      asset_id_type                   asset_id;
+      vector<pq_feed_producer_status> producers;
+      uint32_t                        migrated = 0;
+      uint32_t                        current_feeds = 0;
+      uint32_t                        current_feeds_of_migrated = 0;
+      uint8_t                         minimum_feeds = 0;
+      bool                            all_migrated = false;
+      bool                            at_risk = false;
+   };
+
 } }
 
 FC_REFLECT( graphene::app::more_data,
@@ -232,3 +287,14 @@ FC_REFLECT_DERIVED( graphene::app::extended_liquidity_pool_object, (graphene::ch
 
 FC_REFLECT_DERIVED( graphene::app::maybe_signed_block_header, (graphene::protocol::block_header),
                     (witness_signature) )
+
+FC_REFLECT( graphene::app::pq_migration_stats,
+            (accounts)(migrated)(dual_family)(light_profile)(with_recovery)(migrated_with_recovery)
+            (stake)(stake_migrated)(stake_migrated_with_recovery)(next_start_id) )
+FC_REFLECT( graphene::app::pq_governance_readiness,
+            (active_witnesses)(active_witnesses_with_pq_keys)(active_witnesses_dual_family)
+            (active_committee_members)(active_committee_members_dual_family_owner) )
+FC_REFLECT( graphene::app::pq_feed_producer_status, (producer)(migrated)(last_feed_time)(feed_current) )
+FC_REFLECT( graphene::app::pq_feed_readiness,
+            (asset_id)(producers)(migrated)(current_feeds)(current_feeds_of_migrated)(minimum_feeds)
+            (all_migrated)(at_risk) )

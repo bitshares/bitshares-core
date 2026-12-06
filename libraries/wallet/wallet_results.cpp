@@ -61,6 +61,23 @@ namespace graphene { namespace wallet { namespace detail {
       };
 
       m["get_account_history"] = format_account_history;
+
+      // plan section 8.6: warn about feed producers that an ECDSA sunset would freeze
+      m["pq_get_feed_producer_readiness"] = [](const variant& result, const fc::variants&)
+      {
+         const auto r = result.as<pq_feed_readiness>( GRAPHENE_MAX_NESTED_OBJECTS );
+         std::stringstream ss;
+         ss << fc::json::to_pretty_string( result ) << "\n";
+         if( !r.all_migrated )
+            ss << "WARNING: " << ( r.producers.size() - r.migrated ) << " of " << r.producers.size()
+               << " feed producers have not migrated to post-quantum authorities; an ECDSA sunset freezes them"
+               << " and their feeds expire.\n";
+         if( r.at_risk )
+            ss << "WARNING: only " << r.current_feeds_of_migrated << " current feeds come from migrated producers,"
+               << " fewer than the minimum of " << uint32_t( r.minimum_feeds )
+               << ". Add migrated feed producers before the sunset.\n";
+         return ss.str();
+      };
       m["get_relative_account_history"] = format_account_history;
 
       m["get_account_history_by_operations"] = [this](const variant& result, const fc::variants&) {

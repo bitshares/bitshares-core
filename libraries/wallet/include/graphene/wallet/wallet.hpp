@@ -989,6 +989,23 @@ class wallet_api
        */
       vector<pending_authority_change_object> pq_get_pending_changes( const string& account )const;
 
+      /** Whether the feed producers of a market-issued asset have migrated to post-quantum
+       * authorities (plan section 8.6). Producers that have not migrated are frozen by an ECDSA
+       * sunset, and their feeds expire. The console prints a warning in that case.
+       *
+       * @param asset_symbol the symbol or id of a market-issued asset
+       * @return each producer with its migration and feed status, and whether the asset would
+       *         keep its minimum number of feeds
+       */
+      pq_feed_readiness pq_get_feed_producer_readiness( const string& asset_symbol )const;
+
+      /** How many active witnesses and committee members are ready for the post-quantum liveness
+       * rules (plan section 8.5, BSIP PQ-C section 7).
+       *
+       * @return the counts
+       */
+      pq_governance_readiness pq_get_governance_readiness()const;
+
       /** Set the post-quantum block signing keys of a witness (BSIP PQ-A section 5, from HF-PQ1):
        * ML-DSA-65 and SLH-DSA-SHA2-128f derived from the wallet's master seed with role "witness".
        * Takes effect after the 48 hour delay of BSIP PQ-C. Configure the node first with the
@@ -2396,6 +2413,8 @@ FC_API( graphene::wallet::wallet_api,
         (pq_sign_builder_transaction_v2)
         (broadcast_transaction_v2)
         (pq_get_pending_changes)
+        (pq_get_feed_producer_readiness)
+        (pq_get_governance_readiness)
         (pq_set_witness_signing_keys)
         (pq_get_witness_key_config)
         (pq_set_memo_key)

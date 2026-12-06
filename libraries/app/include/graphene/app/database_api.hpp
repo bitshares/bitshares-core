@@ -1477,6 +1477,33 @@ class database_api
       vector<pending_authority_change_object> get_pending_authority_changes(
             const std::string& account_name_or_id )const;
 
+      /**
+       * @brief Post-quantum migration KPIs over a page of accounts (plan section 8.5)
+       * @param limit Maximum number of accounts to examine, at most
+       *              @a api_limit_get_pq_migration_stats (the default)
+       * @param start_id ID of the first account to examine, default 1.2.0
+       * @return The counts for this page and the first account of the next page. A dashboard adds up
+       *         the pages; the counts of one call refer to one block.
+       */
+      pq_migration_stats get_pq_migration_stats( const optional<uint32_t>& limit = optional<uint32_t>(),
+                                                 const optional<account_id_type>& start_id
+                                                       = optional<account_id_type>() )const;
+
+      /**
+       * @brief How many active witnesses and committee members are ready for the post-quantum
+       *        liveness rules (plan section 8.5, BSIP PQ-C section 7, PQ-F section 1.3)
+       */
+      pq_governance_readiness get_pq_governance_readiness()const;
+
+      /**
+       * @brief Whether the feed producers of a market-issued asset have migrated (plan section 8.6)
+       * @param asset_symbol_or_id symbol or ID of a market-issued asset
+       * @return The producers (active witnesses or committee members for witness- or committee-fed
+       *         assets), whether each has migrated, and whether the asset would keep its minimum
+       *         number of feeds after an ECDSA sunset
+       */
+      pq_feed_readiness get_pq_feed_producer_readiness( const std::string& asset_symbol_or_id )const;
+
 private:
       std::shared_ptr< database_api_impl > my;
 };
@@ -1639,4 +1666,7 @@ FC_API(graphene::app::database_api,
 
    // Post-quantum
    (get_pending_authority_changes)
+   (get_pq_migration_stats)
+   (get_pq_governance_readiness)
+   (get_pq_feed_producer_readiness)
 )

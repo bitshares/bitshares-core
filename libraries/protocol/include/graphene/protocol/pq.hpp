@@ -104,6 +104,12 @@ namespace graphene { namespace protocol {
    bool is_dual_family_authority( const authority& auth, const authority_lookup& get_active,
                                   uint32_t max_depth );
 
+   /// Plan section 8.5 (migration KPIs, not used by consensus): true if @p auth can reach its
+   /// threshold with secp256k1 signatures alone (keys and addresses), i.e. the authority is not
+   /// migrated. Account authorities count if their active authority can (recursively, up to
+   /// @p max_depth); beyond the limit and for missing accounts they count (conservative).
+   bool can_be_satisfied_by_ecdsa( const authority& auth, const authority_lookup& get_active, uint32_t max_depth );
+
    /// PQ-B section 4: delay of value-moving operations of accounts that lost a family (72 h)
    constexpr uint32_t pq_family_loss_delay = 72 * 60 * 60;
 

@@ -474,6 +474,16 @@ vector<pending_authority_change_object> wallet_api::pq_get_pending_changes( cons
    return my->_remote_db->get_pending_authority_changes( account );
 }
 
+pq_feed_readiness wallet_api::pq_get_feed_producer_readiness( const string& asset_symbol )const
+{
+   return my->_remote_db->get_pq_feed_producer_readiness( asset_symbol );
+}
+
+pq_governance_readiness wallet_api::pq_get_governance_readiness()const
+{
+   return my->_remote_db->get_pq_governance_readiness();
+}
+
 signed_transaction wallet_api::pq_set_witness_signing_keys( const string& witness_account, uint32_t index,
                                                             bool broadcast )
 { try {
