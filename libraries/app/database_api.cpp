@@ -2683,9 +2683,10 @@ processed_transaction database_api_impl::validate_transaction( const signed_tran
 }
 
 vector< fc::variant > database_api::get_required_fees( const vector<operation>& ops,
-                                                       const std::string& asset_id_or_symbol )const
+                                                       const std::string& asset_id_or_symbol,
+                                                       const optional<vector<fc::pq::scheme>>& signature_schemes )const
 {
-   return my->get_required_fees( ops, asset_id_or_symbol );
+   return my->get_required_fees( ops, asset_id_or_symbol, signature_schemes );
 }
 
 /**
@@ -2704,6 +2705,17 @@ struct get_required_fees_helper
         max_recursion(_max_recursion)
    {}
 
+   /// The post-quantum signature fee in CORE (BSIP PQ-A section 7). It is added to the first
+   /// top-level operation only, before the conversion into the fee asset, as the chain does.
+   asset add_signature_fee( const operation& op, const asset& fee )
+   {
+      if( signature_fee == 0 )
+         return fee;
+      const asset core_total = current_fee_schedule.calculate_fee( op ) + asset( signature_fee );
+      signature_fee = 0;
+      return core_total.multiply_and_round_up( core_exchange_rate );
+   }
+
    fc::variant set_op_fees( operation& op )
    {
       if( op.is_type<proposal_create_operation>() )
@@ -2713,6 +2725,8 @@ struct get_required_fees_helper
       else
       {
          asset fee = current_fee_schedule.set_fee( op, core_exchange_rate );
+         if( current_recursion == 0 )
+            fee = add_signature_fee( op, fee );
          fc::variant result;
          fc::to_variant( fee, result, GRAPHENE_NET_MAX_NESTED_OBJECTS );
          return result;
@@ -2733,6 +2747,8 @@ struct get_required_fees_helper
       // we need to do this on the boxed version, which is why we use
       // two mutually recursive functions instead of a visitor
       result.first = current_fee_schedule.set_fee( proposal_create_op, core_exchange_rate );
+      if( current_recursion == 0 )
+         result.first = add_signature_fee( proposal_create_op, result.first );
       fc::variant vresult;
       fc::to_variant( result, vresult, GRAPHENE_NET_MAX_NESTED_OBJECTS );
       return vresult;
@@ -2742,10 +2758,12 @@ struct get_required_fees_helper
    const price& core_exchange_rate;
    uint32_t max_recursion;
    uint32_t current_recursion = 0;
+   share_type signature_fee = 0;
 };
 
 vector< fc::variant > database_api_impl::get_required_fees( const vector<operation>& ops,
-                                                            const std::string& asset_id_or_symbol )const
+                                                            const std::string& asset_id_or_symbol,
+                                                            const optional<vector<fc::pq::scheme>>& signature_schemes )const
 {
    vector< operation > _ops = ops;
    //
@@ -2760,6 +2778,22 @@ vector< fc::variant > database_api_impl::get_required_fees( const vector<operati
       _db.current_fee_schedule(),
       a.options.core_exchange_rate,
       GET_REQUIRED_FEES_MAX_RECURSION );
+   if( signature_schemes.valid() && !signature_schemes->empty() )
+   {
+      const auto& pq_options = _db.get_global_properties().parameters.extensions.value.pq_options;
+      const uint16_t max_signatures = pq_options.valid() ? pq_options->max_pq_signatures_per_trx
+                                                         : pq_chain_options().max_pq_signatures_per_trx;
+      FC_ASSERT( signature_schemes->size() <= max_signatures,
+                 "At most ${m} post-quantum signatures per transaction", ("m", max_signatures) );
+      std::map<fc::pq::scheme, uint32_t> per_scheme;
+      for( const auto s : *signature_schemes )
+      {
+         fc::pq::get_scheme_info( s ); // throws for unknown schemes
+         ++per_scheme[s];
+      }
+      if( pq_options.valid() )
+         helper.signature_fee = pq_signature_fee( per_scheme, pq_options->signature_fees );
+   }
    for( operation& op : _ops )
    {
       result.push_back( helper.set_op_fees( op ) );

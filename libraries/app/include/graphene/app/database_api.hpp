@@ -26,6 +26,7 @@
 #include <graphene/app/api_objects.hpp>
 
 #include <graphene/protocol/types.hpp>
+#include <graphene/protocol/pq.hpp>
 
 #include <graphene/chain/database.hpp>
 
@@ -1309,10 +1310,16 @@ class database_api
        * @brief For each operation calculate the required fee in the specified asset type
        * @param ops a list of operations to be query for required fees
        * @param asset_symbol_or_id symbol name or ID of an asset that to be used to pay the fees
+       * @param signature_schemes optional: the post-quantum signature schemes the transaction will
+       *        be signed with, one entry per signature (BSIP PQ-A section 7). Their signature fee is
+       *        added to the fee of the first operation, which pays it. Omitted or empty: no
+       *        signature fee is added, as for v1 transactions.
        * @return a list of objects which indicates required fees of each operation
        */
       vector< fc::variant > get_required_fees( const vector<operation>& ops,
-                                               const std::string& asset_symbol_or_id )const;
+                                               const std::string& asset_symbol_or_id,
+                                               const optional<vector<fc::pq::scheme>>& signature_schemes
+                                                  = optional<vector<fc::pq::scheme>>() )const;
 
       ///////////////////////////
       // Proposed transactions //

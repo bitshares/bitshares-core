@@ -7,6 +7,12 @@ Guidance for AI coding agents working in this repository (bitshares-core).
 - Commits are authored by the repository owner (pi314x). Do not add AI tools as authors or
   co-authors.
 
+## Task workflow
+- Open implementation tasks are listed in `TASKS.md`. Work through them in order. Commit each
+  finished task on its own and tick its box in the same commit.
+- Open questions, missing decisions and work outside the code go into `BLOCKERS.md`. Do not
+  guess an answer to them.
+
 ## Build
 - CMake project; out-of-source build: `mkdir build && cd build && cmake .. && make -j$(nproc)`.
 - Tests are Boost.Test based and live under `tests/`.

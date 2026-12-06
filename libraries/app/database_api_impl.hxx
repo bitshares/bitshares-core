@@ -194,7 +194,8 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
                                      const flat_set<public_key_type>& signers )const;
       processed_transaction validate_transaction( const signed_transaction& trx )const;
       vector< fc::variant > get_required_fees( const vector<operation>& ops,
-                                               const std::string& asset_id_or_symbol )const;
+                                               const std::string& asset_id_or_symbol,
+                                               const optional<vector<fc::pq::scheme>>& signature_schemes )const;
 
       // Proposed transactions
       vector<proposal_object> get_proposed_transactions( const std::string account_id_or_name )const;

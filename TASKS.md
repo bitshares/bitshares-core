@@ -1,0 +1,31 @@
+# Tasks
+
+Open implementation tasks taken from `POST_QUANTUM_MIGRATION.md` and the BSIP drafts in
+`bsip-drafts/`. Work through them in order. For each task: implement it following the repo
+conventions (`AGENTS.md`), build, run the relevant tests, commit, and tick the box.
+Questions that block a task, and items that cannot be done in code, go into `BLOCKERS.md`.
+
+Checks for every task: the build must finish without new compiler warnings (there is no
+separate linter; C++ type checking is the compiler), `git diff --check` must be clean, and the
+affected test suites must pass (`chain_test`, `cli_test`, `app_test` in bitshares-core;
+`all_tests` and `pq_test` in bitshares-fc).
+
+- [x] **1. Signature fee in `get_required_fees`** (plan §6.8, PQ-A §7). Add an optional list of
+  expected signature schemes, so that clients can compute the full required fee before they
+  sign. Without the list the result stays exactly as it is now.
+- [ ] **2. Peer scoring for invalid post-quantum signatures** (plan §6.7). A peer that relays a
+  transaction with a PQ signature that fails cryptographic verification is disconnected.
+  Count only verification failures, because they do not depend on chain state. A signature
+  of a disabled scheme, or one that does not match the required authorities, can be valid
+  from the sender's point of view.
+- [ ] **3. Migration KPIs** (plan §8.5). Add a database API that returns the KPI counts,
+  paged over accounts: accounts and stake migrated (ECDSA alone cannot satisfy owner and
+  active), with a recovery commitment, plus witnesses and committee members migrated.
+  Dashboards can then aggregate the pages.
+- [ ] **4. Feed producer readiness per asset** (plan §8.6). Add an API for the share of a
+  market-issued asset's feed producers that have migrated, and a warning in the CLI wallet.
+- [ ] **5. Published test vectors** (plan §8.4). Add deterministic vectors for v2
+  transaction serialization and digest, key commitments, dual-family signatures and the
+  memo v2 KEM, with a test that recomputes them, for integrators in other languages.
+- [ ] **6. fc macOS CI runner** (bitshares-fc). Replace the retired `macos-11.0` runner, so
+  that the macOS workflow and its OpenSSL symbol check run again.

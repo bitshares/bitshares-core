@@ -1,0 +1,30 @@
+# Blockers
+
+Open questions and items that cannot be finished in code. Each entry says what is needed
+and who can decide. Tasks are listed in `TASKS.md`.
+
+## Decisions needed
+
+- **Fee discount for upgrading** (plan §9, Phase 4; §8.5 "fee incentives"). The plan names
+  a fee discount for accounts that migrate, but it fixes neither the size, the duration,
+  the operations it applies to, nor whether it is a consensus rule or a committee fee
+  schedule change. Needed: a decision by the committee or a BSIP amendment to PQ-F.
+- **Block size steps and `MAX_MESSAGE_SIZE`** (plan §7.4, PQ-A §5). The plan raises the
+  limit in steps (2 → 4 → 8 MB), driven by measured demand and load tests on the reference
+  witness hardware. The P2P message limit has to go up in a coordinated release before any
+  step. Needed: load test results and a release decision. The block size itself is already
+  a committee parameter.
+
+## Outside the code
+
+- Human review (two reviewers for consensus code) and the two external audits.
+- Timing measurements on dedicated hardware, including aarch64 with and without DIT.
+- Final hardfork times (`HARDFORK_PQ1_TIME`, `HARDFORK_PQ2_TIME`, `HARDFORK_PQ3_TIME`) and
+  the published canary seed (release decisions; the code has placeholders).
+- Real release keys for the compiled-in checkpoint key list (`programs/pq_release_tool`).
+- OSS-Fuzz: a maintainer contact in `bitshares-fc/oss-fuzz/project.yaml`, then acceptance by
+  the OSS-Fuzz team.
+- FN-DSA (FIPS 206 is not final) and HQC (no FIPS 207 draft published yet).
+- Wallet alerts for owner changes and recoveries (plan §8.2) belong in the GUI wallets,
+  which are not part of these repositories. The CLI wallet already shows the state
+  (`pq_get_pending_changes`).

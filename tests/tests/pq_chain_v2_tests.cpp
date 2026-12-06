@@ -31,6 +31,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/protocol/transaction_v2.hpp>
+#include <graphene/app/database_api.hpp>
 
 #include <fc/io/json.hpp>
 #include <fc/io/raw.hpp>
@@ -82,12 +83,13 @@ namespace {
       /// Signed v1 transfer (the fixture's transfer() helper does not sign)
       void signed_transfer( account_id_type from, const fc::ecc::private_key& key, account_id_type to, int64_t amount )
       {
-         transfer_operation op;
+         // built in place: copying a transfer_operation here makes GCC warn about the empty memo
+         signed_transaction trx;
+         trx.operations.emplace_back( transfer_operation() );
+         auto& op = trx.operations.back().get<transfer_operation>();
          op.from = from;
          op.to = to;
          op.amount = asset( amount );
-         signed_transaction trx;
-         trx.operations.push_back( op );
          set_expiration( db, trx );
          sign( trx, key );
          PUSH_TX( db, trx );
@@ -339,6 +341,109 @@ BOOST_AUTO_TEST_CASE( v2_limits_and_fees )
       sign_dual( t );
       PUSH_TX( db, t.to_signed_transaction() );
    }
+   generate_block();
+} FC_LOG_AND_RETHROW() }
+
+// BSIP PQ-A section 7: get_required_fees with the expected signature schemes
+BOOST_AUTO_TEST_CASE( required_fees_with_signature_schemes )
+{ try {
+   ACTORS( (alice)(bob) )
+   transfer( committee_account, alice_id, asset( 1000000 ) );
+   make_dual_family( alice, alice_private_key );
+   generate_blocks( HARDFORK_PQ1_TIME );
+   generate_block();
+
+   graphene::app::database_api db_api( db );
+   const vector<fc::pq::scheme> dual = { fc::pq::scheme::ml_dsa_65, fc::pq::scheme::slh_dsa_sha2_128f };
+   const share_type transfer_fee = db.current_fee_schedule().calculate_fee( transfer_operation() ).amount;
+   auto fee_of = []( const fc::variant& v ) { return v.as<asset>( GRAPHENE_MAX_NESTED_OBJECTS ); };
+
+   transfer_operation t1;
+   t1.from = alice_id;
+   t1.to = bob_id;
+   t1.amount = asset( 10 );
+   const vector<operation> two_transfers = { t1, t1 };
+
+   // without pq_options there is no signature fee
+   {
+      const auto plain = db_api.get_required_fees( two_transfers, "1.3.0" );
+      const auto with  = db_api.get_required_fees( two_transfers, "1.3.0", dual );
+      BOOST_CHECK( fee_of( plain[0] ) == asset( transfer_fee ) );
+      BOOST_CHECK( fee_of( with[0] ) == asset( transfer_fee ) );
+   }
+
+   pq_chain_options o;
+   o.signature_fees.default_fee = 300;
+   o.signature_fees.fee_per_signature[ static_cast<uint8_t>( fc::pq::scheme::slh_dsa_sha2_128f ) ] = 700;
+   set_pq_options( o );
+
+   // the fee goes on the first operation only; omitted or empty list: unchanged
+   {
+      const auto plain = db_api.get_required_fees( two_transfers, "1.3.0" );
+      const auto empty = db_api.get_required_fees( two_transfers, "1.3.0", vector<fc::pq::scheme>() );
+      const auto with  = db_api.get_required_fees( two_transfers, "1.3.0", dual );
+      BOOST_CHECK( fee_of( plain[0] ) == asset( transfer_fee ) );
+      BOOST_CHECK( fee_of( empty[0] ) == asset( transfer_fee ) );
+      BOOST_CHECK( fee_of( with[0] ) == asset( transfer_fee + 1000 ) );
+      BOOST_CHECK( fee_of( with[1] ) == asset( transfer_fee ) );
+   }
+
+   // the fee computed by the API is exactly enough for the chain
+   {
+      const auto with = db_api.get_required_fees( { t1 }, "1.3.0", dual );
+      auto t = transfer_v2( alice_id, bob_id, 10, fee_of( with[0] ).amount.value - 1 );
+      sign_dual( t );
+      BOOST_CHECK_THROW( PUSH_TX( db, t.to_signed_transaction() ), fc::exception );
+      t = transfer_v2( alice_id, bob_id, 10, fee_of( with[0] ).amount.value );
+      sign_dual( t );
+      PUSH_TX( db, t.to_signed_transaction() );
+   }
+
+   // a proposal as first operation: the fee goes on the proposal, not on the proposed operations
+   {
+      proposal_create_operation pop;
+      pop.fee_paying_account = alice_id;
+      pop.expiration_time = db.head_block_time() + fc::days( 1 );
+      pop.proposed_ops.emplace_back( t1 );
+      const auto plain = db_api.get_required_fees( { pop }, "1.3.0" );
+      const auto with  = db_api.get_required_fees( { pop }, "1.3.0", dual );
+      const auto p = plain[0].as<std::pair<asset, fc::variants>>( GRAPHENE_MAX_NESTED_OBJECTS );
+      const auto w = with[0].as<std::pair<asset, fc::variants>>( GRAPHENE_MAX_NESTED_OBJECTS );
+      BOOST_CHECK( w.first == p.first + asset( 1000 ) );
+      BOOST_REQUIRE_EQUAL( w.second.size(), 1u );
+      BOOST_CHECK( fee_of( w.second[0] ) == fee_of( p.second[0] ) );
+   }
+
+   // paid in another asset: the signature fee is added before the conversion, as the chain does
+   {
+      const asset_object& uia = create_user_issued_asset( "FEEUIA", alice, 0,
+                                                          price( asset( 3, asset_id_type( 1 ) ), asset( 7 ) ) );
+      const asset_id_type uia_id = uia.get_id();
+      issue_uia( alice, asset( 10000000, uia_id ) );
+      fund_fee_pool( committee_account( db ), uia_id( db ), 100000 );
+      generate_block();
+
+      const auto with = db_api.get_required_fees( { t1 }, "FEEUIA", dual );
+      const asset required = fee_of( with[0] );
+      BOOST_CHECK( required.asset_id == uia_id );
+      BOOST_CHECK( required == asset( transfer_fee + 1000 ).multiply_and_round_up( uia_id( db ).options.core_exchange_rate ) );
+
+      auto t = transfer_v2( alice_id, bob_id, 10 );
+      t.operations.front().get<transfer_operation>().fee = asset( required.amount - 1, uia_id );
+      sign_dual( t );
+      BOOST_CHECK_THROW( PUSH_TX( db, t.to_signed_transaction() ), fc::exception );
+      t = transfer_v2( alice_id, bob_id, 10 );
+      t.operations.front().get<transfer_operation>().fee = required;
+      sign_dual( t );
+      PUSH_TX( db, t.to_signed_transaction() );
+   }
+
+   // unknown schemes and too many signatures are refused
+   BOOST_CHECK_THROW( db_api.get_required_fees( { t1 }, "1.3.0", vector<fc::pq::scheme>{ fc::pq::scheme::unknown } ),
+                      fc::exception );
+   o.max_pq_signatures_per_trx = 1;
+   set_pq_options( o );
+   BOOST_CHECK_THROW( db_api.get_required_fees( { t1 }, "1.3.0", dual ), fc::exception );
    generate_block();
 } FC_LOG_AND_RETHROW() }
 
