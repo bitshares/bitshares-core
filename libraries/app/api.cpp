@@ -25,12 +25,17 @@
 
 #include <graphene/app/api.hpp>
 #include <graphene/app/api_access.hpp>
+#include <graphene/chain/exceptions.hpp>
 
 #include "database_api_helper.hxx"
 
 #include <fc/crypto/base64.hpp>
 #include <fc/rpc/api_connection.hpp>
 #include <fc/thread/future.hpp>
+#include <fc/thread/thread.hpp>
+#include <fc/thread/unique_lock.hpp>
+
+#include <algorithm>
 
 template class fc::api<graphene::app::block_api>;
 template class fc::api<graphene::app::network_broadcast_api>;
@@ -46,6 +51,10 @@ template class fc::api<graphene::app::login_api>;
 
 
 namespace graphene { namespace app {
+
+    FC_IMPLEMENT_EXCEPTION( network_broadcast_exception, 3110000, "network broadcast exception" )
+    FC_IMPLEMENT_DERIVED_EXCEPTION( tx_expired, network_broadcast_exception, 3110001,
+                                    "transaction expired before inclusion" )
 
     login_api::login_api(application& a)
     :_app(a)
@@ -135,28 +144,152 @@ namespace graphene { namespace app {
                                          [this](const signed_block& b){ on_applied_block(b); });
     }
 
+    namespace
+    {
+       /// One resolved registration. Dispatched only after the map entry has been erased.
+       struct confirmation_delivery
+       {
+          network_broadcast_api::confirmation_callback on_confirm;
+          fc::promise<variant>::ptr                    result;
+          variant                                      confirmation;
+          fc::exception_ptr                            error;
+       };
+
+       fc::exception_ptr make_tx_expired( const transaction_id_type& id )
+       {
+          try {
+             FC_THROW_EXCEPTION( tx_expired,
+                                 "Transaction ${id} expired and was not included in a block",
+                                 ("id", id) );
+          } catch( const fc::exception& e ) {
+             return e.dynamic_copy_exception();
+          }
+          return fc::exception_ptr();
+       }
+    }
+
+    void network_broadcast_api::remove_callback_locked( const transaction_id_type& id, uint64_t ticket )
+    {
+       auto itr = _callbacks.find( id );
+       if( itr == _callbacks.end() )
+          return;
+       auto& entries = itr->second.entries;
+       entries.erase( std::remove_if( entries.begin(), entries.end(),
+                                      [ticket]( const callback_entry& entry ) { return entry.ticket == ticket; } ),
+                      entries.end() );
+       if( entries.empty() )
+          _callbacks.erase( itr );
+    }
+
+    size_t network_broadcast_api::pending_callback_count() const
+    {
+       fc::unique_lock<fc::mutex> lock( _callback_mutex );
+       size_t count = 0;
+       for( const auto& item : _callbacks )
+          count += item.second.entries.size();
+       return count;
+    }
+
     void network_broadcast_api::on_applied_block( const signed_block& b )
     {
-       if( _callbacks.size() )
+       // Applied-block listeners must not yield: this runs inside apply_block.
+       // Copy the waiters out, erase them, then deliver on another fiber.
+       std::vector<confirmation_delivery> deliveries;
        {
-          /// we need to ensure the database_api is not deleted for the life of the async operation
-          auto capture_this = shared_from_this();
+          fc::unique_lock<fc::mutex> lock( _callback_mutex );
+          if( _callbacks.empty() )
+             return;
+
           for( uint32_t trx_num = 0; trx_num < b.transactions.size(); ++trx_num )
           {
              const auto& trx = b.transactions[trx_num];
-             auto id = trx.id();
-             auto itr = _callbacks.find(id);
-             if( itr != _callbacks.end() )
-             {
-                auto block_num = b.block_num();
-                auto& callback = _callbacks.find(id)->second;
-                auto v = fc::variant( transaction_confirmation{ id, block_num, trx_num, trx },
-                                      GRAPHENE_MAX_NESTED_OBJECTS );
-                fc::async( [capture_this,v,callback]() {
-                   callback(v);
-                } );
+             const auto id = trx.id();
+             auto itr = _callbacks.find( id );
+             if( itr == _callbacks.end() )
+                continue;
+
+             fc::exception_ptr build_error;
+             variant confirmation;
+             try {
+                confirmation = fc::variant( transaction_confirmation{ id, b.block_num(), trx_num, trx },
+                                            GRAPHENE_MAX_NESTED_OBJECTS );
+             } catch( const fc::exception& e ) {
+                build_error = e.dynamic_copy_exception();
+             } catch( ... ) {
+                build_error = fc::unhandled_exception(
+                                 FC_LOG_MESSAGE( error, "Failed to build broadcast confirmation for ${id}",
+                                                 ("id", id) ) ).dynamic_copy_exception();
              }
+
+             for( auto& entry : itr->second.entries )
+             {
+                confirmation_delivery delivery;
+                delivery.result = std::move( entry.result );
+                if( build_error )
+                   delivery.error = build_error;
+                else
+                {
+                   delivery.confirmation = confirmation;
+                   delivery.on_confirm = std::move( entry.on_confirm );
+                }
+                deliveries.push_back( std::move( delivery ) );
+             }
+             // Drop the registration before the callback runs so a re-entrant broadcast of the
+             // same id cannot observe a stale waiter, and so a throwing callback is not retried.
+             _callbacks.erase( itr );
           }
+
+          // A transaction may still be included in a later block while head time <= expiration.
+          // Validation uses the previous block's time, so equality with this block's timestamp
+          // is still eligible. Once this block's time is past expiration, the next block cannot
+          // accept it. Inclusions above win over expiration when both would match.
+          for( auto itr = _callbacks.begin(); itr != _callbacks.end(); )
+          {
+             if( b.timestamp <= itr->second.expiration )
+             {
+                ++itr;
+                continue;
+             }
+             wlog( "Broadcast transaction ${id} expired without inclusion; releasing ${n} callback(s)",
+                   ("id", itr->first)("n", itr->second.entries.size()) );
+             const fc::exception_ptr error = make_tx_expired( itr->first );
+             for( auto& entry : itr->second.entries )
+             {
+                confirmation_delivery delivery;
+                delivery.result = std::move( entry.result );
+                delivery.error = error;
+                deliveries.push_back( std::move( delivery ) );
+             }
+             itr = _callbacks.erase( itr );
+          }
+       }
+
+       if( deliveries.empty() )
+          return;
+
+       /// Keep this object alive until every callback has been invoked.
+       auto capture_this = shared_from_this();
+       for( auto& delivery : deliveries )
+       {
+          fc::async( [capture_this, delivery = std::move( delivery )]() {
+             if( delivery.error )
+             {
+                if( delivery.result && !delivery.result->ready() )
+                   delivery.result->set_exception( delivery.error );
+                return;
+             }
+             try {
+                if( delivery.on_confirm )
+                   delivery.on_confirm( delivery.confirmation );
+             } catch( const fc::exception& e ) {
+                if( delivery.result && !delivery.result->ready() )
+                   delivery.result->set_exception( e.dynamic_copy_exception() );
+             } catch( ... ) {
+                if( delivery.result && !delivery.result->ready() )
+                   delivery.result->set_exception( fc::unhandled_exception(
+                      FC_LOG_MESSAGE( error, "Broadcast confirmation callback failed" ) ).dynamic_copy_exception() );
+             }
+          } );
        }
     }
 
@@ -170,12 +303,15 @@ namespace graphene { namespace app {
 
     fc::variant network_broadcast_api::broadcast_transaction_synchronous(const precomputable_transaction& trx)
     {
-       fc::promise<fc::variant>::ptr prom = fc::promise<fc::variant>::create();
-       broadcast_transaction_with_callback( [prom]( const fc::variant& v ){
-        prom->set_value(v);
-       }, trx );
+       // Hold the API until wait() returns. Expiration fulfills the promise, so this is not a cycle.
+       const auto keep_alive = shared_from_this();
+       (void) keep_alive;
+       fc::promise<variant>::ptr prom = fc::promise<variant>::create( "broadcast_transaction_synchronous" );
+       broadcast_transaction_with_callback_impl( [prom]( const variant& v ){
+          prom->set_value( v );
+       }, trx, prom );
 
-       return fc::future<fc::variant>(prom).wait();
+       return fc::future<variant>( prom ).wait();
     }
 
     void network_broadcast_api::broadcast_block( const signed_block& b )
@@ -186,13 +322,46 @@ namespace graphene { namespace app {
        _app.p2p_node()->broadcast( net::block_message( b ));
     }
 
-    void network_broadcast_api::broadcast_transaction_with_callback(confirmation_callback cb, const precomputable_transaction& trx)
+    void network_broadcast_api::broadcast_transaction_with_callback( confirmation_callback cb,
+                                                                     const precomputable_transaction& trx )
+    {
+       broadcast_transaction_with_callback_impl( std::move( cb ), trx, {} );
+    }
+
+    void network_broadcast_api::broadcast_transaction_with_callback_impl( confirmation_callback cb,
+                                                                          const precomputable_transaction& trx,
+                                                                          fc::promise<variant>::ptr result )
     {
        FC_ASSERT( _app.p2p_node() != nullptr, "Not connected to P2P network, can't broadcast!" );
+       // precompute_parallel() waits, so register the callback only after it returns. The map lock
+       // is not held across push_transaction(): that can yield, and on_applied_block() needs the lock.
        _app.chain_database()->precompute_parallel( trx ).wait();
-       _callbacks[trx.id()] = cb;
-       _app.chain_database()->push_transaction(trx);
-       _app.p2p_node()->broadcast_transaction(trx);
+
+       const auto id = trx.id();
+       uint64_t ticket = 0;
+       {
+          fc::unique_lock<fc::mutex> lock( _callback_mutex );
+          ticket = _next_callback_ticket++;
+          auto& subscription = _callbacks[id];
+          subscription.expiration = trx.expiration;
+          subscription.entries.push_back( callback_entry{ ticket, std::move( cb ), std::move( result ) } );
+       }
+
+       try {
+          _app.chain_database()->push_transaction( trx );
+       } catch( const graphene::chain::duplicate_transaction& ) {
+          // The transaction is already known, so it may still be included. Keep every waiter,
+          // including the one just added and any earlier registration of this same id.
+          // Replacing the earlier callback left that caller blocked forever.
+          throw;
+       } catch( ... ) {
+          {
+             fc::unique_lock<fc::mutex> lock( _callback_mutex );
+             remove_callback_locked( id, ticket );
+          }
+          throw;
+       }
+       _app.p2p_node()->broadcast_transaction( trx );
     }
 
     network_node_api::network_node_api( application& a ) : _app( a )
