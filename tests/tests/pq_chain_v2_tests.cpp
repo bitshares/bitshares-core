@@ -248,6 +248,29 @@ BOOST_AUTO_TEST_CASE( v2_transfer_after_hardfork )
       changed.extensions.value.v2_signatures->front().signatures.pop_back();
       BOOST_CHECK( fresh( changed ).id() != fresh( received ).id() );
    }
+   // parallel pre-computation (blocks from the network, replay) verifies the v2 signatures of the
+   // header in the transaction workers and caches the keys on the transactions
+   {
+      const auto pre = fresh( received );
+      db.precompute_parallel( pre, skip ).wait();
+      const flat_set<public_key_type> expected{ pq_commitment_key( lattice_key.get_public_key() ),
+                                                pq_commitment_key( hash_key.get_public_key() ) };
+      BOOST_CHECK( pre.transactions[0].get_signature_keys( db.get_chain_id() ) == expected );
+      PUSH_BLOCK( db, pre, skip );
+      BOOST_CHECK_EQUAL( get_balance( bob_id, asset_id_type() ), 1000 );
+      db.pop_block();
+      db.clear_pending();
+   }
+   {
+      // valid signatures of another transaction: rejected already by the pre-computation
+      auto other = transfer_v2( alice_id, bob_id, 999 );
+      sign_dual( other );
+      auto bad = received;
+      bad.extensions.value.v2_signatures->front().signatures = other.signatures;
+      const auto bad_block = fresh( bad );
+      BOOST_CHECK_THROW( db.precompute_parallel( bad_block, skip ).wait(), fc::exception );
+      BOOST_CHECK_THROW( PUSH_BLOCK( db, fresh( bad ), skip ), fc::exception );
+   }
    PUSH_BLOCK( db, received, skip );
    BOOST_CHECK_EQUAL( get_balance( bob_id, asset_id_type() ), 1000 );
 } FC_LOG_AND_RETHROW() }

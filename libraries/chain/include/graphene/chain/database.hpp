@@ -697,7 +697,8 @@ namespace graphene { namespace chain {
          fc::future<void> precompute_parallel( const precomputable_transaction& trx )const;
       private:
          template<typename Trx>
-         void _precompute_parallel( const Trx* trx, const size_t count, const uint32_t skip )const;
+         void _precompute_parallel( const Trx* trx, const size_t count, const uint32_t skip,
+                                    const vector<any_signature>* const* v2_sigs = nullptr )const;
 
       protected:
          // Mark pop_undo() as protected -- we do not want outside calling pop_undo(),

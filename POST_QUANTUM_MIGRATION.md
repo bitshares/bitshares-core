@@ -923,8 +923,13 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     specification exists.
   - HTLC v2 (PQ-E §4): SHA3-256 preimage hashes from HF-PQ1 on; after HF-PQ2 only SHA-256 and
     SHA3-256.
-  - Not done yet: `state_hash` and signed release checkpoints (PQ-C §6),
-    parallel signature pre-computation for v2 transactions in blocks.
+  - Parallel pre-computation: `database::precompute_parallel` verifies the v2 signatures from
+    the block header in the transaction workers. That covers blocks from the network and
+    replay. It caches the provided keys on the transactions
+    (`precomputable_transaction::precompute_v2_signature_keys`), so block application does
+    not check them serially.
+  - Not done yet: `state_hash` and signed release checkpoints (PQ-C §6). The companion draft
+    `bsip-drafts/bsip-pq-c-state-hash.md` proposes the state serialization.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,
 `HARDFORK_PQ3_TIME`; details in `bsip-drafts/bsip-pq-f.md`): dual-family owner and active

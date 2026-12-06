@@ -987,7 +987,8 @@ static const uint32_t skip_expensive = database::skip_transaction_signatures | d
                                        | database::skip_merkle_check | database::skip_transaction_dupe_check;
 
 template<typename Trx>
-void database::_precompute_parallel( const Trx* trx, const size_t count, const uint32_t skip )const
+void database::_precompute_parallel( const Trx* trx, const size_t count, const uint32_t skip,
+                                     const vector<any_signature>* const* v2_sigs )const
 {
    for( size_t i = 0; i < count; ++i, ++trx )
    {
@@ -997,29 +998,47 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
       if( 0 == (skip&skip_transaction_dupe_check) )
          trx->id();
       if( 0 == (skip&skip_transaction_signatures) )
-         trx->get_signature_keys( get_chain_id() );
+      {
+         // BSIP PQ-A section 4: v2 signatures come from the block header; verify them here, in
+         // the worker of this transaction, instead of serially when the block is applied
+         if( v2_sigs != nullptr && v2_sigs[i] != nullptr )
+            trx->precompute_v2_signature_keys( *v2_sigs[i], get_chain_id() );
+         else
+            trx->get_signature_keys( get_chain_id() );
+      }
    }
 }
 
 fc::future<void> database::precompute_parallel( const signed_block& block, const uint32_t skip )const
 { try {
    std::vector<fc::future<void>> workers;
+   // v2 signatures per transaction, from the header (a malformed header is left to
+   // attach_v2_signatures(), which rejects the block)
+   std::vector<const vector<any_signature>*> v2( block.transactions.size(), nullptr );
+   if( block.has_v2_signatures() )
+      for( const auto& entry : *block.extensions.value.v2_signatures )
+         if( entry.trx_in_block < v2.size() && v2[ entry.trx_in_block ] == nullptr && !entry.signatures.empty()
+             && block.transactions[ entry.trx_in_block ].signatures.empty() )
+            v2[ entry.trx_in_block ] = &entry.signatures;
    if( !block.transactions.empty() )
    {
       if( (skip & skip_expensive) == skip_expensive )
-         _precompute_parallel( &block.transactions[0], block.transactions.size(), skip );
+         _precompute_parallel( &block.transactions[0], block.transactions.size(), skip, v2.data() );
       else
       {
          uint32_t chunks = fc::asio::default_io_service_scope::get_num_threads();
          uint32_t chunk_size = ( block.transactions.size() + chunks - 1 ) / chunks;
          workers.reserve( chunks + 1 );
          for( size_t base = 0; base < block.transactions.size(); base += chunk_size )
-            workers.push_back( fc::do_parallel( [this,&block,base,chunk_size,skip] () {
-               _precompute_parallel( &block.transactions[base],
-                                     ( ( base + chunk_size ) < block.transactions.size() ) ? chunk_size
-                                                 : ( block.transactions.size() - base ),
-                                     skip );
+         {
+            const size_t n = ( ( base + chunk_size ) < block.transactions.size() ) ? chunk_size
+                                                                                  : ( block.transactions.size() - base );
+            // the first worker may outlive this function: it owns its part of v2
+            std::vector<const vector<any_signature>*> part( v2.begin() + base, v2.begin() + base + n );
+            workers.push_back( fc::do_parallel( [this,&block,part,base,n,skip] () {
+               _precompute_parallel( &block.transactions[base], n, skip, part.data() );
             }) );
+         }
       }
    }
 

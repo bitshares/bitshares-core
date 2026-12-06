@@ -186,7 +186,9 @@ Section 6 (history anchor) is implemented except `state_hash`:
   `v1_history_root` from the v1 history, as required after HF-PQ3.
 - Block production adds the anchor. The block's post-quantum witness signatures cover it,
   because `pq_digest` excludes only the signatures themselves.
-- Not implemented: `state_hash` and the signed release checkpoints.
+- Not implemented: `state_hash` and the signed release checkpoints. The companion draft
+  `bsip-pq-c-state-hash.md` proposes the canonical state serialization and lists its open
+  questions.
 
 Tests: `chain_test/pq_history_anchor_tests`, with roots from an independent implementation
 (Python `hashlib.sha3_256`).

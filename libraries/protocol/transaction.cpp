@@ -460,6 +460,14 @@ uint64_t precomputable_transaction::get_packed_size()const
    return _packed_size;
 }
 
+void precomputable_transaction::precompute_v2_signature_keys( const vector<any_signature>& sigs,
+                                                             const chain_id_type& chain_id )const
+{
+   FC_ASSERT( signatures.empty(), "A v2 transaction must not carry v1 signatures" );
+   FC_ASSERT( !sigs.empty(), "Empty v2 signature list" );
+   _signees = get_v2_signature_keys( *this, sigs, chain_id, v2_signature_limits::unlimited() );
+}
+
 const flat_set<public_key_type>& precomputable_transaction::get_signature_keys( const chain_id_type& chain_id )const
 {
    // Strictly we should check whether the given chain ID is same as the one used to initialize the `signees` field.

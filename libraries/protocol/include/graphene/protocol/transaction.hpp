@@ -252,6 +252,11 @@ namespace graphene { namespace protocol {
       virtual void                             validate()const override;
       virtual const flat_set<public_key_type>& get_signature_keys( const chain_id_type& chain_id )const override;
       virtual uint64_t                         get_packed_size()const override;
+      /// Computes and caches the keys that the v2 signatures @p sigs provide (taken from the block
+      /// header before they are attached), so that get_signature_keys() returns them: lets block
+      /// pre-computation verify post-quantum signatures in parallel. @p sigs must be what
+      /// signed_block::attach_v2_signatures() attaches to this transaction.
+      void precompute_v2_signature_keys( const vector<any_signature>& sigs, const chain_id_type& chain_id )const;
    protected:
       mutable bool _validated = false;
       mutable uint64_t _packed_size = 0;

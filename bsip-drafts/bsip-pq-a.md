@@ -246,6 +246,8 @@ wallet (dual-family authority setup, online and offline v2 signing). Witness PQ 
 (section 5: `witness_update_pq_keys_operation`, block PQ signatures over
 `signed_block_header::pq_digest()`, `pq-private-key` witness node option) are implemented and
 tested in `chain_test/pq_witness_tests`; the PQ-B fee cap and fast path are described in PQ-B.
+Blocks from the network and replayed blocks get their v2 signatures verified in parallel, in
+the per-transaction workers of `database::precompute_parallel`, before they are applied.
 
 # Copyright
 
