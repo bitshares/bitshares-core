@@ -27,5 +27,9 @@ affected test suites must pass (`chain_test`, `cli_test`, `app_test` in bitshare
 - [x] **5. Published test vectors** (plan §8.4). Add deterministic vectors for v2
   transaction serialization and digest, key commitments, dual-family signatures and the
   memo v2 KEM, with a test that recomputes them, for integrators in other languages.
-- [ ] **6. fc macOS CI runner** (bitshares-fc). Replace the retired `macos-11.0` runner, so
+- [x] **6. fc macOS CI runner** (bitshares-fc). Replace the retired `macos-11.0` runner, so
   that the macOS workflow and its OpenSSL symbol check run again.
+- [ ] **7. Core macOS and Windows CI** (found while doing task 6). The core macOS workflow runs on
+  the retired `macos-11` runner and links OpenSSL 1.1. The Windows (MinGW) workflow builds
+  OpenSSL 1.1.1w and downloads Boost from a host that no longer serves it. fc needs the
+  pinned OpenSSL 3.5 for its post-quantum layer, so neither workflow can build today.
