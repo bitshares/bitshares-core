@@ -1,0 +1,471 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.4",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-06T00:00:00Z",
+    "tools": [
+      {
+        "name": "generate_cbom.py",
+        "version": "1.0.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "bitshares-core",
+      "version": "1.0.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "Account authorities (owner/active/memo) public keys",
+      "version": "1.0.0",
+      "description": "33-byte compressed secp256k1 point stored in cleartext on chain.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Shor recovers private key from public key; no hash shield; every account, active or dormant, directly exposed."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Transaction signatures",
+      "version": "1.0.0",
+      "description": "65-byte compact signature with recovery id.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "A CRQC forges any operation: transfers, orders, account_update, proposals, withdrawals, HTLC, witness feeds. In-flight replacement inside TaPoS window."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Block / witness signing",
+      "version": "1.0.0",
+      "description": "Witness block_signing_key; signed_block.witness_signature.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Forged blocks, double-signing, attacks on DPOS finality and fork choice."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Encrypted memos",
+      "version": "1.0.0",
+      "description": "memo_data with from/to public keys, uint64 nonce, message vector.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Harvest-now-decrypt-later already happening: every historical memo is public ciphertext. CBC plus checksum is malleable, not AEAD. No forward secrecy on chain."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (SNDL)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Confidential / blinded balances",
+      "version": "1.0.0",
+      "description": "BSIP-0051: blind_transfer, transfer_to/from_blind.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "A CRQC breaks commitment binding, enabling undetectable inflation of blinded balances. Range-proof soundness is discrete-log based."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (deprecate)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "P2P transport",
+      "version": "1.0.0",
+      "description": "Ephemeral secp256k1 ECDH, SHA-512 then SHA-256 key derivation; handshake unauthenticated.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "SNDL of gossip and pending transactions; active MITM exists today; city_hash is not a cryptographic KDF."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "HTLC hashlocks",
+      "version": "1.0.0",
+      "description": "htlc_hash = static_variant of ripemd160, sha1, sha256, hash160.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "SHA-1 classically weak; ripemd160/hash160 preimage ~2^80 under Grover, below 128-bit floor. Quantum preimage recovery steals HTLC funds."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Identifiers (block_id, transaction_id, checksum, address)",
+      "version": "1.0.0",
+      "description": "Addresses are ripemd160(sha512(pubkey)) with base58check.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "RIPEMD-160 collision resistance ~2^80 classical, worse under quantum; preimage 2^80 quantum. Affects tx/block id integrity, TaPoS, checksums."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "balance_claim (PTS/AGS/BTS 1.0)",
+      "version": "1.0.0",
+      "description": "Legacy secp256k1 and address-based claims on unclaimed genesis balances.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "A CRQC or classical break can forge claims on unclaimed genesis balances forever."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Brainkey / wallet files",
+      "version": "1.0.0",
+      "description": "16-word brainkey to SHA-256 to secp256k1; weakly-derived password keys.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Grover halves password search; weak KDF makes guessing cheap. Brainkey entropy (~250 bits) is fine."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "TLS RPC / WebSocket",
+      "version": "1.0.0",
+      "description": "Typically nginx-terminated TLS 1.2/1.3 with classical ECDHE.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "SNDL of wallet queries; quantum-vulnerable certificate authentication."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Release / supply chain",
+      "version": "1.0.0",
+      "description": "Gitian reproducible builds, SHA-256 checksums, PGP-signed tags.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Forged node or wallet binaries are a mass key-theft path. Long-lived trust roots (some expired PGP keys)."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Parallel"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "JS crypto backend",
+      "version": "1.0.0",
+      "description": "Pure JavaScript (not constant-time).",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Side channels, dormant maintenance, no PQ capability. Last meaningful commit January 2022."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (revive)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Python backend",
+      "version": "1.0.0",
+      "description": "python-bitshares re-exports graphenebase.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Dormant; no PQ; malleable memo encryption. Last release v0.7.1 May 2022."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (revive)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Node toolchain",
+      "version": "1.0.0",
+      "description": "Core 7.0.4 Docker image still Ubuntu 20.04; Ubuntu 22.04+ not supported.",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:risk",
+          "value": "Ubuntu 20.04's OpenSSL 1.1.1 is EOL and cannot link modern PQC libraries. First engineering blocker; nothing else can proceed."
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (first)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "2.2"
+        }
+      ]
+    }
+  ]
+}
