@@ -32,6 +32,11 @@ namespace graphene { namespace protocol {
    void htlc_create_operation::validate()const {
       FC_ASSERT( fee.amount >= 0, "Fee amount should not be negative" );
       FC_ASSERT( amount.amount > 0, "HTLC amount should be greater than zero" );
+      if( extensions.value.memo_v2.valid() )
+      {
+         FC_ASSERT( !extensions.value.memo.valid(), "An HTLC may carry memo or memo_v2, not both" );
+         extensions.value.memo_v2->validate();
+      }
    }
 
    share_type htlc_create_operation::calculate_fee( const fee_params_t& fee_params,
@@ -43,6 +48,8 @@ namespace graphene { namespace protocol {
       total_fee += share_type(fee_params.fee_per_day) * days;
       if (extensions.value.memo.valid())
          total_fee += calculate_data_fee( fc::raw::pack_size(extensions.value.memo), fee_per_kb);
+      if( extensions.value.memo_v2.valid() )
+         total_fee += calculate_data_fee( fc::raw::pack_size( *extensions.value.memo_v2 ), fee_per_kb );
       return total_fee;
    }
 

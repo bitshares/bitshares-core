@@ -127,8 +127,9 @@ bitshares-core implements the following behind placeholder times (`HARDFORK_PQ2_
 Not implemented: §2.5 history
 anchor check (PQ-C §6), §2.7 genesis claim deadline (ECDSA claims already fail under §2.1),
 the block-level part of the sunset (block headers still carry an ECDSA witness signature
-next to the required post-quantum signatures), memo v2 for operations other than
-`transfer`.
+next to the required post-quantum signatures). Memo v2 exists for `transfer`,
+`override_transfer`, `asset_issue` and `htlc_create`; `withdraw_permission_claim` has no
+extension point and carries no memo after HF-PQ2.
 
 # Copyright
 

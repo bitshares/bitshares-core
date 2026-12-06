@@ -25,6 +25,7 @@
 #include <graphene/chain/htlc_evaluator.hpp>
 #include <graphene/chain/htlc_object.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/is_authorized_asset.hpp>
 
 namespace graphene {
@@ -77,6 +78,8 @@ namespace graphene {
          optional<htlc_options> htlc_options = get_committee_htlc_options(db());
 
          FC_ASSERT(htlc_options, "HTLC Committee options are not set.");
+         if( o.extensions.value.memo_v2.valid() )   // BSIP PQ-E section 3
+            pq_check_memo_v2_recipient( d, *o.extensions.value.memo_v2, o.to( d ) );
 
          // make sure the expiration is reasonable
          FC_ASSERT( o.claim_period_seconds <= htlc_options->max_timeout_secs,

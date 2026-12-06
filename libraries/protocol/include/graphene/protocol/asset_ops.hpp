@@ -25,6 +25,7 @@
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/memo.hpp>
+#include <graphene/protocol/pq_memo.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -497,7 +498,15 @@ namespace graphene { namespace protocol {
 
       /** user provided data encrypted to the memo key of the "to" account */
       optional<memo_data>  memo;
-      extensions_type      extensions;
+
+      struct ext
+      {
+         optional< void_t >        null_ext;
+         /// BSIP PQ-E section 3, HF-PQ1: memo encrypted to the memo_pq_key of issue_to_account.
+         /// Mutually exclusive with @ref memo.
+         optional< memo_data_v2 >  memo_v2;
+      };
+      extension< ext >     extensions;
 
       account_id_type fee_payer()const { return issuer; }
       void            validate()const;
@@ -720,6 +729,7 @@ FC_REFLECT( graphene::protocol::asset_settle_operation, (fee)(account)(amount)(e
 FC_REFLECT( graphene::protocol::asset_settle_cancel_operation, (fee)(settlement)(account)(amount) )
 FC_REFLECT( graphene::protocol::asset_global_settle_operation,
             (fee)(issuer)(asset_to_settle)(settle_price)(extensions) )
+FC_REFLECT( graphene::protocol::asset_issue_operation::ext, (null_ext)(memo_v2) )
 FC_REFLECT( graphene::protocol::asset_issue_operation,
             (fee)(issuer)(asset_to_issue)(issue_to_account)(memo)(extensions) )
 FC_REFLECT( graphene::protocol::asset_reserve_operation,

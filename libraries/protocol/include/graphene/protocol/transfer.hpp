@@ -102,7 +102,15 @@ namespace graphene { namespace protocol {
 
       /// User provided data encrypted to the memo key of the "to" account
       optional<memo_data> memo;
-      extensions_type   extensions;
+
+      struct ext
+      {
+         optional< void_t >        null_ext;
+         /// BSIP PQ-E section 3, HF-PQ1: memo encrypted to the memo_pq_key of "to".
+         /// Mutually exclusive with @ref memo.
+         optional< memo_data_v2 >  memo_v2;
+      };
+      extension< ext >  extensions;
 
       account_id_type fee_payer()const { return issuer; }
       void            validate()const;
@@ -116,6 +124,7 @@ FC_REFLECT( graphene::protocol::override_transfer_operation::fee_params_t, (fee)
 
 FC_REFLECT( graphene::protocol::override_transfer_operation, (fee)(issuer)(from)(to)(amount)(memo)(extensions) )
 FC_REFLECT( graphene::protocol::transfer_operation::ext, (null_ext)(memo_v2) )
+FC_REFLECT( graphene::protocol::override_transfer_operation::ext, (null_ext)(memo_v2) )
 FC_REFLECT_TYPENAME( graphene::protocol::extension<graphene::protocol::transfer_operation::ext> )
 FC_REFLECT( graphene::protocol::transfer_operation, (fee)(from)(to)(amount)(memo)(extensions) )
 

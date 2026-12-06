@@ -169,8 +169,13 @@ Implemented in bitshares-core behind the placeholder `HARDFORK_PQ1_TIME`:
   re-applied after every committee parameter change.
 - Section 6: the fee cap, enforced in `chain_parameters::validate`.
 
-Not implemented: the 72 h delays of section 4 (they share the pending-operation mechanism
-of PQ-C), frozen single-family accounts (PQ-D), and dual signing keys of witnesses.
+Witnesses with dual signing keys sign blocks with the remaining family while one family is
+disabled (keys of disabled schemes are not required, PQ-A section 5).
+
+Not implemented: section 4's "remaining family alone suffices" authority rule, the 72 h
+delays of value-moving operations for accounts that lost a family (the pending-operation
+mechanism of PQ-C and the vault accounts of PQ-D can carry them), and frozen single-family
+accounts.
 
 Tests: `chain_test` suites `pq_governance_tests` and `pq_protocol_tests`.
 

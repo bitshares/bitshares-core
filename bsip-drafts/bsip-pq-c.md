@@ -98,7 +98,9 @@ A delay of duration `D` has passed only when **both**
   scheduled. If fewer than the minimum number remain, the PQ-ready witnesses with the most
   votes fill the schedule.
 - From the same time, approvals from committee members without a PQ (dual-family) owner
-  authority do not count towards `committee-account` proposals.
+  authority do not count towards `committee-account` proposals. Liveness guard: while fewer
+  than `min_committee_member_count` members of the committee authority are PQ-ready, every
+  approval still counts, so a committee that has not migrated yet can still act.
 
 # Rationale
 
@@ -129,6 +131,7 @@ unaffected.
 - Anchor: computed root matches an independent implementation; anchor block without PQ
   signature rejected.
 - Liveness: witnesses without PQ keys dropped after 180 d; fallback fills the schedule.
+  Committee approvals of single-family members dropped once enough members are PQ-ready.
 
 # Reference implementation status
 
@@ -158,10 +161,18 @@ Sections 1 to 5 are implemented in bitshares-core behind the placeholder `HARDFO
 
 Tests: `chain_test` suite `pq_delay_tests`.
 
-Not implemented: the history anchor (section 6: the Merkle root is simple, but the anchor
-block needs witness PQ signing keys and the state hash needs a companion specification) and
-the liveness rules (section 7, need witness PQ signing keys). `fc::pq::sha3_256` provides
-the hash.
+Section 7 (liveness rules) is implemented: from `HARDFORK_PQ1_TIME + 180 days`
+(`pq_liveness_time()`) only witnesses with a post-quantum signing key of a scheme that is not
+disabled are scheduled, the PQ-ready witnesses with the most votes filling the schedule
+(liveness guard: with fewer than `min_witness_count` PQ-ready witnesses the vote-based
+schedule stays), and approvals of committee members without a dual-family owner authority
+do not count for proposals that need the committee account (`pq_counted_approvals`; liveness
+guard: with fewer than `min_committee_member_count` PQ-ready members every approval counts). Tests:
+`chain_test/pq_sunset_tests`.
+
+Not implemented: the history anchor (section 6). Witness PQ signing keys exist now and
+`fc::pq::sha3_256` provides the hash, but the state hash needs its companion specification
+first.
 
 # Copyright
 

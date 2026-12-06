@@ -751,7 +751,9 @@ Countermeasures:
 - **Committee liveness rule:** the same applies to committee members. From HF-PQ1 +
   6 months, approvals from committee members without a PQ authority no longer count
   towards `committee-account` proposals. Otherwise an automatic ECDSA sunset could leave
-  the committee unable to pass the emergency proposals of §6.3.
+  the committee unable to pass the emergency proposals of §6.3. Liveness guard: while
+  fewer than the minimum number of committee members are PQ-ready, every approval still
+  counts.
 - Missed targets trigger more outreach and fee incentives. The sunset date itself is not
   postponed.
 
@@ -896,7 +898,13 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     commitments plus the sealed message; AAD binds chain id and both commitments). Consensus
     checks that the memo is encrypted to the recipient's current key with exactly its
     components. Former `extensions_type` fields keep their serialization (`null_ext`). CLI
-    wallet `pq_set_memo_key`, `pq_transfer`, `pq_read_memo`.
+    wallet `pq_set_memo_key`, `pq_transfer`, `pq_read_memo`. `memo_v2` also exists on
+    `override_transfer`, `asset_issue` and `htlc_create` (`withdraw_permission_claim` has no
+    extension point).
+  - PQ-C §7 liveness rules from `HARDFORK_PQ1_TIME + 180 days`: only witnesses with PQ signing
+    keys are scheduled (vote-based schedule if fewer than `min_witness_count` qualify), and
+    committee members need a dual-family owner for their approvals to count (all approvals
+    count while fewer than `min_committee_member_count` members qualify).
   - §8: `transfer_to_blind` and `blind_transfer` are rejected after HF-PQ1 (also inside new
     proposals); `transfer_from_blind` stays allowed.
   - Tests: `chain_test` suites `pq_protocol_tests`, `pq_transaction_v2_tests`,
@@ -904,10 +912,10 @@ cross-architecture determinism digest, ARM64 CI, nightly long-running fuzzing, t
     `pq_memo_tests` and
     `confidential_tests/confidential_disabled_after_pq1`;
     `cli_test/cli_pq_v2_transactions`; `app_test/trx_message_v2_round_trip`.
-  - Not done yet: the history anchor and liveness rules (PQ-C §6–7), the 72 h delays of
-    PQ-B §4 for accounts that lost a family, the block signing part of the emergency ECDSA
-    sunset, parallel signature pre-computation for v2 transactions in blocks, memo v2 in
-    other operations than `transfer` (e.g. `override_transfer`, HTLC), HTLC v2.
+  - Not done yet: the history anchor (PQ-C §6, needs the state-hash companion
+    specification), the "remaining family" authority rule and 72 h delays of PQ-B §4 for
+    accounts that lost a family, the block signing part of the emergency ECDSA sunset,
+    parallel signature pre-computation for v2 transactions in blocks, HTLC v2.
 
 **HF-PQ2 / HF-PQ3 (PQ-F) behind placeholder times** (`HARDFORK_PQ2_TIME`,
 `HARDFORK_PQ3_TIME`; details in `bsip-drafts/bsip-pq-f.md`): dual-family owner and active

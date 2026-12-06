@@ -25,6 +25,7 @@
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/is_authorized_asset.hpp>
 
 namespace graphene { namespace chain {
@@ -64,20 +65,8 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
           );
       }
 
-      if( op.extensions.value.memo_v2.valid() )
-      {
-         // BSIP PQ-E section 3: the memo must be readable with the recipient's current memo key,
-         // with exactly the components of that key (no downgrade)
-         FC_ASSERT( HARDFORK_PQ1_PASSED( d.head_block_time() ), "memo_v2 is not allowed before HF-PQ1" );
-         const auto& memo = *op.extensions.value.memo_v2;
-         const auto& to_key = to_account.options.extensions.value.memo_pq_key;
-         FC_ASSERT( to_key.valid(), "'to' account ${to} has no memo_pq_key", ("to", op.to) );
-         FC_ASSERT( memo.to == to_key->commitment(), "memo_v2 is not encrypted to the memo_pq_key of 'to'" );
-         vector<fc::pq::hybrid::component> ids;
-         for( const auto& c : memo.message.kem_ciphertexts )
-            ids.push_back( c.id );
-         FC_ASSERT( ids == to_key->components(), "memo_v2 components do not match the memo_pq_key of 'to'" );
-      }
+      if( op.extensions.value.memo_v2.valid() )   // BSIP PQ-E section 3
+         pq_check_memo_v2_recipient( d, *op.extensions.value.memo_v2, to_account );
 
       bool insufficient_balance = d.get_balance( from_account, asset_type ).amount >= op.amount.amount;
       FC_ASSERT( insufficient_balance,
@@ -110,6 +99,8 @@ void_result override_transfer_evaluator::do_evaluate( const override_transfer_op
       ("asset", op.amount.asset_id)
       );
    FC_ASSERT( asset_type.issuer == op.issuer );
+   if( op.extensions.value.memo_v2.valid() )   // BSIP PQ-E section 3
+      pq_check_memo_v2_recipient( d, *op.extensions.value.memo_v2, op.to( d ) );
 
    const account_object& from_account    = op.from(d);
    const account_object& to_account      = op.to(d);

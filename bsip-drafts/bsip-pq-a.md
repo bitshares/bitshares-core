@@ -242,8 +242,10 @@ chain parameters (section 9) and the protocol type `signed_transaction_v2` (sect
 digest, key collection with limits and verification order, authority check), all with unit
 tests. v2 transactions are wired into the chain (blocks, mempool, pop and fork switching,
 signature fee and limits), P2P (`trx_message_v2`), the network broadcast API and the CLI
-wallet (dual-family authority setup, online and offline v2 signing). Not implemented yet:
-witness PQ signing keys (section 5), the PQ-B fee cap and fast path.
+wallet (dual-family authority setup, online and offline v2 signing). Witness PQ signing keys
+(section 5: `witness_update_pq_keys_operation`, block PQ signatures over
+`signed_block_header::pq_digest()`, `pq-private-key` witness node option) are implemented and
+tested in `chain_test/pq_witness_tests`; the PQ-B fee cap and fast path are described in PQ-B.
 
 # Copyright
 

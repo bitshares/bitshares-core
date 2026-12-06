@@ -29,6 +29,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
+#include <graphene/chain/chain_property_object.hpp>
 #include <graphene/chain/pending_authority_change_object.hpp>
 #include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/proposal_object.hpp>
@@ -298,6 +299,99 @@ BOOST_AUTO_TEST_CASE( ecdsa_sunset_at_pq3 )
    set_expiration( db, late );
    sign( late, alice_private_key );
    GRAPHENE_REQUIRE_THROW( PUSH_TX( db, late, ~0 ), fc::exception );
+   generate_block();
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( witness_schedule_after_liveness_time )
+{ try {
+   ACTORS( (extra) );
+   upgrade_to_lifetime_member( extra_id );
+   const witness_id_type extra_witness = create_witness( extra_id, init_account_priv_key ).get_id();
+   pass( HARDFORK_PQ1_TIME );
+   generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
+   generate_block();
+   const auto active_before = db.get_global_properties().active_witnesses;
+   BOOST_REQUIRE( !active_before.count( extra_witness ) );
+   BOOST_REQUIRE( active_before.size() >= db.get_chain_properties().immutable_parameters.min_witness_count );
+
+   // all active witnesses but one, and the extra witness, get post-quantum keys
+   const witness_id_type left_out = *active_before.begin();
+   for( const auto& w : active_before )
+      if( w != left_out )
+         db.modify( w( db ), []( witness_object& o ) { o.pq_signing_keys = { lattice_c }; } );
+   db.modify( extra_witness( db ), []( witness_object& o ) { o.pq_signing_keys = { hash_c }; } );
+   BOOST_CHECK( pq_witness_has_pq_keys( extra_witness( db ), {} ) );
+   BOOST_CHECK( !pq_witness_has_pq_keys( left_out( db ), {} ) );
+
+   // before the liveness time nothing changes
+   generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
+   generate_block();
+   BOOST_CHECK( db.get_global_properties().active_witnesses == active_before );
+
+   // afterwards PQ-ready witnesses fill the schedule
+   pass( pq_liveness_time() );
+   generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
+   generate_block();
+   auto expected = active_before;
+   expected.erase( left_out );
+   expected.insert( extra_witness );
+   BOOST_CHECK( db.get_global_properties().active_witnesses == expected );
+
+   // too few PQ-ready witnesses: the vote-based schedule stays
+   generate_block();
+   db.modify( extra_witness( db ), []( witness_object& o ) { o.pq_signing_keys.clear(); } );
+   generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
+   generate_block();
+   BOOST_CHECK( db.get_global_properties().active_witnesses == active_before );
+} FC_LOG_AND_RETHROW() }
+
+BOOST_AUTO_TEST_CASE( committee_approvals_after_liveness_time )
+{ try {
+   ACTORS( (alice) );
+   const auto propose = [&]() {
+      committee_member_update_global_parameters_operation cop;
+      cop.new_parameters = db.get_global_properties().parameters;
+      proposal_create_operation p;
+      p.fee_paying_account = alice_id;
+      p.proposed_ops.emplace_back( cop );
+      p.review_period_seconds = db.get_global_properties().parameters.committee_proposal_review_period;
+      p.expiration_time = db.head_block_time() + *p.review_period_seconds + 3600;
+      const auto r = push_unsigned( p );
+      generate_block();
+      const proposal_id_type pid{ r.operation_results.front().get<object_id_type>() };
+      flat_set<account_id_type> members;
+      for( const auto& m : GRAPHENE_COMMITTEE_ACCOUNT( db ).active.account_auths )
+         members.insert( m.first );
+      db.modify( pid( db ), [&members]( proposal_object& o ) { o.available_active_approvals = members; } );
+      return pid;
+   };
+   pass( HARDFORK_PQ1_TIME );
+   const auto before = propose();
+   BOOST_CHECK( before( db ).is_authorized_to_execute( db ) );
+
+   pass( pq_liveness_time() );
+   // Liveness guard: no PQ-ready committee member yet, so every approval still counts
+   const auto guarded = propose();
+   BOOST_CHECK( guarded( db ).is_authorized_to_execute( db ) );
+   generate_block();
+
+   // Enough PQ-ready members (min_committee_member_count): alice joins the committee
+   // authority with a single-family owner and the threshold needs every member
+   for( const auto& m : GRAPHENE_COMMITTEE_ACCOUNT( db ).active.account_auths )
+      db.modify( m.first( db ), []( account_object& a ) { a.owner = dual_family_authority(); } );
+   db.modify( GRAPHENE_COMMITTEE_ACCOUNT( db ), [alice_id]( account_object& a ) {
+      a.active.account_auths[ alice_id ] = 1;
+      a.active.weight_threshold = 0;
+      for( const auto& m : a.active.account_auths )
+         a.active.weight_threshold += m.second;
+   } );
+   const auto after = propose();
+   BOOST_CHECK( after( db ).available_active_approvals.count( alice_id ) );
+   BOOST_CHECK( !pq_counted_approvals( db, after( db ), after( db ).available_active_approvals ).count( alice_id ) );
+   BOOST_CHECK( !after( db ).is_authorized_to_execute( db ) );   // alice's approval does not count
+   generate_block();
+   db.modify( alice_id( db ), []( account_object& a ) { a.owner = dual_family_authority(); } );
+   BOOST_CHECK( after( db ).is_authorized_to_execute( db ) );
    generate_block();
 } FC_LOG_AND_RETHROW() }
 

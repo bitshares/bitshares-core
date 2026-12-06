@@ -136,9 +136,13 @@ wallet exposes it as `pq_encrypt_message` / `pq_decrypt_message` for off-chain m
 bitshares-core implements sections 1–3 for `transfer_operation`, gated by HF-PQ1 until
 HF-PQ1b is scheduled: `account_options` extension `memo_pq_key`, `transfer_operation`
 extension `memo_v2`, consensus checks, the PQ-C delay for memo key changes, CLI wallet
-`pq_set_memo_key` / `pq_transfer` / `pq_read_memo`, and `chain_test/pq_memo_tests`. Not
-implemented: memo v2 in other operations, HTLC v2 (section 4; the HF-PQ2 restriction is part
-of PQ-F).
+`pq_set_memo_key` / `pq_transfer` / `pq_read_memo`, and `chain_test/pq_memo_tests`. The
+extension `memo_v2` (same checks: encrypted to the recipient's current `memo_pq_key` with
+exactly its components) also exists on `override_transfer_operation` (recipient `to`),
+`asset_issue_operation` (recipient `issue_to_account`) and in the additional options of
+`htlc_create_operation` (recipient `to`). `withdraw_permission_claim_operation` has no
+extension point, so withdrawal claims carry no memo after HF-PQ2. Not implemented: HTLC v2
+(section 4; the HF-PQ2 restriction is part of PQ-F).
 
 # Copyright
 

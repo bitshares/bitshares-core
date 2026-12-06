@@ -28,6 +28,7 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/is_authorized_asset.hpp>
 
 #include <functional>
@@ -343,6 +344,8 @@ void_result asset_issue_evaluator::do_evaluate( const asset_issue_operation& o )
    FC_ASSERT( a.can_create_new_supply(), "Can not create new supply" );
 
    to_account = &o.issue_to_account(d);
+   if( o.extensions.value.memo_v2.valid() )   // BSIP PQ-E section 3
+      pq_check_memo_v2_recipient( d, *o.extensions.value.memo_v2, *to_account );
    FC_ASSERT( is_authorized_asset( d, *to_account, a ) );
 
    asset_dyn_data = &a.dynamic_asset_data_id(d);

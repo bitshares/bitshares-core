@@ -27,6 +27,7 @@
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/memo.hpp>
+#include <graphene/protocol/pq_memo.hpp>
 #include <algorithm> // std::max
 
 namespace graphene { namespace protocol {
@@ -68,6 +69,9 @@ namespace graphene { namespace protocol {
          struct additional_options_type
          {
             fc::optional<memo_data> memo;
+            /// BSIP PQ-E section 3, HF-PQ1: memo encrypted to the memo_pq_key of "to".
+            /// Mutually exclusive with @ref memo.
+            fc::optional<memo_data_v2> memo_v2;
          };
          extension<additional_options_type> extensions;
 
@@ -217,7 +221,7 @@ namespace graphene { namespace protocol {
 FC_REFLECT_TYPENAME( graphene::protocol::htlc_hash )
 
 FC_REFLECT( graphene::protocol::htlc_create_operation::fee_params_t, (fee) (fee_per_day) )
-FC_REFLECT( graphene::protocol::htlc_create_operation::additional_options_type, (memo))
+FC_REFLECT( graphene::protocol::htlc_create_operation::additional_options_type, (memo)(memo_v2))
 FC_REFLECT( graphene::protocol::htlc_redeem_operation::fee_params_t, (fee) (fee_per_kb) )
 FC_REFLECT( graphene::protocol::htlc_redeemed_operation::fee_params_t, ) // VIRTUAL
 FC_REFLECT( graphene::protocol::htlc_extend_operation::fee_params_t, (fee) (fee_per_day))

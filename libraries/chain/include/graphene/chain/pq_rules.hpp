@@ -76,6 +76,14 @@ namespace graphene { namespace chain {
    /// (PQ-A section 6). @p what names the authority in the error message.
    void pq_check_new_authority( const database& db, const protocol::authority& auth, const char* what );
 
+   /// BSIP PQ-E section 3: @p memo must be readable with the current memo_pq_key of @p to, with
+   /// exactly the components of that key (no downgrade); not allowed before HF-PQ1
+   void pq_check_memo_v2_recipient( const database& db, const memo_data_v2& memo, const account_object& to );
+
+   /// BSIP PQ-C section 7: from this time witnesses need post-quantum signing keys to be
+   /// scheduled, and committee members a dual-family owner for their approvals to count
+   fc::time_point_sec pq_liveness_time();
+
    /// PQ-A section 6: the owner authority of @p account is dual-family
    bool pq_owner_is_dual_family( const database& db, const account_object& account );
 
@@ -91,5 +99,15 @@ namespace graphene { namespace chain {
    /// BSIP PQ-F section 1.3: @p w has a signing key of every post-quantum family that still has
    /// a scheme not in @p disabled
    bool pq_witness_is_dual_family( const witness_object& w, const flat_set<uint8_t>& disabled );
+
+   /// BSIP PQ-C section 7: @p w has at least one post-quantum signing key of a scheme not in
+   /// @p disabled
+   bool pq_witness_has_pq_keys( const witness_object& w, const flat_set<uint8_t>& disabled );
+
+   /// BSIP PQ-C section 7: the account approvals of a proposal that count. From
+   /// pq_liveness_time(), approvals of committee members without a dual-family owner authority
+   /// are dropped for proposals that need the committee account.
+   flat_set<account_id_type> pq_counted_approvals( const database& db, const proposal_object& proposal,
+                                                   const flat_set<account_id_type>& approvals );
 
 } } // graphene::chain

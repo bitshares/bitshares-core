@@ -46,6 +46,8 @@ constexpr int64_t GRAPHENE_MAX_SHARE_SUPPLY (1000000000000000LL); // 10 ^ 15
 #define GRAPHENE_PQ_MIN_OWNER_CHANGE_DELAY     (30*24*60*60)
 #define GRAPHENE_PQ_MAX_OWNER_CHANGE_DELAY     (365*24*60*60)
 #define GRAPHENE_PQ_SPENDING_CHANGE_DELAY      (48*60*60)
+/// BSIP PQ-C section 7: liveness rules apply this long after HF-PQ1
+#define GRAPHENE_PQ_LIVENESS_DELAY             (180*24*60*60)
 #define GRAPHENE_PQ_MAX_PENDING_OWNER_CHANGES  1
 #define GRAPHENE_PQ_MAX_PENDING_OTHER_CHANGES  4
 /// BSIP PQ-D section 8: most pending operations of one vault account

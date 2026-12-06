@@ -36,6 +36,7 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
+#include <graphene/chain/chain_property_object.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/transaction_evaluation_state.hpp>
 #include <graphene/chain/committee_member_object.hpp>
@@ -576,21 +577,34 @@ namespace {
                     "memo_pq_key may not contain an ECDH key after HF-PQ3 (BSIP PQ-F section 2)" );
       }
 
-      void operator()( const transfer_operation& op )const
+      void no_ecdh_memo( const optional<memo_data_v2>& m )const
       {
-         no_v1_memo( op.memo );
-         const auto& m = op.extensions.value.memo_v2;
          if( pq3 && m.valid() )
             for( const auto& c : m->message.kem_ciphertexts )
                FC_ASSERT( c.id != fc::pq::hybrid::component::ecdh_secp256k1,
                           "ECDH memos can no longer be created after HF-PQ3 (BSIP PQ-F section 2)" );
       }
-      void operator()( const override_transfer_operation& op )const        { no_v1_memo( op.memo ); }
+
+      void operator()( const transfer_operation& op )const
+      {
+         no_v1_memo( op.memo );
+         no_ecdh_memo( op.extensions.value.memo_v2 );
+      }
+      void operator()( const override_transfer_operation& op )const
+      {
+         no_v1_memo( op.memo );
+         no_ecdh_memo( op.extensions.value.memo_v2 );
+      }
       void operator()( const withdraw_permission_claim_operation& op )const { no_v1_memo( op.memo ); }
-      void operator()( const asset_issue_operation& op )const               { no_v1_memo( op.memo ); }
+      void operator()( const asset_issue_operation& op )const
+      {
+         no_v1_memo( op.memo );
+         no_ecdh_memo( op.extensions.value.memo_v2 );
+      }
       void operator()( const htlc_create_operation& op )const
       {
          no_v1_memo( op.extensions.value.memo );
+         no_ecdh_memo( op.extensions.value.memo_v2 );
          FC_ASSERT( op.preimage_hash.is_type<fc::sha256>(),
                     "Only SHA-256 HTLC preimage hashes can be created after HF-PQ2 (BSIP PQ-E section 4)" );
       }
@@ -622,6 +636,23 @@ void pq_check_new_authority( const database& db, const authority& auth, const ch
    };
    FC_ASSERT( is_dual_family_authority( auth, get_active, db.get_global_properties().parameters.max_authority_depth ),
               "The ${w} authority must be dual-family after HF-PQ2 (BSIP PQ-F section 1)", ("w", what) );
+}
+
+void pq_check_memo_v2_recipient( const database& db, const memo_data_v2& memo, const account_object& to )
+{
+   FC_ASSERT( HARDFORK_PQ1_PASSED( db.head_block_time() ), "memo_v2 is not allowed before HF-PQ1" );
+   const auto& to_key = to.options.extensions.value.memo_pq_key;
+   FC_ASSERT( to_key.valid(), "Recipient ${to} has no memo_pq_key", ("to", to.name) );
+   FC_ASSERT( memo.to == to_key->commitment(), "memo_v2 is not encrypted to the memo_pq_key of the recipient" );
+   vector<fc::pq::hybrid::component> ids;
+   for( const auto& c : memo.message.kem_ciphertexts )
+      ids.push_back( c.id );
+   FC_ASSERT( ids == to_key->components(), "memo_v2 components do not match the memo_pq_key of the recipient" );
+}
+
+fc::time_point_sec pq_liveness_time()
+{
+   return HARDFORK_PQ1_TIME + GRAPHENE_PQ_LIVENESS_DELAY;
 }
 
 bool pq_owner_is_dual_family( const database& db, const account_object& account )
@@ -665,6 +696,40 @@ void pq_check_new_active_authority( const database& db, const account_object& ac
               "The light profile needs a confirmed recovery commitment (BSIP PQ-D section 9)" );
    FC_ASSERT( is_dual_family_authority( owner_after, get_active, depth ),
               "The light profile needs a dual-family owner authority (BSIP PQ-D section 9)" );
+}
+
+bool pq_witness_has_pq_keys( const witness_object& w, const flat_set<uint8_t>& disabled )
+{
+   for( const auto& k : w.pq_signing_keys )
+   {
+      const auto s = pq_commitment_scheme( k );
+      if( s && !disabled.count( static_cast<uint8_t>( *s ) ) )
+         return true;
+   }
+   return false;
+}
+
+flat_set<account_id_type> pq_counted_approvals( const database& db, const proposal_object& proposal,
+                                                const flat_set<account_id_type>& approvals )
+{
+   if( db.head_block_time() < pq_liveness_time()
+       || ( !proposal.required_active_approvals.count( GRAPHENE_COMMITTEE_ACCOUNT )
+            && !proposal.required_owner_approvals.count( GRAPHENE_COMMITTEE_ACCOUNT ) ) )
+      return approvals;
+   const auto& members = GRAPHENE_COMMITTEE_ACCOUNT( db ).active.account_auths;
+   flat_set<account_id_type> single_family;
+   for( const auto& member : members )
+      if( !pq_owner_is_dual_family( db, member.first( db ) ) )
+         single_family.insert( member.first );
+   // Liveness guard: with fewer than min_committee_member_count PQ-ready members the committee
+   // could not act at all, so every approval still counts (same guard as the witness schedule)
+   if( members.size() - single_family.size()
+         < db.get_chain_properties().immutable_parameters.min_committee_member_count )
+      return approvals;
+   flat_set<account_id_type> counted = approvals;
+   for( const auto& id : single_family )
+      counted.erase( id );
+   return counted;
 }
 
 bool pq_witness_is_dual_family( const witness_object& w, const flat_set<uint8_t>& disabled )

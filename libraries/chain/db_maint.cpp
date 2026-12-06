@@ -244,6 +244,23 @@ void database::update_active_witnesses()
       else
          wits = std::move( eligible );
    }
+   else if( head_block_time() >= pq_liveness_time() )
+   {
+      // BSIP PQ-C section 7: witnesses without post-quantum signing keys are no longer scheduled;
+      // the PQ-ready witnesses with the most votes fill the schedule. Liveness guard: if fewer
+      // than min_witness_count have keys, the vote-based schedule stays.
+      const auto disabled = pq_disabled_schemes();
+      const auto ranked = sort_votable_objects<witness_index>( get_index_type<witness_index>().indices().size() );
+      decltype(wits) eligible;
+      for( const witness_object& w : ranked )
+         if( eligible.size() < witness_count && pq_witness_has_pq_keys( w, disabled ) )
+            eligible.push_back( std::cref( w ) );
+      if( eligible.size() < cpo.immutable_parameters.min_witness_count )
+         wlog( "Only ${n} witnesses have post-quantum signing keys; keeping the vote-based schedule",
+               ("n", eligible.size()) );
+      else
+         wits = std::move( eligible );
+   }
 
    const global_property_object& gpo = get_global_properties();
 

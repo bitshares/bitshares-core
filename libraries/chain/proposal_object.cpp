@@ -25,6 +25,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/transaction_evaluation_state.hpp>
 #include <graphene/chain/proposal_object.hpp>
+#include <graphene/chain/pq_rules.hpp>
 #include <graphene/chain/hardfork.hpp>
 
 #include <graphene/protocol/restriction_predicate.hpp>
@@ -37,6 +38,9 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
 
    try {
       bool allow_non_immediate_owner = ( db.head_block_time() >= HARDFORK_CORE_584_TIME );
+      // BSIP PQ-C section 7: committee members need a dual-family owner for their approval to count
+      const auto active_approvals = pq_counted_approvals( db, *this, available_active_approvals );
+      const auto owner_approvals = pq_counted_approvals( db, *this, available_owner_approvals );
       verify_authority( proposed_transaction.operations,
                         available_key_approvals,
                         [&db]( account_id_type id ){ return &id( db ).active; },
@@ -47,8 +51,8 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
                         MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( db.head_block_time() ),
                         db.get_global_properties().parameters.max_authority_depth,
                         true, /* allow committee */
-                        available_active_approvals,
-                        available_owner_approvals );
+                        active_approvals,
+                        owner_approvals );
    } 
    catch ( const fc::exception& e )
    {

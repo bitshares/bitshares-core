@@ -236,4 +236,82 @@ BOOST_AUTO_TEST_CASE( memo_v2_on_chain )
    generate_block();
 } FC_LOG_AND_RETHROW() }
 
+BOOST_AUTO_TEST_CASE( memo_v2_on_other_operations )
+{ try {
+   generate_blocks( HARDFORK_CORE_1468_TIME );
+   generate_block();
+   set_expiration( db, trx );
+   set_htlc_committee_parameters();
+   set_expiration( db, trx );
+   ACTORS( (alice)(bob) );
+   const auto chain_id = db.get_chain_id();
+   transfer( committee_account, alice_id, asset( 100000 * GRAPHENE_BLOCKCHAIN_PRECISION ) );
+   transfer( committee_account, bob_id, asset( 100000 * GRAPHENE_BLOCKCHAIN_PRECISION ) );
+   const auto& uia = create_user_issued_asset( "PQMEMO", alice_id( db ), override_authority );
+   const auto uia_id = uia.get_id();
+   issue_uia( bob_id, asset( 10000, uia_id ) );
+   generate_block();
+   set_memo_key_now( bob_id, bob_memo.get_public_key() );
+   const auto memo = seal_memo_v2( chain_id, {}, bob_memo.get_public_key(), "pq" );
+   const auto to_alice = seal_memo_v2( chain_id, {}, alice_memo.get_public_key(), "pq" );
+
+   override_transfer_operation ot;
+   ot.issuer = alice_id;
+   ot.from = bob_id;
+   ot.to = account_id_type( 0 );   // set below
+   ot.amount = asset( 10, uia_id );
+   asset_issue_operation issue;
+   issue.issuer = alice_id;
+   issue.asset_to_issue = asset( 10, uia_id );
+   issue.issue_to_account = bob_id;
+   issue.extensions.value.memo_v2 = memo;
+   htlc_create_operation htlc;
+   htlc.from = alice_id;
+   htlc.to = bob_id;
+   htlc.amount = asset( 10 );
+   htlc.preimage_hash = fc::sha256::hash( std::string( "secret" ) );
+   htlc.preimage_size = 6;
+   htlc.claim_period_seconds = 3600;
+   htlc.extensions.value.memo_v2 = memo;
+
+   // validation: not together with a v1 memo
+   auto both = issue;
+   both.memo = memo_data();
+   BOOST_CHECK_THROW( both.validate(), fc::exception );
+   auto both_htlc = htlc;
+   both_htlc.extensions.value.memo = memo_data();
+   BOOST_CHECK_THROW( both_htlc.validate(), fc::exception );
+   // the memo makes the operation more expensive
+   asset_issue_operation plain = issue;
+   plain.extensions.value.memo_v2.reset();
+   asset_issue_operation::fee_params_t issue_fees;
+   issue_fees.price_per_kbyte = 1000;
+   BOOST_CHECK( issue.calculate_fee( issue_fees ) > plain.calculate_fee( issue_fees ) );
+
+   // before HF-PQ1 a memo_v2 is rejected
+   ot.from = bob_id;
+   ot.to = alice_id;
+   ot.extensions.value.memo_v2 = to_alice;
+   GRAPHENE_REQUIRE_THROW( push_unsigned( issue ), fc::exception );
+   GRAPHENE_REQUIRE_THROW( push_unsigned( htlc ), fc::exception );
+   pass_pq1();
+   set_memo_key_now( alice_id, alice_memo.get_public_key() );
+   generate_block();
+
+   // after HF-PQ1: only to the memo key of the recipient
+   push_unsigned( issue );
+   push_unsigned( htlc );
+   push_unsigned( ot );                                   // bob -> alice, memo to alice
+   auto wrong_issue = issue;
+   wrong_issue.extensions.value.memo_v2 = to_alice;      // not bob's key
+   GRAPHENE_REQUIRE_THROW( push_unsigned( wrong_issue ), fc::exception );
+   auto wrong_ot = ot;
+   wrong_ot.extensions.value.memo_v2 = memo;             // bob's key, but alice receives
+   GRAPHENE_REQUIRE_THROW( push_unsigned( wrong_ot ), fc::exception );
+   auto wrong_htlc = htlc;
+   wrong_htlc.extensions.value.memo_v2 = to_alice;
+   GRAPHENE_REQUIRE_THROW( push_unsigned( wrong_htlc ), fc::exception );
+   generate_block();
+} FC_LOG_AND_RETHROW() }
+
 BOOST_AUTO_TEST_SUITE_END()

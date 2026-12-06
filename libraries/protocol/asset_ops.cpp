@@ -76,7 +76,10 @@ bool is_valid_symbol( const string& symbol )
 
 share_type asset_issue_operation::calculate_fee(const fee_params_t& k)const
 {
-   return k.fee + calculate_data_fee( fc::raw::pack_size(memo), k.price_per_kbyte );
+   share_type fee = k.fee + calculate_data_fee( fc::raw::pack_size(memo), k.price_per_kbyte );
+   if( extensions.value.memo_v2.valid() )
+      fee += calculate_data_fee( fc::raw::pack_size( *extensions.value.memo_v2 ), k.price_per_kbyte );
+   return fee;
 }
 
 share_type asset_create_operation::calculate_fee( const asset_create_operation::fee_params_t& param,
@@ -202,6 +205,11 @@ void asset_issue_operation::validate()const
    FC_ASSERT( asset_to_issue.amount.value <= GRAPHENE_MAX_SHARE_SUPPLY );
    FC_ASSERT( asset_to_issue.amount.value > 0 );
    FC_ASSERT( asset_to_issue.asset_id != asset_id_type(0) );
+   if( extensions.value.memo_v2.valid() )
+   {
+      FC_ASSERT( !memo.valid(), "An asset issue may carry memo or memo_v2, not both" );
+      extensions.value.memo_v2->validate();
+   }
 }
 
 void asset_fund_fee_pool_operation::validate() const

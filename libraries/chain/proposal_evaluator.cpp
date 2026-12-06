@@ -282,6 +282,8 @@ struct proposal_operation_hardfork_visitor
          FC_ASSERT( !op.preimage_hash.is_type<fc::hash160>(),
                "HASH160 unavailable until after HARDFORK BSIP64" );   
       }
+      if( !HARDFORK_PQ1_PASSED(block_time) )
+         FC_ASSERT( !op.extensions.value.memo_v2.valid(), "memo_v2 is not allowed before HF-PQ1" );
    }
    void operator()(const graphene::chain::htlc_redeem_operation&) const {
       FC_ASSERT( block_time >= HARDFORK_CORE_1468_TIME, "Not allowed until hardfork 1468" );
@@ -393,6 +395,14 @@ struct proposal_operation_hardfork_visitor
       }
    }
    void operator()(const graphene::chain::transfer_operation& op) const {
+      if( !HARDFORK_PQ1_PASSED(block_time) )
+         FC_ASSERT( !op.extensions.value.memo_v2.valid(), "memo_v2 is not allowed before HF-PQ1" );
+   }
+   void operator()(const graphene::chain::override_transfer_operation& op) const {
+      if( !HARDFORK_PQ1_PASSED(block_time) )
+         FC_ASSERT( !op.extensions.value.memo_v2.valid(), "memo_v2 is not allowed before HF-PQ1" );
+   }
+   void operator()(const graphene::chain::asset_issue_operation& op) const {
       if( !HARDFORK_PQ1_PASSED(block_time) )
          FC_ASSERT( !op.extensions.value.memo_v2.valid(), "memo_v2 is not allowed before HF-PQ1" );
    }
