@@ -695,16 +695,17 @@ several hops (each node validates a block before it relays it). The settings are
 environment variables, and the run can write a JSON report. The figures below are a first,
 indicative run on a shared 4-vCPU cloud VM (Xeon @ 2.3 GHz, Release build, 3 s interval,
 4 hops at 100 Mbit/s and 100 ms). They are not results on the reference witness hardware
-(`tests/performance/pq_block_load_results/`):
+(`tests/performance/pq_block_load_results/cloud-4vcpu-2026-12.json`; repeated runs vary by
+about 10 %):
 
 | Profile, block size | Trx/block (TPS) | Verification, one core | Receiving node, total | Propagation, 4 hops |
 |---|---|---|---|---|
-| dual, 2 MiB | 158 (53) | 0.19 s | 0.14 s | 1.6 s |
-| dual, 4 MiB | 317 (106) | 0.37 s | 0.21 s | 2.6 s |
-| dual, 8 MiB | 634 (211) | 0.70 s | 0.23 s | 4.0 s |
-| light, 8 MiB | 1574 (525) | 0.39 s | 0.21 s | 3.9 s |
-| ecdsa, 2 MiB | 17915 (5972) | 1.30 s | 0.57 s | 3.3 s |
-| ecdsa, 8 MiB | 71688 (23896) | 4.82 s | 2.17 s | 11.4 s |
+| dual, 2 MiB | 158 (53) | 0.17 s | 0.15 s | 1.7 s |
+| dual, 4 MiB | 317 (106) | 0.34 s | 0.18 s | 2.5 s |
+| dual, 8 MiB | 634 (211) | 0.64 s | 0.24 s | 4.0 s |
+| light, 8 MiB | 1574 (525) | 0.49 s | 0.27 s | 4.2 s |
+| ecdsa, 2 MiB | 17915 (5972) | 1.14 s | 0.55 s | 3.2 s |
+| ecdsa, 8 MiB | 71688 (23896) | 4.75 s | 2.27 s | 11.8 s |
 
 What this run shows, to be confirmed on the reference hardware:
 - Post-quantum signatures are not the CPU limit. An 8 MiB block of dual transactions
