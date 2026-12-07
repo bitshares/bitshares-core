@@ -3804,6 +3804,9 @@ namespace graphene { namespace net { namespace detail {
 
         // Next: have the delegate process the message
         fc::time_point message_validated_time;
+        // Set when the sender is to be disconnected. Disconnecting can yield, which is not allowed
+        // while an exception is being handled, so it happens after the catch block.
+        fc::optional<fc::exception> invalid_pq_signature_error;
         try
         {
           if (message_to_process.msg_type.value() == trx_message_type)
@@ -3833,37 +3836,45 @@ namespace graphene { namespace net { namespace detail {
                   ("peer", originating_peer->get_remote_endpoint()) );
             _recently_failed_items.insert( peer_connection::timestamped_item_id(
                   item_id( message_to_process.msg_type.value(), message_hash ), fc::time_point::now() ) );
-            disconnect_from_peer( originating_peer, "You relayed a transaction with an invalid post-quantum signature",
-                                  true, e );
+            invalid_pq_signature_error = e;
+          }
+          else
+          {
+            switch( e.code() )
+            {
+            // log common exceptions in debug level
+            case graphene::chain::duplicate_transaction::code_enum::code_value :
+            case graphene::chain::limit_order_create_kill_unfilled::code_enum::code_value :
+            case graphene::chain::limit_order_create_market_not_whitelisted::code_enum::code_value :
+            case graphene::chain::limit_order_create_market_blacklisted::code_enum::code_value :
+            case graphene::chain::limit_order_create_selling_asset_unauthorized::code_enum::code_value :
+            case graphene::chain::limit_order_create_receiving_asset_unauthorized::code_enum::code_value :
+            case graphene::chain::limit_order_create_insufficient_balance::code_enum::code_value :
+            case graphene::chain::limit_order_update_nonexist_order::code_enum::code_value :
+            case graphene::chain::limit_order_update_owner_mismatch::code_enum::code_value :
+            case graphene::chain::limit_order_cancel_nonexist_order::code_enum::code_value :
+            case graphene::chain::limit_order_cancel_owner_mismatch::code_enum::code_value :
+            case graphene::chain::liquidity_pool_exchange_unfillable_price::code_enum::code_value :
+               dlog( "client rejected message sent by peer ${peer}, ${e}",
+                     ("peer", originating_peer->get_remote_endpoint() )("e", e) );
+               break;
+            // log rarer exceptions in warn level
+            default:
+               wlog( "client rejected message sent by peer ${peer}, ${e}",
+                     ("peer", originating_peer->get_remote_endpoint() )("e", e) );
+               break;
+            }
+            // record it so we don't try to fetch this item again
+            _recently_failed_items.insert( peer_connection::timestamped_item_id(
+                  item_id( message_to_process.msg_type.value(), message_hash ), fc::time_point::now() ) );
             return;
           }
-          switch( e.code() )
-          {
-          // log common exceptions in debug level
-          case graphene::chain::duplicate_transaction::code_enum::code_value :
-          case graphene::chain::limit_order_create_kill_unfilled::code_enum::code_value :
-          case graphene::chain::limit_order_create_market_not_whitelisted::code_enum::code_value :
-          case graphene::chain::limit_order_create_market_blacklisted::code_enum::code_value :
-          case graphene::chain::limit_order_create_selling_asset_unauthorized::code_enum::code_value :
-          case graphene::chain::limit_order_create_receiving_asset_unauthorized::code_enum::code_value :
-          case graphene::chain::limit_order_create_insufficient_balance::code_enum::code_value :
-          case graphene::chain::limit_order_update_nonexist_order::code_enum::code_value :
-          case graphene::chain::limit_order_update_owner_mismatch::code_enum::code_value :
-          case graphene::chain::limit_order_cancel_nonexist_order::code_enum::code_value :
-          case graphene::chain::limit_order_cancel_owner_mismatch::code_enum::code_value :
-          case graphene::chain::liquidity_pool_exchange_unfillable_price::code_enum::code_value :
-             dlog( "client rejected message sent by peer ${peer}, ${e}",
-                   ("peer", originating_peer->get_remote_endpoint() )("e", e) );
-             break;
-          // log rarer exceptions in warn level
-          default:
-             wlog( "client rejected message sent by peer ${peer}, ${e}",
-                   ("peer", originating_peer->get_remote_endpoint() )("e", e) );
-             break;
-          }
-          // record it so we don't try to fetch this item again
-          _recently_failed_items.insert( peer_connection::timestamped_item_id(
-                item_id( message_to_process.msg_type.value(), message_hash ), fc::time_point::now() ) );
+        }
+
+        if( invalid_pq_signature_error )
+        {
+          disconnect_from_peer( originating_peer, "You relayed a transaction with an invalid post-quantum signature",
+                                true, *invalid_pq_signature_error );
           return;
         }
 
