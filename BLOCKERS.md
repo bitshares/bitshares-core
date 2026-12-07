@@ -14,6 +14,15 @@ and who can decide. Tasks are listed in `TASKS.md`.
   witness hardware. The P2P message limit has to go up in a coordinated release before any
   step. Needed: load test results and a release decision. The block size itself is already
   a committee parameter.
+  The load test exists (`performance_test -t pq_block_load_tests`, plan §7.4). A first run on
+  a 4-vCPU cloud VM found two things. Bandwidth, not post-quantum verification, limits
+  post-quantum blocks. Small ECDSA transactions are the CPU worst case, and they already
+  exceed the 1 s budget at 2 MiB. Still needed: runs on the reference witness hardware, a
+  measured link bandwidth and hop count for the witness network, and a decision on whether v1
+  transactions get their own per-block limit before HF-PQ3. Signatures are over 99 % of a
+  post-quantum block and cannot be pruned in the HF-PQ1 block format (BSIP PQ-A §5). Full
+  8 MiB blocks would add ~88 TB per year to every full node. Whether a pruning hardfork is
+  needed with the 8 MiB step is part of the decision.
 - **macOS and Windows CI are disabled in the repository settings** (tasks 6 and 7). The
   workflows `macOS` (bitshares-core and bitshares-fc) and `Windows MinGW64` (bitshares-core)
   have the state `disabled_manually`, so the fixed workflow files have not run in CI yet.

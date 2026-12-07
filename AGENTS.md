@@ -118,6 +118,10 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   - Committee approvals (PQ-C §7) go through `pq_counted_approvals`. Legacy tests that jump
     past `pq_liveness_time()` rely on its liveness guard (fewer than
     `min_committee_member_count` PQ-ready members: every approval counts).
+  - Block size load test: `performance_test -t pq_block_load_tests`
+    (`tests/performance/pq_block_load_test.cpp`, settings `PQ_LOAD_*`). It is not run in CI.
+    Run it after changes to v2 transactions, the block sidecar or `precompute_parallel`. Results
+    from the reference hardware go into `tests/performance/pq_block_load_results/`.
   - New `db_*.cpp` files must also be added to the unity build in
     `libraries/chain/database.cpp`.
   - Release checkpoints (PQ-C §6): `pq_block_id_v2` hashes the whole serialized

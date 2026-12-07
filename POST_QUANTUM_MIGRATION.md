@@ -420,6 +420,10 @@ SHA3-256 preimage resistance at the same time.
   transaction, so signatures can never be pruned. In v2, nodes may prune signatures of
   irreversible blocks older than a configurable age; archive nodes keep everything.
   Validated state never depends on pruned data.
+  *Implemented differently for HF-PQ1:* BSIP PQ-A §5 keeps the v2 signatures in the block
+  header. This is a much smaller change to block storage, P2P and APIs, but signatures
+  cannot be pruned without changing block ids. A later hardfork can move them behind a
+  merkle root if storage requires it (see the load test in §7.4).
 - **Trust model of pruning:** a node syncing from scratch without signatures has to trust
   the history anchor and the checkpoints instead of checking every signature itself. The
   plan requires at least 5 independent public archive nodes (operated by witnesses, paid
@@ -674,9 +678,52 @@ The costs have to be stated honestly:
   connection) and up to ~85 TB of chain data per year.
 - Real usage is far below full blocks, but the worst case defines the hardware
   requirements for witnesses and seed nodes.
-- Segregated, prunable signatures (§6.4) keep ordinary nodes' storage close to today's
-  size; only archive nodes carry the full load.
+- Segregated, prunable signatures (§6.4) would keep ordinary nodes' storage close to today's
+  size, with only archive nodes carrying the full load. HF-PQ1 keeps the signatures in the
+  block header (BSIP PQ-A §5), so every full node stores them. They make up over 99 % of a
+  full post-quantum block (load test below).
 - The limit is raised in steps (2 → 4 → 8 MB), driven by measured demand, not up front.
+
+**Load test.** `performance_test -t pq_block_load_tests`
+(`tests/performance/pq_block_load_test.cpp`) fills blocks with transfers in three profiles:
+`ecdsa` (v1, today's baseline), `light` (v2, ML-DSA-65) and `dual` (v2, ML-DSA-65 +
+SLH-DSA-SHA2-128s). It runs them at configurable maximum block sizes. It measures signing,
+mempool admission and block production on the producer. On a second node without plugins, it
+measures unpacking, the parallel pre-verification and `push_block` with full validation. It
+also measures verification on one core, sizes and memory, and estimates propagation over
+several hops (each node validates a block before it relays it). The settings are `PQ_LOAD_*`
+environment variables, and the run can write a JSON report. The figures below are a first,
+indicative run on a shared 4-vCPU cloud VM (Xeon @ 2.3 GHz, Release build, 3 s interval,
+4 hops at 100 Mbit/s and 100 ms). They are not results on the reference witness hardware
+(`tests/performance/pq_block_load_results/`):
+
+| Profile, block size | Trx/block (TPS) | Verification, one core | Receiving node, total | Propagation, 4 hops |
+|---|---|---|---|---|
+| dual, 2 MiB | 158 (53) | 0.19 s | 0.14 s | 1.6 s |
+| dual, 4 MiB | 317 (106) | 0.37 s | 0.21 s | 2.6 s |
+| dual, 8 MiB | 634 (211) | 0.70 s | 0.23 s | 4.0 s |
+| light, 8 MiB | 1574 (525) | 0.39 s | 0.21 s | 3.9 s |
+| ecdsa, 2 MiB | 17915 (5972) | 1.30 s | 0.57 s | 3.3 s |
+| ecdsa, 8 MiB | 71688 (23896) | 4.82 s | 2.17 s | 11.4 s |
+
+What this run shows, to be confirmed on the reference hardware:
+- Post-quantum signatures are not the CPU limit. An 8 MiB block of dual transactions
+  verifies within the 1 s budget on one core.
+- Bandwidth is the limit for post-quantum blocks. At 100 Mbit/s per hop, transferring an
+  8 MiB block takes ~0.7 s per hop, so the 4-hop estimate is longer than the 3 s interval.
+  4 MiB blocks need ~1 Gbit/s links between witnesses, or fewer hops, to keep a margin.
+- The CPU worst case is many small ECDSA transactions, not post-quantum ones. A full 2 MiB
+  block of v1 transfers already exceeds the 1 s single-core budget today. At 8 MiB, mempool
+  admission alone (~6,700 trx/s on one thread) cannot keep up with the 3 s interval. Raising
+  the block size before HF-PQ3 raises this worst case too. The decision has to weigh it, for
+  example with a separate limit on v1 bytes per block, or by raising the size only after the
+  ECDSA sunset.
+- Storage: full 8 MiB blocks every 3 s add ~88 TB per year, over 99 % of it signatures.
+  Every full node keeps them, because the HF-PQ1 block format cannot prune them (§6.4). Real
+  usage is far below full blocks. Still, if the limit goes to 8 MiB, a pruning hardfork
+  should be planned with it.
+- Signing a dual transaction costs ~0.5 s on one core (SLH-DSA-SHA2-128s). This is a wallet
+  cost, not a node cost.
 
 ## 8. Operational security
 

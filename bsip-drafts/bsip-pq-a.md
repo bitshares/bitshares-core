@@ -145,7 +145,9 @@ struct signed_transaction_v2 : transaction {
   block storage, P2P and APIs. If pruning becomes necessary, a later hardfork can move the
   signatures out of the header behind a merkle root.
 - `MAX_MESSAGE_SIZE` in `net/config.hpp` (2 MiB) is above the default `maximum_block_size`;
-  raise both together if needed.
+  raise both together if needed. The load test `performance_test -t pq_block_load_tests`
+  measures full blocks at larger sizes and reports whether a block still fits the P2P
+  message limit (plan §7.4).
 
 ## 6. Dual-family authorities
 

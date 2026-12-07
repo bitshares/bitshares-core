@@ -161,7 +161,8 @@ namespace {
       return n % 2 == 1 ? v[n / 2] : ( v[n / 2 - 1] + v[n / 2] ) / 2;
    }
 
-   /// fixed-point text with @p digits decimals
+   /// fixed-point text with @p digits decimals (also used in the JSON report: fc writes doubles
+   /// as strings with 17 digits)
    std::string fmt( double v, int digits = 3 )
    {
       std::ostringstream out;
@@ -573,8 +574,8 @@ BOOST_AUTO_TEST_CASE( pq_block_load_test )
                              << fmt( 100.0 * propagation / block_interval, 1 ) << " % of the block interval)" );
          BOOST_TEST_MESSAGE( "   load:         " << fmt( 8.0 * last.block_bytes / block_interval / 1e6, 2 )
                              << " Mbit/s per peer, " << fmt( double( last.block_bytes ) * blocks_per_year / 1e12, 2 )
-                             << " TB/year (" << fmt( double( last.block_bytes - last.signature_bytes ) * blocks_per_year / 1e12, 2 )
-                             << " TB/year without prunable signatures)" );
+                             << " TB/year, of which signatures " << fmt( double( last.signature_bytes ) * blocks_per_year / 1e12, 2 )
+                             << " TB/year (in the block header, not prunable: BSIP PQ-A section 5)" );
          BOOST_TEST_MESSAGE( "   memory:       RSS " << mem.first / 1024 << " MiB, peak " << mem.second / 1024 << " MiB"
                              << ( fits_p2p ? "" : "; the block does NOT fit the current P2P MAX_MESSAGE_SIZE" ) );
 
@@ -583,20 +584,20 @@ BOOST_AUTO_TEST_CASE( pq_block_load_test )
           ( "maximum_block_size", uint64_t( size ) )
           ( "blocks", uint64_t( samples.size() ) )
           ( "transactions_per_block", last.transactions )
-          ( "tps", tps )
+          ( "tps", fmt( tps, 4 ) )
           ( "block_bytes", last.block_bytes )
           ( "signature_bytes", last.signature_bytes )
-          ( "sign_ms_per_trx_one_core", 1000 * median( collect( &block_sample::sign_cpu ) ) / trx )
-          ( "sign_block_wall_s", median( collect( &block_sample::sign_wall ) ) )
-          ( "admission_s", admit )
-          ( "production_s", median( collect( &block_sample::produce ) ) )
-          ( "receiver_unpack_s", median( collect( &block_sample::unpack ) ) )
-          ( "receiver_precompute_s", median( collect( &block_sample::precompute ) ) )
-          ( "receiver_push_block_s", median( collect( &block_sample::push ) ) )
-          ( "receiver_push_block_max_s", max_of( collect( &block_sample::push ) ) )
-          ( "receiver_total_s", receive )
-          ( "verify_one_core_s", verify_one_core )
-          ( "propagation_estimate_s", propagation )
+          ( "sign_ms_per_trx_one_core", fmt( 1000 * median( collect( &block_sample::sign_cpu ) ) / trx, 4 ) )
+          ( "sign_block_wall_s", fmt( median( collect( &block_sample::sign_wall ) ), 4 ) )
+          ( "admission_s", fmt( admit, 4 ) )
+          ( "production_s", fmt( median( collect( &block_sample::produce ) ), 4 ) )
+          ( "receiver_unpack_s", fmt( median( collect( &block_sample::unpack ) ), 4 ) )
+          ( "receiver_precompute_s", fmt( median( collect( &block_sample::precompute ) ), 4 ) )
+          ( "receiver_push_block_s", fmt( median( collect( &block_sample::push ) ), 4 ) )
+          ( "receiver_push_block_max_s", fmt( max_of( collect( &block_sample::push ) ), 4 ) )
+          ( "receiver_total_s", fmt( receive, 4 ) )
+          ( "verify_one_core_s", fmt( verify_one_core, 4 ) )
+          ( "propagation_estimate_s", fmt( propagation, 4 ) )
           ( "fits_p2p_max_message_size", fits_p2p )
           ( "rss_kib", mem.first )
           ( "peak_rss_kib", mem.second );
@@ -614,8 +615,8 @@ BOOST_AUTO_TEST_CASE( pq_block_load_test )
            ( "block_interval_s", uint64_t( block_interval ) )
            ( "hash_scheme", "SLH-DSA-SHA2-" + hash_name )
            ( "accounts", accounts )
-           ( "bandwidth_mbit", bandwidth_bit / 1e6 )
-           ( "latency_ms", latency * 1000 )
+           ( "bandwidth_mbit", fmt( bandwidth_bit / 1e6, 1 ) )
+           ( "latency_ms", fmt( latency * 1000, 1 ) )
            ( "hops", hops )
            ( "p2p_max_message_size", uint64_t( MAX_MESSAGE_SIZE ) )
 #ifdef NDEBUG
