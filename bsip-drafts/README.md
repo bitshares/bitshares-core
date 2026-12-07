@@ -29,7 +29,7 @@ Conventions used in all drafts:
   can still be changed by the committee within the stated limits.
 
 Reference implementation: the cryptographic layer (`fc::pq`) lives in bitshares-fc on the
-branch `post-quantum-migration-plan-7igkwy`; see its `POST_QUANTUM.md`. The
+branch `post-quantum-migration-plan`; see its `POST_QUANTUM.md`. The
 non-consensus wallet / API support of Phase 2 lives in this repository
 (`libraries/wallet/wallet_pq.cpp`, `crypto_api`). The consensus parts are implemented in this
 repository behind placeholder hardfork times (`HARDFORK_PQ1_TIME`, `HARDFORK_PQ2_TIME`,
