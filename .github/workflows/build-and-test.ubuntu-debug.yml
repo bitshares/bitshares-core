@@ -30,7 +30,6 @@ jobs:
                      ccache \
                      parallel \
                      libboost-thread-dev \
-                     libboost-iostreams-dev \
                      libboost-date-time-dev \
                      libboost-system-dev \
                      libboost-filesystem-dev \
@@ -40,9 +39,6 @@ jobs:
                      libboost-context-dev \
                      libboost-regex-dev \
                      libboost-coroutine-dev \
-                     libzstd-dev \
-                     libbz2-dev \
-                     liblzma-dev \
                      libcurl4-openssl-dev
         sudo apt-get auto-remove -y
         sudo apt-get clean -y
