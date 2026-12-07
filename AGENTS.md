@@ -21,7 +21,7 @@ Guidance for AI coding agents working in this repository (bitshares-core).
   `-DOPENSSL_ROOT_DIR=<prefix>`; consensus builds add `-DFC_PQ_REQUIRE_PINNED_OPENSSL=ON`.
   See the BitShares build tutorials (https://docs.bitshares.dev/en/master/bts_guide/tutorials/index.html)
   for the remaining dependencies.
-- `libraries/fc` points to `pi314x/bitshares-fc` (branch `claude/post-quantum-migration-plan-7igkwy`).
+- `libraries/fc` points to `pi314x/bitshares-fc` (branch `post-quantum-migration-plan-7igkwy`).
   Without a full submodule checkout of `docs`, configure with `-DMANUAL_SUBMODULES=1`.
 - CI (`.github/workflows/build-and-test.ubuntu-*.yml`, `sonar-scan.yml`) runs on Ubuntu 24.04 and
   builds the pinned OpenSSL through `.github/actions/openssl-pq`. The Dockerfile builds it as
