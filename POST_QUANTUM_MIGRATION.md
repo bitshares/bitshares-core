@@ -143,8 +143,8 @@ until the primary sources are checked:
 |---|---|---|
 | **Owner authority** | **ML-DSA-87 AND SLH-DSA-SHA2-192s** (dual signature, threshold covers both) | Category 5 + 3; rarely used, so size doesn't matter |
 | **Recovery key** (new, §6.2) | **SLH-DSA-SHAKE-256s**, stored only as a commitment `SHA-256(pk‖salt) ‖ SHA3-256(pk‖salt)` | Hash-only; uses a different hash family from the owner's SLH-DSA key; hidden until used |
-| **Active authority** | **ML-DSA-65 AND SLH-DSA-SHA2-128s** (default) | ~10–12 kB per transaction (see §7.4) |
-| Active authority, "light" profile (optional, from HF-PQ1b) | ML-DSA-65 only, **with a mandatory recovery commitment and a dual-family owner** | For trading / hot accounts. No chain-enforced spending limit (dropped in revision 6 as too complex); large balances belong in a vault account. Recovery remains possible if ML-DSA is disabled |
+| **Active authority** | **ML-DSA-65 AND SLH-DSA-SHA2-128s** (default) | ~13.2 kB per transfer, signatures and public keys included (measured, see §7.4) |
+| Active authority, "light" profile (optional, from HF-PQ1b) | ML-DSA-65 only, **with a mandatory recovery commitment and a dual-family owner** | ~5.3 kB per transfer. For trading / hot accounts. No chain-enforced spending limit (dropped in revision 6 as too complex); large balances belong in a vault account. Recovery remains possible if ML-DSA is disabled |
 | **Witness block signing** | **ML-DSA-65 AND SLH-DSA-SHA2-128f** | "f" variant for fast signing within the 3 s block interval |
 | Committee member accounts | Same as owner profile | |
 | P2P node identity | ML-DSA-65 AND SLH-DSA-SHA2-128f | Not consensus-critical |
