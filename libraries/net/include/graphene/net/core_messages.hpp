@@ -28,11 +28,13 @@
 #include <fc/crypto/ripemd160.hpp>
 #include <fc/crypto/elliptic.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/mldsa.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/time.hpp>
 #include <fc/variant_object.hpp>
 #include <fc/exception/exception.hpp>
 #include <fc/io/enum_type.hpp>
+#include <fc/static_variant.hpp>
 
 #include <graphene/protocol/block.hpp>
 
@@ -44,7 +46,7 @@ namespace graphene { namespace net {
   using graphene::protocol::transaction_id_type;
   using graphene::protocol::signed_block;
 
-  typedef fc::ecc::public_key_data node_id_t;
+  typedef fc::static_variant< fc::ecc::public_key_data, fc::mldsa87_public_key > node_id_t;
   typedef fc::ripemd160 item_hash_t;
   struct item_id
   {

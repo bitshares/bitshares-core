@@ -304,7 +304,9 @@ namespace graphene { namespace net { namespace detail {
    {
       _rate_limiter.set_actual_rate_time_constant(fc::seconds(2));
       // Note: this means that the node gets a new node_id every time it restarts
-      fc::rand_bytes((char*) _node_id.data(), (int)_node_id.size());
+      fc::ecc::public_key_data new_key;
+      fc::rand_bytes((char*) new_key.data(), (int) new_key.size());
+      _node_id = new_key;
    }
 
     node_impl::~node_impl()
