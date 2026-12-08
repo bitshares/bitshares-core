@@ -4,3 +4,4 @@
 "seed2.xbts.io:1776",                // xbts.io        (Germany)
 "seed4.xbts.io:1776",                // xbts.io        (Germany)
 "seeds.btsnodes.com:1776",           // Community
+"207.148.107.98:1776",               // clone          (Japan)
