@@ -77,6 +77,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::hello_message, BOOST_PP_SEQ_NIL,
                                      (outbound_port)
                                      (node_public_key)
                                      (signed_signature)
+                                     (pq_memo_key)
                                      (chain_id)
                                      (user_data) )
 
