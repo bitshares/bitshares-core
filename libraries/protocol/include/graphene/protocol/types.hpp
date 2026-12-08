@@ -27,6 +27,7 @@
 #include <vector>
 #include <deque>
 #include <cstdint>
+#include <array>
 
 #include <boost/preprocessor/seq/for_each.hpp>
 #include <boost/preprocessor/seq/transform.hpp>
@@ -46,6 +47,9 @@
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/hash160.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/slhdsa.hpp>
+#include <fc/crypto/pq_types.hpp>
 #include <fc/reflect/reflect.hpp>
 #include <fc/reflect/variant.hpp>
 #include <fc/optional.hpp>
@@ -309,39 +313,67 @@ using signature_type = fc::ecc::compact_signature;
 using share_type = safe<int64_t>;
 using weight_type = uint16_t;
 
-struct public_key_type {
-    struct binary_key {
-        binary_key() = default;
-        uint32_t check = 0;
-        fc::ecc::public_key_data data;
-    };
-    fc::ecc::public_key_data key_data;
-    public_key_type();
-    public_key_type(const fc::ecc::public_key_data& data);
-    public_key_type(const fc::ecc::public_key& pubkey);
-    explicit public_key_type(const std::string& base58str);
-    operator fc::ecc::public_key_data() const;
-    operator fc::ecc::public_key() const;
-    explicit operator std::string() const;
-    friend bool operator == (const public_key_type& p1, const fc::ecc::public_key& p2);
-    friend bool operator == (const public_key_type& p1, const public_key_type& p2);
-    friend bool operator != (const public_key_type& p1, const public_key_type& p2);
-    friend bool operator <  (const public_key_type& p1, const public_key_type& p2);
+// SHA-256 key commitment (32 bytes) for public_key_type variant tag 4.
+struct sha256_key_commitment
+{
+   std::array<unsigned char, 32> data;
+   bool operator==( const sha256_key_commitment& o ) const { return data == o.data; }
+   bool operator!=( const sha256_key_commitment& o ) const { return !(*this == o); }
+   bool operator<( const sha256_key_commitment& o ) const { return data < o.data; }
+};
+
+// S-1/S-2: Variant key and signature types (WP-C2, BSIP-137).
+// public_key_type wraps an fc::static_variant internally with stable tags:
+//   0 = legacy secp256k1 (33 B public key)
+//   1 = ML-DSA-87 (2592 B public key)
+//   2 = ML-DSA-65 (1952 B public key, non-CNSA cost tier)
+//   3 = SLH-DSA (32/64 B key, agility registry only)
+//   4 = SHA-256 key commitment (32 B)
+// New address prefixes (BTSMLD for ML-DSA, BTSKEM for ML-KEM encapsulation keys)
+// with SHA-384-truncated checksums replace RIPEMD-160 checksums for new key encodings.
+struct public_key_type
+{
+   using variant_type = fc::static_variant<
+      fc::ecc::public_key_data,        // tag 0: legacy secp256k1 (33 B)
+      fc::mldsa87_public_key,          // tag 1: ML-DSA-87 (2592 B)
+      fc::slhdsa_public_key,           // tag 3: SLH-DSA (agility registry only)
+      sha256_key_commitment            // tag 4: SHA-256 key commitment (32 B)
+   >;
+
+   variant_type _variant;
+
+   public_key_type() : _variant( fc::ecc::public_key_data() ) {}
+   public_key_type( const fc::ecc::public_key_data& data ) : _variant( data ) {}
+   public_key_type( const fc::ecc::public_key& pubkey );
+   explicit public_key_type( const std::string& base58str );
+   explicit public_key_type( const fc::mldsa87_public_key& key ) : _variant( key ) {}
+   explicit public_key_type( const fc::slhdsa_public_key& key ) : _variant( key ) {}
+
+   operator fc::ecc::public_key_data() const;
+   explicit operator fc::ecc::public_key() const;
+   explicit operator std::string() const;
+
+   int which() const { return _variant.which(); }
+
+   friend bool operator == ( const public_key_type& p1, const public_key_type& p2 );
+   friend bool operator != ( const public_key_type& p1, const public_key_type& p2 );
+   friend bool operator <  ( const public_key_type& p1, const public_key_type& p2 );
 };
 
 class pubkey_comparator {
 public:
-    inline bool operator()(const public_key_type& a, const public_key_type& b) const {
-        return a.key_data < b.key_data;
+    inline bool operator()( const public_key_type& a, const public_key_type& b ) const {
+        return a < b;
     }
 };
 
 struct fee_schedule;
 } }  // graphene::protocol
 
+FC_REFLECT( graphene::protocol::sha256_key_commitment, (data) )
+FC_REFLECT( graphene::protocol::public_key_type, (_variant) )
+
 namespace fc {
-void to_variant(const graphene::protocol::public_key_type& var,  fc::variant& vo, uint32_t max_depth = 2);
-void from_variant(const fc::variant& var,  graphene::protocol::public_key_type& vo, uint32_t max_depth = 2);
 
 
 template<>
@@ -384,9 +416,6 @@ GRAPHENE_DEFINE_IDS(protocol, protocol_ids, /*protocol objects are not prefixed*
                     /* 1.21.x */ (credit_offer)
                     /* 1.22.x */ (credit_deal)
                    )
-
-FC_REFLECT(graphene::protocol::public_key_type, (key_data))
-FC_REFLECT(graphene::protocol::public_key_type::binary_key, (data)(check))
 
 FC_REFLECT_TYPENAME(graphene::protocol::share_type)
 FC_REFLECT(graphene::protocol::void_t,)

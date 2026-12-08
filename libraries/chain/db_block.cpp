@@ -237,7 +237,7 @@ void database::verify_signing_witness( const signed_block& new_block, const fork
    const auto& scheduled_witness = (*fork_entry.scheduled_witnesses)[index];
    FC_ASSERT( new_block.witness == scheduled_witness.first, "Witness produced block at wrong time",
               ("block witness",new_block.witness)("scheduled",scheduled_witness)("slot_num",slot_num) );
-   FC_ASSERT( new_block.validate_signee( scheduled_witness.second ) );
+   FC_ASSERT( new_block.validate_signee( static_cast<fc::ecc::public_key>(scheduled_witness.second) ) );
 }
 
 void database::update_witnesses( fork_item& fork_entry )const
@@ -430,7 +430,7 @@ signed_block database::_generate_block(
       // _pending_tx_session is the result of applying _pending_tx.
       // In this case, when the node received a new block,
       // the push_block() call will re-create the _pending_tx_session.
-      FC_ASSERT( witness_id(*this).signing_key == block_signing_private_key.get_public_key() );
+      FC_ASSERT( static_cast<fc::ecc::public_key>(witness_id(*this).signing_key) == block_signing_private_key.get_public_key() );
    }
 
    static const size_t max_partial_block_header_size = ( fc::raw::pack_size( signed_block_header() )
@@ -831,7 +831,7 @@ const witness_object& database::validate_block_header( uint32_t skip, const sign
    const witness_object& witness = next_block.witness(*this);
 
    if( 0 == (skip&skip_witness_signature) )
-      FC_ASSERT( next_block.validate_signee( witness.signing_key ) );
+      FC_ASSERT( next_block.validate_signee( static_cast<fc::ecc::public_key>(witness.signing_key) ) );
 
    if( 0 == (skip&skip_witness_schedule_check) )
    {

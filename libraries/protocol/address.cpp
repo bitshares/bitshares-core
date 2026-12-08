@@ -84,7 +84,8 @@ namespace graphene { namespace protocol {
 
    address::address( const graphene::protocol::public_key_type& pub )
    {
-       addr = fc::ripemd160::hash( fc::sha512::hash( (char*) pub.key_data.data(), pub.key_data.size() ) );
+       auto pk = static_cast< fc::ecc::public_key_data >( pub );
+       addr = fc::ripemd160::hash( fc::sha512::hash( (char*) pk.data(), pk.size() ) );
    }
 
    address::operator std::string()const

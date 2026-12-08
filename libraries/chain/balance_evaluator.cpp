@@ -33,12 +33,12 @@ void_result balance_claim_evaluator::do_evaluate(const balance_claim_operation& 
 
    bool is_balance_owner = (
              op.balance_owner_key == balance->owner ||
-             pts_address(op.balance_owner_key, false) == balance->owner || // version = 56 (default)
-             pts_address(op.balance_owner_key, true) == balance->owner ); // version = 56 (default)
+             pts_address(static_cast<fc::ecc::public_key>(op.balance_owner_key), false) == balance->owner || // version = 56 (default)
+             pts_address(static_cast<fc::ecc::public_key>(op.balance_owner_key), true) == balance->owner ); // version = 56 (default)
    is_balance_owner = (
              is_balance_owner ||
-             pts_address(op.balance_owner_key, false, 0) == balance->owner ||
-             pts_address(op.balance_owner_key, true, 0) == balance->owner );
+             pts_address(static_cast<fc::ecc::public_key>(op.balance_owner_key), false, 0) == balance->owner ||
+             pts_address(static_cast<fc::ecc::public_key>(op.balance_owner_key), true, 0) == balance->owner );
    GRAPHENE_ASSERT( is_balance_owner,
              balance_claim_owner_mismatch,
              "Balance owner key was specified as '${op}' but balance's actual owner is '${bal}'",

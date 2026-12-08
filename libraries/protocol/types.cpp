@@ -17,7 +17,7 @@
  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
@@ -32,60 +32,57 @@
 
 namespace graphene { namespace protocol {
 
-    public_key_type::public_key_type():key_data(){};
-
-    public_key_type::public_key_type( const fc::ecc::public_key_data& data )
-        :key_data( data ) {};
-
     public_key_type::public_key_type( const fc::ecc::public_key& pubkey )
-        :key_data( pubkey ) {};
+        :_variant( pubkey.serialize() ) {};
 
     public_key_type::public_key_type( const std::string& base58str )
     {
-      // TODO:  Refactor syntactic checks into static is_valid()
-      //        to make public_key_type API more similar to address API
+       // TODO:  Refactor syntactic checks into static is_valid()
+       //        to make public_key_type API more similar to address API
        std::string prefix( GRAPHENE_ADDRESS_PREFIX );
        const size_t prefix_len = prefix.size();
        FC_ASSERT( base58str.size() > prefix_len );
        FC_ASSERT( base58str.substr( 0, prefix_len ) ==  prefix , "", ("base58str", base58str) );
        auto bin = fc::from_base58( base58str.substr( prefix_len ) );
-       auto bin_key = fc::raw::unpack<binary_key>(bin);
-       key_data = bin_key.data;
-       FC_ASSERT( fc::ripemd160::hash( (char*) key_data.data(), key_data.size() )._hash[0].value() == bin_key.check );
+       // Unpack binary_key: [check (4 bytes)][data (33 bytes)]
+       FC_ASSERT( bin.size() >= 37, "Invalid public key data length" );
+       fc::ecc::public_key_data data;
+       memcpy( data.data(), bin.data() + 4, 33 );
+       uint32_t check = 0;
+       memcpy( &check, bin.data(), 4 );
+       FC_ASSERT( fc::ripemd160::hash( (char*) data.data(), data.size() )._hash[0].value() == check );
+       _variant = data;
     };
 
     public_key_type::operator fc::ecc::public_key_data() const
     {
-       return key_data;
+       return _variant.get< fc::ecc::public_key_data >();
     };
 
     public_key_type::operator fc::ecc::public_key() const
     {
-       return fc::ecc::public_key( key_data );
+       return fc::ecc::public_key( _variant.get< fc::ecc::public_key_data >() );
     };
 
     public_key_type::operator std::string() const
     {
-       binary_key k;
-       k.data = key_data;
-       k.check = fc::ripemd160::hash( (char*) k.data.data(), k.data.size() )._hash[0].value();
-       auto data = fc::raw::pack( k );
-       return GRAPHENE_ADDRESS_PREFIX + fc::to_base58( data.data(), data.size() );
-    }
-
-    bool operator == ( const public_key_type& p1, const fc::ecc::public_key& p2)
-    {
-       return p1.key_data == p2.serialize();
+       fc::ecc::public_key_data key_data = _variant.get< fc::ecc::public_key_data >();
+       // Pack binary_key format for base58 encoding: [check (4 bytes)][data (33 bytes)]
+       uint32_t check = fc::ripemd160::hash( (char*) key_data.data(), key_data.size() )._hash[0].value();
+       std::vector<char> buf( 4 + key_data.size() );
+       memcpy( buf.data(), &check, 4 );
+       memcpy( buf.data() + 4, key_data.data(), key_data.size() );
+       return GRAPHENE_ADDRESS_PREFIX + fc::to_base58( buf.data(), buf.size() );
     }
 
     bool operator == ( const public_key_type& p1, const public_key_type& p2)
     {
-       return p1.key_data == p2.key_data;
+       return p1._variant == p2._variant;
     }
 
     bool operator != ( const public_key_type& p1, const public_key_type& p2)
     {
-       return p1.key_data != p2.key_data;
+       return p1._variant != p2._variant;
     }
     
     bool operator < ( const public_key_type& p1, const public_key_type& p2)
@@ -107,7 +104,7 @@ namespace fc
     {
         vo = graphene::protocol::public_key_type( var.as_string() );
     }
-    
+
     void from_variant( const fc::variant& var, std::shared_ptr<const graphene::protocol::fee_schedule>& vo,
                        uint32_t max_depth ) {
         // If it's null, just make a new one
