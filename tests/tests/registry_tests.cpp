@@ -1,0 +1,187 @@
+/*
+ * Copyright (c) 2025 Contributors.
+ *
+ * The MIT License
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ */
+
+#include <boost/test/unit_test.hpp>
+
+#include <graphene/app/database_api.hpp>
+#include <graphene/chain/registry_object.hpp>
+#include <graphene/chain/hardfork.hpp>
+
+#include <fc/crypto/sha512.hpp>
+#include <fc/crypto/hex.hpp>
+
+#include "../common/database_fixture.hpp"
+
+#include <openssl/evp.h>
+
+#include <sstream>
+#include <iomanip>
+
+using namespace graphene::chain;
+using namespace graphene::chain::test;
+
+BOOST_FIXTURE_TEST_SUITE(registry_tests, database_fixture)
+
+// Helper: compute SHA-384 hex fingerprint of raw bytes
+static std::string sha384_hex( const std::vector<char>& data )
+{
+   unsigned char md[ EVP_MAX_MD_SIZE ];
+   unsigned int  md_len = 0;
+   EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+   EVP_DigestInit_ex( ctx, EVP_sha384(), nullptr );
+   EVP_DigestUpdate( ctx, data.data(), data.size() );
+   EVP_DigestFinal_ex( ctx, md, &md_len );
+   EVP_MD_CTX_free( ctx );
+
+   std::stringstream ss;
+   ss << std::hex << std::setfill( '0' );
+   for( unsigned int i = 0; i < md_len; ++i )
+      ss << std::setw( 2 ) << static_cast<unsigned>( md[i] );
+   return ss.str();
+}
+
+BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
+{
+   try
+   {
+      // Arrange: create an account with a secp256k1 memo key
+      auto priv_key = generate_private_key("alice");
+      auto pub_key = priv_key.get_public_key();
+      create_account("alice", pub_key);
+
+      // Act: migrate to a new ML-DSA-87 memo key
+      std::vector<char> mldsa_pk_bytes( 2592, 0x42 );
+      fc::mldsa87_public_key new_memo_key( mldsa_pk_bytes );
+      public_key_type pq_memo_key( new_memo_key );
+
+      signed_transaction trx;
+      account_migrate_pq_operation op;
+      op.fee = asset( 0 );
+      op.account = "alice";
+      op.new_memo_key = pq_memo_key;
+
+      trx.operations.push_back( op );
+      trx.validate();
+      set_expiration( db, trx );
+      sign( trx, priv_key );
+      db.push_transaction( trx, 0 );
+
+      // Assert: registry entry exists
+      graphene::app::database_api db_api( db );
+      auto entry = db_api.get_registry_entry( "alice" );
+      BOOST_REQUIRE( entry.valid() );
+      BOOST_CHECK_EQUAL( entry->account, account_id_type( "1.2.x" ) ); // will be resolved
+      BOOST_CHECK_EQUAL( entry->pq_memo_key, mldsa_pk_bytes );
+      BOOST_CHECK_EQUAL( entry->fingerprint, sha384_hex( mldsa_pk_bytes ) );
+
+   } FC_LOG_AND_RETHROW()
+}
+
+BOOST_AUTO_TEST_CASE(registry_entry_not_created_without_memo_key)
+{
+   try
+   {
+      auto priv_key = generate_private_key("bob");
+      auto pub_key = priv_key.get_public_key();
+      create_account("bob", pub_key);
+
+      // Migrate without new memo key
+      signed_transaction trx;
+      account_migrate_pq_operation op;
+      op.fee = asset( 0 );
+      op.account = "bob";
+      op.owner = authority( 1, pub_key, 1 );
+
+      trx.operations.push_back( op );
+      trx.validate();
+      set_expiration( db, trx );
+      sign( trx, priv_key );
+      db.push_transaction( trx, 0 );
+
+      // No registry entry should exist
+      graphene::app::database_api db_api( db );
+      auto entry = db_api.get_registry_entry( "bob" );
+      BOOST_CHECK( !entry.valid() );
+
+   } FC_LOG_AND_RETHROW()
+}
+
+BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
+{
+   try
+   {
+      auto priv_key = generate_private_key("carol");
+      auto pub_key = priv_key.get_public_key();
+      create_account("carol", pub_key);
+
+      // First migration: set ML-DSA-87 memo key
+      std::vector<char> key1( 2592, 0x01 );
+      fc::mldsa87_public_key pk1( key1 );
+      public_key_type pq_key1( pk1 );
+
+      signed_transaction trx1;
+      account_migrate_pq_operation op1;
+      op1.fee = asset( 0 );
+      op1.account = "carol";
+      op1.new_memo_key = pq_key1;
+
+      trx1.operations.push_back( op1 );
+      trx1.validate();
+      set_expiration( db, trx1 );
+      sign( trx1, priv_key );
+      db.push_transaction( trx1, 0 );
+
+      graphene::app::database_api db_api( db );
+      auto entry1 = db_api.get_registry_entry( "carol" );
+      BOOST_REQUIRE( entry1.valid() );
+      BOOST_CHECK_EQUAL( entry1->pq_memo_key, key1 );
+      BOOST_CHECK_EQUAL( entry1->fingerprint, sha384_hex( key1 ) );
+
+      // Second migration: change to different key
+      std::vector<char> key2( 2592, 0x02 );
+      fc::mldsa87_public_key pk2( key2 );
+      public_key_type pq_key2( pk2 );
+
+      signed_transaction trx2;
+      account_migrate_pq_operation op2;
+      op2.fee = asset( 0 );
+      op2.account = "carol";
+      op2.new_memo_key = pq_key2;
+
+      trx2.operations.push_back( op2 );
+      trx2.validate();
+      set_expiration( db, trx2 );
+      sign( trx2, priv_key );
+      db.push_transaction( trx2, 0 );
+
+      auto entry2 = db_api.get_registry_entry( "carol" );
+      BOOST_REQUIRE( entry2.valid() );
+      BOOST_CHECK_EQUAL( entry2->pq_memo_key, key2 );
+      BOOST_CHECK_EQUAL( entry2->fingerprint, sha384_hex( key2 ) );
+      BOOST_CHECK_NE( entry2->fingerprint, entry1->fingerprint );
+
+   } FC_LOG_AND_RETHROW()
+}
+
+BOOST_AUTO_TEST_SUITE_END()

@@ -30,12 +30,17 @@
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/internal_exceptions.hpp>
+#include <graphene/chain/registry_object.hpp>
 #include <graphene/chain/special_authority_evaluation.hpp>
 #include <graphene/chain/special_authority_object.hpp>
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 
+#include <openssl/evp.h>
+
 #include <algorithm>
+#include <iomanip>
+#include <sstream>
 
 namespace graphene { namespace chain {
 
@@ -474,6 +479,77 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
       if( o.new_memo_key )
          a.options.memo_key = *o.new_memo_key;
    });
+
+   // BTS-PQ-1: Write PQ key registry entry when a new memo key is set.
+   if( o.new_memo_key )
+   {
+      // Extract raw public key bytes from the variant.
+      std::vector<char> key_bytes;
+      switch( o.new_memo_key->which() )
+      {
+         case 0: // fc::ecc::public_key_data (33 bytes, secp256k1)
+         {
+            const auto& data = o.new_memo_key->_variant.template get< fc::ecc::public_key_data >();
+            key_bytes.assign( data.data(), data.data() + data.size() );
+            break;
+         }
+         case 1: // fc::mldsa87_public_key (2592 bytes, ML-DSA-87)
+         {
+            const auto& mk = o.new_memo_key->_variant.template get< fc::mldsa87_public_key >();
+            key_bytes = mk.data();
+            break;
+         }
+         case 3: // fc::slhdsa_public_key (agility registry only)
+         {
+            const auto& sk = o.new_memo_key->_variant.template get< fc::slhdsa_public_key >();
+            key_bytes = sk.data();
+            break;
+         }
+         case 4: // sha256_key_commitment (32 bytes)
+         {
+            const auto& sc = o.new_memo_key->_variant.template get< graphene::protocol::sha256_key_commitment >();
+            key_bytes.assign( sc.data.begin(), sc.data.end() );
+            break;
+         }
+         default:
+            FC_ASSERT( false, "Unsupported public key variant for registry entry" );
+      }
+
+      // Compute SHA-384 fingerprint of the public key bytes.
+      unsigned char md[ EVP_MAX_MD_SIZE ];
+      unsigned int  md_len = 0;
+      EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+      EVP_DigestInit_ex( ctx, EVP_sha384(), nullptr );
+      EVP_DigestUpdate( ctx, key_bytes.data(), key_bytes.size() );
+      EVP_DigestFinal_ex( ctx, md, &md_len );
+      EVP_MD_CTX_free( ctx );
+
+      std::stringstream ss;
+      ss << std::hex << std::setfill( '0' );
+      for( unsigned int i = 0; i < md_len; ++i )
+         ss << std::setw( 2 ) << static_cast<unsigned>( md[i] );
+      std::string fingerprint = ss.str();
+
+      // Upsert registry object for this account.
+      const auto& idx = d.get_index_type< registry_index >().indices().get< by_account >();
+      auto itr = idx.find( o.account );
+      if( itr != idx.end() )
+      {
+         d.modify( *itr, [&]( registry_object& r ) {
+            r.pq_memo_key = key_bytes;
+            r.fingerprint = fingerprint;
+         });
+      }
+      else
+      {
+         d.create< registry_object >( [&]( registry_object& r ) {
+            r.account = o.account;
+            r.pq_memo_key = key_bytes;
+            r.fingerprint = fingerprint;
+            r.witness_quorum = std::vector<char>();
+         });
+      }
+   }
 
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
