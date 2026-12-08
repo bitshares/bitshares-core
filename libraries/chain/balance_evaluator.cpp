@@ -23,12 +23,19 @@
  */
 #include <graphene/chain/balance_evaluator.hpp>
 #include <graphene/protocol/pts_address.hpp>
+#include <graphene/chain/hardfork.hpp>
 
 namespace graphene { namespace chain {
 
 void_result balance_claim_evaluator::do_evaluate(const balance_claim_operation& op)
 {
    database& d = db();
+
+   // BTS-PQ-1: Reject balance_claim after the PQ hard fork sunset (BSIP-143)
+   // Legacy genesis balances must be claimed before the legacy sunset date.
+   if( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
+      FC_THROW_EXCEPTION( fc::exception, "balance_claim operations disabled after hard fork sunset (BSIP-143)" );
+
    balance = &op.balance_to_claim(d);
 
    bool is_balance_owner = (
