@@ -35,6 +35,7 @@
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
+#include <graphene/chain/registry_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/ticket_object.hpp>
 #include <graphene/chain/worker_object.hpp>
@@ -1413,6 +1414,13 @@ class database_api
       */
       vector<htlc_object> list_htlcs(const htlc_id_type start, uint32_t limit) const;
 
+      /**
+       * @brief Get a PQ key registry entry by account ID
+       * @param account_id Account ID to look up
+       * @return Registry object for the account, or nullopt if not found
+       */
+      optional<registry_object> get_registry_entry( const std::string& account_id_or_name ) const;
+
 
       /////////////
       // Tickets //
@@ -1612,6 +1620,7 @@ FC_API(graphene::app::database_api,
    (get_htlc_by_from)
    (get_htlc_by_to)
    (list_htlcs)
+   (get_registry_entry)
 
    // Tickets
    (list_tickets)

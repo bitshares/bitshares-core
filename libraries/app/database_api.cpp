@@ -3003,6 +3003,24 @@ vector<htlc_object> database_api_impl::list_htlcs(const htlc_id_type start, uint
    return result;
 }
 
+optional<registry_object> database_api::get_registry_entry( const std::string& account_id_or_name )const
+{
+   return my->get_registry_entry( account_id_or_name );
+}
+
+optional<registry_object> database_api_impl::get_registry_entry( const std::string& account_id_or_name )const
+{
+   const account_object* account = get_account_from_string( account_id_or_name );
+   if( !account )
+      return optional<registry_object>();
+
+   const auto& idx = _db.get_index_type<registry_index>().indices().get<by_account>();
+   auto itr = idx.find( account->get_id() );
+   if( itr != idx.end() )
+      return *itr;
+   return optional<registry_object>();
+}
+
 //////////////////////////////////////////////////////////////////////
 //                                                                  //
 // Tickets                                                          //
