@@ -44,3 +44,5 @@ affected test suites must pass (`chain_test`, `cli_test`, `app_test` in bitshare
   once the key is registered), the state hash lists (`compute_pq_state_hash` and
   `bsip-pq-c-state-hash.md`), a fuzz target for the extension, tests before, at and after
   the hardfork, and the load test (a profile with references) to confirm the size savings.
+  The signature fee for references waits for a decision (`BLOCKERS.md`, "Signature fee for
+  key references").

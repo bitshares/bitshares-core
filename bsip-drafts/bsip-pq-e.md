@@ -132,7 +132,10 @@ to whoever operates a CRQC, and SHOULD recommend sending sensitive data off chai
   or a reference.
 - **Fee:** chain parameter `pq_key_register_fee` (`chain_parameters::ext`), charged per
   registration. It pays for permanent state, so it SHOULD be clearly higher than the fee
-  for carrying the key once in a transaction. The value is a committee decision.
+  for carrying the key once in a transaction. The value is a committee decision. Whether a
+  signature with a reference pays a lower signature fee (PQ-A section 7) is an open
+  decision (`BLOCKERS.md`): under the fee per signature and scheme, it pays the same as one
+  that carries its key.
 - **Size effect:** a reference costs 33 bytes plus the extension tag instead of 1,952
   bytes. A light transfer drops from 5,311 to about 3,390 bytes (−36 %), and a dual
   transfer from 13,206 to about 11,290 bytes (−15 %).

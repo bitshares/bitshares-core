@@ -468,14 +468,16 @@ SHA3-256 preimage resistance at the same time.
 
 ### 6.7 Fees and limits
 
-- New chain parameters: `max_pq_signatures_per_trx`, `pq_signature_fee_per_kb`,
-  `pq_key_register_fee`.
+- New chain parameters (`pq_options`, PQ-A §9): `signature_fees` (a fee per signature, by
+  scheme, §6.8), `max_pq_signatures_per_trx` and `maximum_transaction_signature_size`.
+  `pq_key_register_fee` comes with the key registry (§6.4, PQ-E §6).
 - All size checks are enforced during deserialization (DoS protection).
 - **Verification-cost DoS:** SLH-DSA verification costs far more per byte than ECDSA.
   Nodes check the cheap parts first (sizes, fee payer balance, commitment match), then the
   ML-DSA half, then the SLH-DSA half. Peers that relay invalid PQ signatures are scored
-  down and disconnected. The fee for signature bytes is charged per byte *and* per
-  SLH-DSA signature.
+  down and disconnected. Signature and key sizes are fixed per scheme, so the fee per
+  signature and scheme also prices their bytes, and SLH-DSA can be priced higher for its
+  verification cost.
 - The block size limit has to grow (§7.4).
 
 ### 6.8 Who pays for signatures
@@ -748,8 +750,57 @@ standardized aggregation of post-quantum signatures. Decided after the load test
 | Pruning hardfork (signatures behind a merkle root) | Storage only, not bandwidth | Considered with the 8 MiB step |
 
 Ruled out: ML-DSA-44 (below the chosen security level) and stateful hash-based signatures
-(XMSS/LMS, SP 800-208). A stateful key breaks if a state is ever reused, for example from a
-wallet restored from a backup.
+(XMSS/LMS, SP 800-208, and Bitcoin's SHRINCS proposal, see below). A stateful key breaks if
+a state is ever reused, for example from a wallet restored from a backup.
+
+**Comparison with Bitcoin** (as of December 2026). Bitcoin has no post-quantum signatures on
+mainnet, and no proposal is scheduled for activation. What exists:
+
+| Bitcoin | Status | BitShares counterpart |
+|---|---|---|
+| BIP-360 "Pay-to-Merkle-Root" (P2MR): outputs commit to a merkle root of scripts, with no key-path spend. It adds no post-quantum signature scheme and protects only keys that were never revealed. Its witness is larger than a Taproot key-path spend (135 vs 66 bytes) | Draft BIP since February 2026; no Bitcoin Core pull request reported | 33-byte key commitments (§6.1), HF-PQ1 |
+| SegWit (BIP-141): signatures are outside the txid, and the block weight counts witness bytes at a quarter. BIP-141 does not define pruning of witness data | Live since 2017 | v2 transactions: neither the id nor the signature digest covers signatures (PQ-A §4). Signatures have their own size limit and a fee per signature and scheme (§6.8) |
+| SHRINCS and OP_CHECKSHRINCS: stateful hash-based signatures. A key's first signature is 324 bytes, and each further one adds 16 bytes. A wallet restored from a backup signs only with a stateless fallback of ~4.3–4.5 kB | Blockstream proposals (December 2025, May 2026). No BIP number, not a NIST standard, demonstrated on Liquid | Ruled out (below) |
+| Pruned nodes delete old blocks after validating them | Live, local to each node | Pruning hardfork considered with the 8 MiB step (above) |
+
+So Bitcoin hides keys, prices signature bytes separately, and leaves storage to pruned
+nodes. Of these, BitShares already hides keys and has a separate signature limit. Bitcoin's
+low throughput (a few transactions per second) means larger signatures mostly show up as
+higher fees. With 3 s blocks and an order book, BitShares cannot absorb a drop in throughput
+the same way.
+
+SHRINCS has the smallest post-quantum signatures in this comparison, but it does not fit
+BitShares:
+- Its small sizes assume few signatures per key, which matches Bitcoin's practice of a new
+  address for each payment. A BitShares account signs with the same active key again and
+  again. By the published size formula, the stateful path reaches the size of the
+  stateless fallback after about 250 signatures. From then on a signature is ~4.3 kB, more
+  than a whole light transfer with the key registry (~3.4 kB), until the key is replaced
+  (one transaction each time). The
+  OP_CHECKSHRINCS post also quotes a compact path of ~580 bytes; how many signatures it
+  lasts for has not been checked.
+- The backup rule covers a restored wallet, not two live copies of one key, for example a
+  standby witness node with the same key or a copied wallet file. Reusing a one-time key
+  lets anyone forge signatures with it.
+- It is not standardized, and there is no audited implementation that fc could vendor.
+- Keys that sign rarely, such as owner keys, would keep small signatures, but size matters
+  little for them.
+
+FN-DSA-512 with the key registry reaches a similar size (~0.7 kB) without any signing state
+and is on the NIST track (FIPS 206).
+
+What BitShares takes from Bitcoin: fees steer what wallets do. SegWit priced signature bytes
+separately from the start. BitShares charges per signature and scheme (§6.8). With the key
+registry, a signature that references its key is ~1.9 kB smaller than one that carries the
+key, but both pay the same fee. Whether references get a lower fee is an open decision
+(`BLOCKERS.md`).
+
+Sources: BIP-360 (version 0.12.1) and BIP-141 in the bitcoin/bips repository; Blockstream's
+articles "SHRINCS: 324-byte stateful post-quantum signatures with static backups"
+(2025-12-20) and "OP_CHECKSHRINCS: a hash-based signature opcode for post-quantum Bitcoin"
+(2026-05-12). The SHRINCS draft BIP on the bitcoin-dev mailing list reportedly gives
+different sizes (548 bytes stateful, ~5.8 kB stateless), probably because it counts
+different overhead.
 
 ## 8. Operational security
 

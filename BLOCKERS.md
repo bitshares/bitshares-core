@@ -15,6 +15,15 @@ and who can decide. Tasks are listed in `TASKS.md`.
 - **Fee for the on-chain key registry** (`pq_key_register_fee`, PQ-E §6, task 8). It pays
   for permanent state of about 2 kB per key. Needed: a value from the committee. The code
   takes it as a chain parameter.
+- **Signature fee for key references** (plan §6.8 and §7.4 "Comparison with Bitcoin", PQ-A
+  §7, PQ-E §6, task 8). The signature fee is charged per signature and scheme. Each
+  signature carries its public key today, so the fee also covers the key's bytes. With the
+  key registry, a signature that references its key is ~1.9 kB smaller but pays the same
+  fee, so the fee gives wallets no reason to register keys and use references. Bitcoin's
+  SegWit shows that pricing signature bytes separately steers wallets. Options: a separate
+  (lower) fee per signature with a reference, or a fee per signature byte. Either way the
+  fee stays computable before signing. Needed: a decision by the committee before task 8
+  fixes the fee rules.
 
 - **Fee discount for upgrading** (plan §9, Phase 4; §8.5 "fee incentives"). The plan names
   a fee discount for accounts that migrate, but it fixes neither the size, the duration,
@@ -53,6 +62,12 @@ and who can decide. Tasks are listed in `TASKS.md`.
 - FN-DSA (FIPS 206 is not final) and HQC (no FIPS 207 draft published yet). FN-DSA-512 would
   bring a light transfer with the key registry to about 0.7 kB (plan §7.4), so it is worth
   adding as a new scheme id once FIPS 206 is final.
+- Stateful hash-based signatures, in particular Bitcoin's SHRINCS proposal (324 bytes for a
+  key's first signature), are ruled out (plan §2.1 and §7.4). Reasons: BitShares keys sign
+  far more often than SHRINCS's small sizes assume, a second live copy of a key (such as a
+  standby witness node) would reuse one-time keys, and there is no NIST standard. Watched,
+  not planned. Reconsider only if NIST standardizes such a scheme with protection against
+  state reuse, and it stays small for keys that sign thousands of times.
 - Wallet alerts for owner changes and recoveries (plan §8.2) belong in the GUI wallets,
   which are not part of these repositories. The CLI wallet already shows the state
   (`pq_get_pending_changes`).
