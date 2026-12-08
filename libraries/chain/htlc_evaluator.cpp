@@ -52,6 +52,16 @@ namespace graphene {
                      || op.from == asset_to_transfer.issuer || op.to == asset_to_transfer.issuer,
                      "Asset ${asset} cannot be transfered.", ("asset", asset_to_transfer.id) );
             }
+
+            // BTS-PQ-1: After the PQ hard fork, reject sha1/ripemd160/hash160
+            // for new HTLC contracts. Only SHA-256 and SHA-384 are permitted.
+            if (block_time >= HARDFORK_BTS_PQ_1_TIME)
+            {
+               FC_ASSERT( !op.preimage_hash.is_type<fc::hash160>(),
+                      "SHA-1/RIPEMD-160 hash160 not allowed for HTLC after BTS-PQ-1 hard fork" );
+               FC_ASSERT( !op.preimage_hash.is_type<fc::sha1>(),
+                      "SHA-1 not allowed for HTLC after BTS-PQ-1 hard fork" );
+            }
          }
 
          void check_htlc_redeem_hf_bsip64(const fc::time_point_sec& block_time,
