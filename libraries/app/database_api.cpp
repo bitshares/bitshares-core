@@ -411,25 +411,32 @@ vector<flat_set<account_id_type>> database_api_impl::get_key_references( vector<
 
    for( auto& key : keys )
    {
-      address a1( pts_address(static_cast<fc::ecc::public_key>(key), false) ); // version = 56 (default)
-      address a2( pts_address(static_cast<fc::ecc::public_key>(key), true) ); // version = 56 (default)
-      address a3( pts_address(static_cast<fc::ecc::public_key>(key), false, 0)  );
-      address a4( pts_address(static_cast<fc::ecc::public_key>(key), true, 0)  );
-      address a5( key );
-
+      // BTS-PQ-1 / WP-C6: Only secp256k1 keys (variant tag 0) can be converted
+      // to PTS addresses for account lookups. PQ key variants (ML-DSA-87,
+      // SLH-DSA, SHA-256 commitment) are skipped — they cannot be mapped to
+      // legacy address-based account references.
       flat_set<account_id_type> result;
 
-      for( auto& a : {a1,a2,a3,a4,a5} )
+      if( key.which() == 0 )
       {
-          auto itr = refs.account_to_address_memberships.find(a);
-          if( itr != refs.account_to_address_memberships.end() )
-          {
-             result.reserve( result.size() + itr->second.size() );
-             for( auto item : itr->second )
+         address a1( pts_address(static_cast<fc::ecc::public_key>(key), false) ); // version = 56 (default)
+         address a2( pts_address(static_cast<fc::ecc::public_key>(key), true) ); // version = 56 (default)
+         address a3( pts_address(static_cast<fc::ecc::public_key>(key), false, 0)  );
+         address a4( pts_address(static_cast<fc::ecc::public_key>(key), true, 0)  );
+         address a5( key );
+
+         for( auto& a : {a1,a2,a3,a4,a5} )
+         {
+             auto itr = refs.account_to_address_memberships.find(a);
+             if( itr != refs.account_to_address_memberships.end() )
              {
-                result.insert(item);
+                result.reserve( result.size() + itr->second.size() );
+                for( auto item : itr->second )
+                {
+                   result.insert(item);
+                }
              }
-          }
+         }
       }
 
       auto itr = refs.account_to_key_memberships.find(key);
