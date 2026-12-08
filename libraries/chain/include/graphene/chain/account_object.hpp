@@ -341,16 +341,20 @@ namespace graphene { namespace chain {
          map< public_key_type, set<account_id_type>, pubkey_comparator > account_to_key_memberships;
          /** some accounts use address authorities in the genesis block */
          map< address, set<account_id_type> >                            account_to_address_memberships;
+         /** BTS-PQ-1: map SHA-384 hash of PQ public keys to accounts (for PQ key lookup by hash) */
+         map< string, set<account_id_type> >                             account_to_pq_key_hash_memberships;
 
 
       protected:
          set<account_id_type>                    get_account_members( const account_object& a )const;
          set<public_key_type, pubkey_comparator> get_key_members( const account_object& a )const;
          set<address>                            get_address_members( const account_object& a )const;
+         set< string >                           get_pq_key_hash_members( const account_object& a )const;
 
          set<account_id_type>                    before_account_members;
          set<public_key_type, pubkey_comparator> before_key_members;
          set<address>                            before_address_members;
+         set< string >                           before_pq_key_hash_members;
    };
 
 

@@ -23,6 +23,8 @@
  */
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/database.hpp>
+#include <fc/crypto/sha256.hpp>
+#include <fc/io/raw.hpp>
 
 #include <fc/io/raw.hpp>
 #include <fc/uint128.hpp>
@@ -133,6 +135,21 @@ set<address> account_member_index::get_address_members(const account_object& a)c
       result.insert(auth.first);
    return result;
 }
+set< string > account_member_index::get_pq_key_hash_members(const account_object& a)const
+{
+   set< string > result;
+   // BTS-PQ-1: Extract SHA-256 hashes of PQ public keys (non-secp256k1 variants)
+   // from owner and active authorities plus memo key
+   for( auto auth : a.owner.key_auths )
+      if( auth.first.which() != 0 )
+         result.insert( fc::sha256::hash( fc::raw::pack( auth.first ) ).str() );
+   for( auto auth : a.active.key_auths )
+      if( auth.first.which() != 0 )
+         result.insert( fc::sha256::hash( fc::raw::pack( auth.first ) ).str() );
+   if( a.options.memo_key.which() != 0 )
+      result.insert( fc::sha256::hash( fc::raw::pack( a.options.memo_key ) ).str() );
+   return result;
+}
 
 void account_member_index::object_inserted(const object& obj)
 {
@@ -151,6 +168,10 @@ void account_member_index::object_inserted(const object& obj)
     auto address_members = get_address_members(a);
     for( auto item : address_members )
        account_to_address_memberships[item].insert(account_id);
+
+    auto pq_key_hash_members = get_pq_key_hash_members(a);
+    for( auto item : pq_key_hash_members )
+       account_to_pq_key_hash_memberships[item].insert(account_id);
 }
 
 void account_member_index::object_removed(const object& obj)
@@ -167,6 +188,10 @@ void account_member_index::object_removed(const object& obj)
     for( auto item : address_members )
        account_to_address_memberships[item].erase( account_id );
 
+    auto pq_key_hash_members = get_pq_key_hash_members(a);
+    for( auto item : pq_key_hash_members )
+       account_to_pq_key_hash_memberships[item].erase( account_id );
+
     auto account_members = get_account_members(a);
     for( auto item : account_members )
        account_to_account_memberships[item].erase( account_id );
@@ -180,6 +205,7 @@ void account_member_index::about_to_modify(const object& before)
    const account_object& a = static_cast<const account_object&>(before);
    before_key_members     = get_key_members(a);
    before_address_members = get_address_members(a);
+   before_pq_key_hash_members = get_pq_key_hash_members(a);
    before_account_members = get_account_members(a);
 }
 
@@ -253,6 +279,28 @@ void account_member_index::object_modified(const object& after)
 
        for( auto itr = added.begin(); itr != added.end(); ++itr )
           account_to_address_memberships[*itr].insert(account_id);
+    }
+
+    {
+       set< string > after_pq_key_hash_members = get_pq_key_hash_members(a);
+
+       vector< string > removed;
+       removed.reserve(before_pq_key_hash_members.size());
+       std::set_difference(before_pq_key_hash_members.begin(), before_pq_key_hash_members.end(),
+                           after_pq_key_hash_members.begin(), after_pq_key_hash_members.end(),
+                           std::inserter(removed, removed.end()));
+
+       for( auto itr = removed.begin(); itr != removed.end(); ++itr )
+          account_to_pq_key_hash_memberships[*itr].erase(account_id);
+
+       vector< string > added;
+       added.reserve(after_pq_key_hash_members.size());
+       std::set_difference(after_pq_key_hash_members.begin(), after_pq_key_hash_members.end(),
+                           before_pq_key_hash_members.begin(), before_pq_key_hash_members.end(),
+                           std::inserter(added, added.end()));
+
+       for( auto itr = added.begin(); itr != added.end(); ++itr )
+          account_to_pq_key_hash_memberships[*itr].insert(account_id);
     }
 
 }
