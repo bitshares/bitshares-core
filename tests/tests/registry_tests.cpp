@@ -27,6 +27,7 @@
 #include <graphene/app/database_api.hpp>
 #include <graphene/chain/registry_object.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/protocol/custom.hpp>
 
 #include <fc/crypto/sha512.hpp>
 #include <fc/crypto/hex.hpp>
@@ -180,6 +181,47 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       BOOST_CHECK_EQUAL( entry2->pq_memo_key, key2 );
       BOOST_CHECK_EQUAL( entry2->fingerprint, sha384_hex( key2 ) );
       BOOST_CHECK_NE( entry2->fingerprint, entry1->fingerprint );
+
+   } FC_LOG_AND_RETHROW()
+}
+
+BOOST_AUTO_TEST_CASE(registry_entry_from_custom_operation)
+{
+   try
+   {
+      // Arrange: create an account
+      auto priv_key = generate_private_key("dave");
+      auto pub_key = priv_key.get_public_key();
+      create_account("dave", pub_key);
+      const account_object* dave = db.get_account("dave");
+
+      // Act: push a custom_operation with registry entry data (id = 65000)
+      std::string raw_data = "{"
+         "\"account\": \"dave\","
+         "\"pq_memo_key\": [123,123,123,123],"
+         "\"fingerprint\": \"cafebabe\","
+         "\"witness_quorum\": []"
+         "}";
+
+      signed_transaction trx;
+      custom_operation op;
+      op.fee = asset( 0 );
+      op.payer = dave->id;
+      op.required_auths.insert( dave->id );
+      op.id = graphene::protocol::CUSTOM_OP_TYPE_REGISTRY;
+      op.data.assign( raw_data.begin(), raw_data.end() );
+
+      trx.operations.push_back( op );
+      trx.validate();
+      set_expiration( db, trx );
+      sign( trx, priv_key );
+      db.push_transaction( trx, 0 );
+
+      // Assert: registry entry exists
+      graphene::app::database_api db_api( db );
+      auto entry = db_api.get_registry_entry( "dave" );
+      BOOST_REQUIRE( entry.valid() );
+      BOOST_CHECK_EQUAL( entry->fingerprint, std::string( "cafebabe" ) );
 
    } FC_LOG_AND_RETHROW()
 }
