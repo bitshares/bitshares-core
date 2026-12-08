@@ -33,11 +33,11 @@ namespace graphene { namespace chain {
 
 void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_operation& o )
 { try {
+   const auto& d = db();
+
    // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
    if ( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
       FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
-
-   const auto& d = db();
 
    const auto& atype = o.amount.asset_id(db()); 
    FC_ASSERT( atype.allow_confidential() );
@@ -83,11 +83,11 @@ void transfer_to_blind_evaluator::pay_fee()
 
 void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blind_operation& o )
 { try {
+   const auto& d = db();
+
    // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
    if ( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
       FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
-
-   const auto& d = db();
    o.fee.asset_id(d);  // verify fee is a legit asset 
    const auto& bbi = d.get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
@@ -131,11 +131,11 @@ void transfer_from_blind_evaluator::pay_fee()
 
 void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operation& o )
 { try {
+   const auto& d = db();
+
    // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
    if ( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
       FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
-
-   const auto& d = db();
    o.fee.asset_id(db());  // verify fee is a legit asset 
    const auto& bbi = db().get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
