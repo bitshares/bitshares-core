@@ -85,6 +85,9 @@ namespace graphene { namespace protocol {
          optional< custom_authority_options_type > custom_authority_options;
          optional< uint16_t > market_fee_network_percent;
          optional< uint16_t > maker_fee_discount_percent;
+         optional< uint32_t > pq_signature_data_fee;   ///< additional fee per byte of PQ signature data beyond classical 65 bytes
+         optional< uint32_t > maximum_signature_data_size; ///< per-block signature-byte budget (bytes)
+         optional< uint32_t > chainbase_schema_version;  ///< chainbase schema version for migration/replay path
       };
 
       extension<ext> extensions;
@@ -104,6 +107,18 @@ namespace graphene { namespace protocol {
       /// If @c maker_fee_discount_percent in @ref extensions is valid, return the value it contains,
       /// otherwise return 0
       uint16_t get_maker_fee_discount_percent() const;
+
+      /// If @c pq_signature_data_fee in @ref extensions is valid, return the value it contains,
+      /// otherwise return 0 (no additional PQ signature data fee)
+      uint32_t get_pq_signature_data_fee() const;
+
+      /// If @c maximum_signature_data_size in @ref extensions is valid, return the value it contains,
+      /// otherwise return 0 (no per-block signature-byte budget enforced)
+      uint32_t get_maximum_signature_data_size() const;
+
+      /// If @c chainbase_schema_version in @ref extensions is valid, return the value it contains,
+      /// otherwise return 1 (original schema version)
+      uint32_t get_chainbase_schema_version() const;
 
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
@@ -128,6 +143,9 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (custom_authority_options)
       (market_fee_network_percent)
       (maker_fee_discount_percent)
+      (pq_signature_data_fee)
+      (maximum_signature_data_size)
+      (chainbase_schema_version)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

@@ -125,6 +125,24 @@ namespace graphene { namespace protocol {
                 *extensions.value.maker_fee_discount_percent : 0;
    }
 
+   uint32_t chain_parameters::get_pq_signature_data_fee() const
+   {
+      return extensions.value.pq_signature_data_fee.valid() ?
+                *extensions.value.pq_signature_data_fee : 0;
+   }
+
+   uint32_t chain_parameters::get_maximum_signature_data_size() const
+   {
+      return extensions.value.maximum_signature_data_size.valid() ?
+                *extensions.value.maximum_signature_data_size : 0;
+   }
+
+   uint32_t chain_parameters::get_chainbase_schema_version() const
+   {
+      return extensions.value.chainbase_schema_version.valid() ?
+                *extensions.value.chainbase_schema_version : 1;
+   }
+
 }}
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )
