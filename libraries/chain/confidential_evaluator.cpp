@@ -190,4 +190,59 @@ void blind_transfer_evaluator::pay_fee()
       generic_evaluator::pay_fee();
 }
 
+void_result unblind_to_pq_account_evaluator::do_evaluate( const unblind_to_pq_account_operation& o )
+{ try {
+   const auto& d = db();
+
+   // Exit window only available before HARDFORK_BTS_PQ_1_TIME + 12 months
+   // After that, blinded balances are permanently locked (sunset)
+   auto exit_window_end = HARDFORK_BTS_PQ_1_TIME + fc::days(365);
+   FC_ASSERT( d.head_block_time() < exit_window_end,
+              "Exit window has closed; blinded balances are permanently locked after sunset" );
+
+   o.fee.asset_id(d);  // verify fee is a legit asset
+
+   const auto& bbi = d.get_index_type<blinded_balance_index>();
+   const auto& cidx = bbi.indices().get<by_commitment>();
+   for( const auto& in : o.inputs )
+   {
+      auto itr = cidx.find( in.commitment );
+      FC_ASSERT( itr != cidx.end(), "Unknown commitment in unblind operation", ("commitment",in.commitment) );
+      FC_ASSERT( itr->owner == in.owner );
+   }
+
+   // Verify destination account exists
+   o.to(d);
+
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (o) ) }
+
+void_result unblind_to_pq_account_evaluator::do_apply( const unblind_to_pq_account_operation& o )
+{ try {
+   database& d = db();
+
+   const auto& bbi = d.get_index_type<blinded_balance_index>();
+   const auto& cidx = bbi.indices().get<by_commitment>();
+   for( const auto& in : o.inputs )
+   {
+      auto itr = cidx.find( in.commitment );
+      FC_ASSERT( itr != cidx.end() );
+      FC_ASSERT( itr->owner == in.owner );
+      db().remove( *itr );
+   }
+
+   // Update destination account's memo key to PQ variant if provided
+   if( o.pq_memo_key.which() != 0 )
+   {
+      d.modify( o.to(d), [&]( account_object& a ) {
+         a.options.memo_key = o.pq_memo_key;
+      });
+   }
+
+   // Credit the unblinded amount to the destination account
+   d.adjust_balance( o.to, o.amount );
+
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (o) ) }
+
 } } // graphene::chain

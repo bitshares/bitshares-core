@@ -98,6 +98,7 @@ using unsupported_operations_list = static_variant<typelist::builder<>
                                                 ::add<transfer_to_blind_operation>   // 39 // Unsupported
                                                 ::add<blind_transfer_operation>      // 40 // Unsupported
                                                 ::add<transfer_from_blind_operation> // 41 // Unsupported
+                                                ::add<unblind_to_pq_account_operation> // 42 // Unsupported
                                                 ::add<asset_settle_cancel_operation> // 42 // VIRTUAL
                                                 ::add<asset_claim_fees_operation>    // 43 // Unsupported
                                                 ::add<fba_distribute_operation>      // 44 // VIRTUAL

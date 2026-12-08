@@ -139,6 +139,28 @@ share_type blind_transfer_operation::calculate_fee( const fee_params_t& k )const
     return k.fee + outputs.size() * k.price_per_output;
 }
 
+void unblind_to_pq_account_operation::validate()const
+{
+   FC_ASSERT( fee.amount >= 0 );
+   FC_ASSERT( amount.amount > 0 );
+   FC_ASSERT( amount.asset_id == fee.asset_id );
+   FC_ASSERT( inputs.size() > 0 );
+   FC_ASSERT( to != account_id_type(), "destination account required" );
+
+   vector<commitment_type> in(inputs.size());
+   for( uint32_t i = 0; i < in.size(); ++i )
+   {
+      in[i] = inputs[i].commitment;
+      if( i > 0 ) FC_ASSERT( in[i-1] < in[i], "all inputs must be sorted by commitment id" );
+   }
+   FC_ASSERT( in.size(), "there must be at least one input" );
+}
+
+share_type unblind_to_pq_account_operation::calculate_fee( const fee_params_t& k )const
+{
+    return k.fee;
+}
+
 /**
  *  Packs *this then encodes as base58 encoded string.
  */
@@ -162,3 +184,5 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::blind_transfer_op
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_to_blind_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_from_blind_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::blind_transfer_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::unblind_to_pq_account_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::unblind_to_pq_account_operation )

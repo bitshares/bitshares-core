@@ -260,6 +260,36 @@ struct blind_transfer_operation : public base_operation
 
 ///@} endgroup stealth
 
+/**
+ *  @ingroup stealth
+ *  @brief Exit-window helper: converts a blinded balance to a regular account balance
+ *  during the PQ migration exit window. Allows users to move quantum-vulnerable
+ *  blinded funds to post-quantum authorities before the legacy sunset.
+ */
+struct unblind_to_pq_account_operation : public base_operation
+{
+   struct fee_params_t {
+      uint64_t fee = 5 * GRAPHENE_BLOCKCHAIN_PRECISION;
+   };
+
+   asset                 fee;
+   asset                 amount;           ///< total amount being unblinded from inputs
+   vector<blind_input>   inputs;
+   account_id_type       to;           ///< destination account (may hold PQ keys)
+   public_key_type       pq_memo_key;  ///< new PQ memo key for the destination account
+   blind_factor_type     blinding_factor;
+
+   account_id_type fee_payer()const { return to; }
+   void            validate()const;
+   share_type      calculate_fee(const fee_params_t& )const;
+
+   void            get_required_authorities( vector<authority>& a )const
+   {
+      for( const auto& in : inputs )
+         a.push_back( in.owner );
+   }
+};
+
 } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::stealth_confirmation,
@@ -283,6 +313,9 @@ FC_REFLECT( graphene::protocol::blind_transfer_operation,
 FC_REFLECT( graphene::protocol::transfer_to_blind_operation::fee_params_t, (fee)(price_per_output) )
 FC_REFLECT( graphene::protocol::transfer_from_blind_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::blind_transfer_operation::fee_params_t, (fee)(price_per_output) )
+FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation,
+            (fee)(amount)(inputs)(to)(pq_memo_key)(blinding_factor) )
+FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation::fee_params_t, (fee) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_to_blind_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_from_blind_operation::fee_params_t )
@@ -290,3 +323,5 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::blind_transfer_oper
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_to_blind_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_from_blind_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::blind_transfer_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::unblind_to_pq_account_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::unblind_to_pq_account_operation )

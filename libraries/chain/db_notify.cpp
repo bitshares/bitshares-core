@@ -268,6 +268,13 @@ struct get_impacted_account_visitor
       for( const auto& in : op.inputs )
          add_authority_accounts( _impacted, in.owner );
    }
+   void operator()( const unblind_to_pq_account_operation& op )
+   {
+      _impacted.insert( op.fee_payer() );
+      _impacted.insert( op.to );
+      for( const auto& in : op.inputs )
+         add_authority_accounts( _impacted, in.owner );
+   }
    void operator()( const asset_settle_cancel_operation& op )
    {
       _impacted.insert( op.fee_payer() ); // account

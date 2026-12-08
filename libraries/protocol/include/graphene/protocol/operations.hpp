@@ -95,6 +95,7 @@ namespace graphene { namespace protocol {
             /* 39 */ transfer_to_blind_operation,
             /* 40 */ blind_transfer_operation,
             /* 41 */ transfer_from_blind_operation,
+            /* 42 */ unblind_to_pq_account_operation,
             /* 42 */ asset_settle_cancel_operation,  // VIRTUAL
             /* 43 */ asset_claim_fees_operation,
             /* 44 */ fba_distribute_operation,       // VIRTUAL
