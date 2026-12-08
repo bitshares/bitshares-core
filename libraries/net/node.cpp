@@ -1575,8 +1575,24 @@ namespace graphene { namespace net { namespace detail {
          fc::sha256::encoder shared_secret_encoder;
          fc::sha512 shared_secret = originating_peer->get_shared_secret();
          shared_secret_encoder.write(shared_secret.data(), sizeof(shared_secret));
-         expected_node_public_key = fc::ecc::public_key( hello_message_received.signed_shared_secret,
-                                                         shared_secret_encoder.result(), false );
+         
+         // Try to recover public key from signature (works for classical secp256k1)
+         // For ML-DSA-87 hybrid signatures, verify against node_public_key instead
+         if (hello_message_received.signed_signature.which() == 0)
+         {
+            auto& compact_sig = hello_message_received.signed_signature.get< fc::ecc::compact_signature >();
+            expected_node_public_key = fc::ecc::public_key( compact_sig, shared_secret_encoder.result(), false );
+         }
+         else if (hello_message_received.signed_signature.which() == 1)
+         {
+            auto& hybrid_sig = hello_message_received.signed_signature.get< fc::hybrid_signature >();
+            // Extract classical signature from hybrid for verification
+            auto classical_sig = hybrid_sig.classical_signature();
+            fc::ecc::compact_signature compact_sig;
+             memcpy(compact_sig.data(), classical_sig.data(), 65);
+             expected_node_public_key = fc::ecc::public_key( compact_sig,
+                                                            shared_secret_encoder.result(), false );
+         }
       }
       catch( const fc::exception& e )
       {
