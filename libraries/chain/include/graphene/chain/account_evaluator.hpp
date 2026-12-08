@@ -69,4 +69,15 @@ public:
    const account_object* listed_account;
 };
 
+class account_migrate_pq_evaluator : public evaluator<account_migrate_pq_evaluator>
+{
+public:
+   typedef account_migrate_pq_operation operation_type;
+
+   void_result do_evaluate( const account_migrate_pq_operation& o );
+   void_result do_apply( const account_migrate_pq_operation& o );
+
+   const account_object* acnt;
+};
+
 } } // graphene::chain

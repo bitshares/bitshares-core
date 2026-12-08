@@ -434,4 +434,47 @@ void_result account_upgrade_evaluator::do_apply(const account_upgrade_evaluator:
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to upgrade account '${a}'", ("a",o.account_to_upgrade(db()).name) ) }
 
+void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_operation& o )
+{ try {
+   database& d = db();
+
+   acnt = &d.get( o.account );
+   FC_ASSERT( acnt != nullptr, "Account does not exist" );
+
+   // Verify the account has authority to make this change
+   if( o.owner )
+   {
+      // Changing owner authority requires owner signature
+      FC_ASSERT( d.check_authority( *o.owner ), "Missing owner authority" );
+   }
+   if( o.active )
+   {
+      // Changing active authority requires active or owner signature
+      FC_ASSERT( d.check_authority( *o.active ), "Missing active authority" );
+   }
+   if( o.new_memo_key )
+   {
+      // Changing memo key requires active signature
+      FC_ASSERT( d.check_authority( *o.active ), "Missing active authority" );
+   }
+
+   return {};
+} FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
+
+void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_operation& o )
+{ try {
+   database& d = db();
+
+   d.modify( *acnt, [&]( account_object& a ) {
+      if( o.owner )
+         a.owner = *o.owner;
+      if( o.active )
+         a.active = *o.active;
+      if( o.new_memo_key )
+         a.options.memo_key = *o.new_memo_key;
+   });
+
+   return {};
+} FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
+
 } } // graphene::chain

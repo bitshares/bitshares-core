@@ -176,6 +176,45 @@ namespace graphene { namespace protocol {
    };
 
    /**
+    * @brief Atomically migrate an account's owner, active, and memo keys to PQ variants.
+    *
+    * This operation updates all three authorities plus the memo key in a single transaction,
+    * reducing cost and coordination during the PQ migration. It is submittable as a proposal
+    * for multisig accounts. Weights and thresholds are unchanged; mixed classical/PQ
+    * authorities are valid during the transition.
+    */
+   struct account_migrate_pq_operation : public base_operation
+   {
+      struct fee_params_t
+      {
+         share_type fee             = 100 * GRAPHENE_BLOCKCHAIN_PRECISION;
+         uint32_t   price_per_kbyte = GRAPHENE_BLOCKCHAIN_PRECISION;
+      };
+
+      asset fee;
+      account_id_type account;
+
+      /// New owner authority (may contain PQ key variants).
+      optional<authority> owner;
+      /// New active authority (may contain PQ key variants).
+      optional<authority> active;
+      /// New memo key (may be PQ variant).
+      optional<public_key_type> new_memo_key;
+
+      account_id_type fee_payer()const { return account; }
+      void       validate()const;
+      share_type calculate_fee( const fee_params_t& k )const;
+
+      bool is_owner_update()const { return owner.valid(); }
+
+      void get_required_owner_authorities( flat_set<account_id_type>& a )const
+      { if( is_owner_update() ) a.insert( account ); }
+
+      void get_required_active_authorities( flat_set<account_id_type>& a )const
+      { if( !is_owner_update() ) a.insert( account ); }
+   };
+
+   /**
     * @brief This operation is used to whitelist and blacklist accounts, primarily for transacting in whitelisted assets
     * @ingroup operations
     *
@@ -295,6 +334,10 @@ FC_REFLECT(graphene::protocol::account_update_operation::ext, (null_ext)(owner_s
 FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_update_operation::ext>)
 FC_REFLECT( graphene::protocol::account_update_operation,
             (fee)(account)(owner)(active)(new_options)(extensions)
+          )
+
+FC_REFLECT( graphene::protocol::account_migrate_pq_operation,
+            (fee)(account)(owner)(active)(new_memo_key)
           )
 
 FC_REFLECT( graphene::protocol::account_upgrade_operation,
