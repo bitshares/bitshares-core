@@ -13,7 +13,7 @@ one, as the plan's §9.1 requires.
 | [PQ-C](bsip-pq-c.md) | Authority-change delays and history anchor | Protocol | HF-PQ1 |
 | [PQ-C-1](bsip-pq-c-state-hash.md) | Canonical state hash for the history anchor (companion to PQ-C) | Protocol | HF-PQ1 |
 | [PQ-D](bsip-pq-d.md) | Account security: recovery, contest, guardians, sentinels, vault, light profile | Protocol | HF-PQ1b |
-| [PQ-E](bsip-pq-e.md) | Memo v2 with a hybrid KEM, and HTLC v2 | Protocol | HF-PQ1b |
+| [PQ-E](bsip-pq-e.md) | Memo v2 with a hybrid KEM, HTLC v2, and an on-chain key registry | Protocol | HF-PQ1b |
 | [PQ-F](bsip-pq-f.md) | Requiring post-quantum authorities and the ECDSA sunset | Protocol | HF-PQ2 / HF-PQ3 |
 
 Status of all drafts: **Draft, not yet submitted.** BSIP numbers are assigned by the BSIP

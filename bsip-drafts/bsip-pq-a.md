@@ -203,8 +203,10 @@ enforced yet.
 
 - **Commitments instead of full keys:** keep the 33-byte `public_key_type` and avoid
   touching every index and API. The full key is revealed only in signatures.
-- **No key registry:** an on-chain registry would save about 2 kB per transaction (~13 %)
-  but adds state, fees and code. It is deferred until throughput measurements demand it.
+- **No key registry in HF-PQ1:** the full public key travels with every signature. The load
+  test (plan §7.4) showed that the key is 37 % of a light transfer. The registry is
+  therefore specified for HF-PQ1b in BSIP PQ-E §6. It uses the `extensions` field of
+  `pq_signature`, which HF-PQ1 keeps empty.
 - **Segregated signatures:** without them signatures can never be pruned, and PQ signatures
   are large.
 - **Two verifiers, no halt:** a verifier bug becomes visible as a disagreement and costs at

@@ -5,6 +5,17 @@ and who can decide. Tasks are listed in `TASKS.md`.
 
 ## Decisions needed
 
+- **Light profile as the default for active authorities** (plan §7.4, "Making transfers
+  lighter"). A light transfer is 5.3 kB, a dual one 13.2 kB: with the light profile as the
+  default, blocks carry 2.5 times as many transfers. Day-to-day spending then rests on one
+  algorithm family until a canary or a hardfork reacts. The owner stays dual-family, and the
+  recovery commitment is mandatory. Needed: a decision by the committee and the wallet
+  developers on the default, and on which accounts should keep dual active authorities
+  (e.g. above a balance, or vault accounts).
+- **Fee for the on-chain key registry** (`pq_key_register_fee`, PQ-E §6, task 8). It pays
+  for permanent state of about 2 kB per key. Needed: a value from the committee. The code
+  takes it as a chain parameter.
+
 - **Fee discount for upgrading** (plan §9, Phase 4; §8.5 "fee incentives"). The plan names
   a fee discount for accounts that migrate, but it fixes neither the size, the duration,
   the operations it applies to, nor whether it is a consensus rule or a committee fee
@@ -39,7 +50,9 @@ and who can decide. Tasks are listed in `TASKS.md`.
 - Real release keys for the compiled-in checkpoint key list (`programs/pq_release_tool`).
 - OSS-Fuzz: a maintainer contact in `bitshares-fc/oss-fuzz/project.yaml`, then acceptance by
   the OSS-Fuzz team.
-- FN-DSA (FIPS 206 is not final) and HQC (no FIPS 207 draft published yet).
+- FN-DSA (FIPS 206 is not final) and HQC (no FIPS 207 draft published yet). FN-DSA-512 would
+  bring a light transfer with the key registry to about 0.7 kB (plan §7.4), so it is worth
+  adding as a new scheme id once FIPS 206 is final.
 - Wallet alerts for owner changes and recoveries (plan §8.2) belong in the GUI wallets,
   which are not part of these repositories. The CLI wallet already shows the state
   (`pq_get_pending_changes`).

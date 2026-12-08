@@ -1,5 +1,5 @@
     BSIP: TBD (PQ-E)
-    Title: Memo v2 with a hybrid KEM, and HTLC v2
+    Title: Memo v2 with a hybrid KEM, HTLC v2, and an on-chain key registry
     Authors: pi314x
     Status: Draft
     Type: Protocol
@@ -14,7 +14,9 @@ Memos today are encrypted with secp256k1-ECDH and AES. Everything recorded now b
 readable once a CRQC exists ("harvest now, decrypt later"). Memo v2 encrypts with a hybrid
 KEM that combines secp256k1-ECDH (until the sunset), ML-KEM-1024 (FIPS 203) and, once NIST
 publishes the standard, HQC-128. The result is secure as long as any one component holds.
-HTLC v2 restricts preimage hashes to 256-bit functions.
+HTLC v2 restricts preimage hashes to 256-bit functions. An on-chain registry of lattice
+public keys lets signatures refer to a registered key instead of carrying it, which makes a
+light-profile transfer about a third smaller.
 
 # Motivation
 
@@ -24,6 +26,9 @@ HTLC v2 restricts preimage hashes to 256-bit functions.
   scalar (measured in bitshares-fc's `pq_timing_test`); v2 uses a constant-time ladder.
 - HTLC v1 allows `ripemd160` and `hash160` (160 bits), which give only 80 bits against
   quantum collision search.
+- Every PQ signature carries its full public key (BSIP PQ-A section 4). For ML-DSA-65 that
+  is 1,952 bytes, 37 % of a light-profile transfer. The block size load test (plan §7.4)
+  measured 5,311 bytes per light transfer and 13,206 bytes per dual transfer.
 
 # Specification
 
@@ -100,6 +105,38 @@ memo_data_v2 {
 Wallets MUST tell users plainly that every ECDH memo already on chain will become readable
 to whoever operates a CRQC, and SHOULD recommend sending sensitive data off chain.
 
+## 6. On-chain key registry
+
+- `pq_key_register_operation { asset fee; account_id_type payer; fc::pq::public_key key;
+  extensions_type extensions; }`. Anyone may register any key; the payer pays the fee.
+- Only lattice schemes are accepted (ML-DSA-65, ML-DSA-87; FN-DSA once added). SLH-DSA
+  public keys are 32–64 bytes, so a reference would save nothing. The key size MUST match
+  the scheme, and this is checked before anything is allocated.
+- The chain stores a `pq_key_object` (scheme, public key, commitment
+  `pq_commitment_key(key)`), with a unique index on the commitment. Registering a key that
+  is already registered fails.
+- Entries are permanent. Historical transactions that refer to a key must validate again
+  on replay, so a key can never be removed.
+- **Reference:** a `pq_signature` refers to a registered key with the extension
+  `key_ref = <33-byte commitment>`. Its `public_key` then carries only the scheme, with no
+  key bytes. The verifier loads the key by its commitment and checks that the scheme
+  matches. A signature with `key_ref` and key bytes at the same time is invalid.
+- A reference may only point to a key registered in an **earlier block** than the
+  transaction that uses it. The key is then fixed state when `database::precompute_parallel`
+  verifies signatures in worker threads, and when the mempool checks the transaction.
+  A reference to an unknown key makes the transaction invalid. Because it depends on chain
+  state, it is not a cryptographic failure, and peers are not disconnected for it (plan
+  §6.7).
+- The transaction id and the v2 signature digest do not cover signatures. A reference
+  therefore changes neither, and wallets can choose per signature whether to send the key
+  or a reference.
+- **Fee:** chain parameter `pq_key_register_fee` (`chain_parameters::ext`), charged per
+  registration. It pays for permanent state, so it SHOULD be clearly higher than the fee
+  for carrying the key once in a transaction. The value is a committee decision.
+- **Size effect:** a reference costs 33 bytes plus the extension tag instead of 1,952
+  bytes. A light transfer drops from 5,311 to about 3,390 bytes (−36 %), and a dual
+  transfer from 13,206 to about 11,290 bytes (−15 %).
+
 # Rationale
 
 - **Hybrid:** ECDH protects against an implementation or design flaw in ML-KEM in the
@@ -109,6 +146,14 @@ to whoever operates a CRQC, and SHOULD recommend sending sensitive data off chai
   provides category 5. HQC-256 would add about 20 kB to every memo.
 - **Recipient commitment in `info`:** binds the key to the intended recipient and the exact
   ciphertexts, so components cannot be swapped or stripped (downgrade protection).
+- **Key registry by commitment, not by object id:** the commitment is already what
+  authorities contain. It is independent of object numbering and needs no extra lookup to
+  match the authority. It costs about 30 bytes more than an object id.
+- **Registered keys only from an earlier block:** this keeps signature verification free of
+  same-block ordering, so blocks can still be pre-verified in parallel.
+- **Why not earlier:** PQ-A deferred the registry under the complexity budget until
+  measurements demanded it. The load test showed that the public key is over a third of a
+  light transfer.
 
 # Backwards compatibility
 
@@ -124,6 +169,11 @@ HF-PQ2.
   overlong varint, modified tag, modified AAD.
 - Fuzz targets: `fuzz_hybrid_open`, `fuzz_mlkem_decaps_diff`, `fuzz_pq_unpack`.
 - HTLC v2: v1 hash types rejected after HF-PQ2.
+- Key registry: registration before, at and after the hardfork; duplicate key; SLH-DSA and
+  wrong-size keys rejected; a reference to a key registered in the same block rejected and
+  accepted one block later; `key_ref` together with key bytes rejected; unknown reference
+  rejected without disconnecting the peer; replay of a chain that uses references;
+  parallel pre-verification with references; fuzz target for the new extension.
 
 # Reference implementation status
 
@@ -150,6 +200,8 @@ Section 4 (HTLC v2):
 - CLI wallet `htlc_create` accepts the algorithm name `SHA3-256`. `pq_issue_asset` and
   `pq_htlc_create` attach a memo v2, and `pq_read_memo` reads it.
 - Tests: `chain_test/pq_memo_tests/htlc_v2_sha3_256` and `pq_sunset_tests/memo_and_htlc_rules`.
+
+Section 6 (key registry): not implemented yet (`TASKS.md`, task 8).
 
 # Copyright
 

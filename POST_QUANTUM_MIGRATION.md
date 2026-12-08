@@ -268,7 +268,7 @@ struct pq_signature {
    uint8_t            scheme;       // enum, see fc::pq::scheme
    std::vector<char>  public_key;   // full key; hashed and matched against the commitment
    std::vector<char>  signature;
-   extensions_type    extensions;   // room for a key reference if a registry is ever added (§6.4)
+   extensions_type    extensions;   // key reference to the on-chain registry (§6.4)
 };
 ```
 
@@ -428,10 +428,19 @@ SHA3-256 preimage resistance at the same time.
   the history anchor and the checkpoints instead of checking every signature itself. The
   plan requires at least 5 independent public archive nodes (operated by witnesses, paid
   via a worker proposal). Full verification from genesis stays possible for anyone.
-- `pq_key_register_operation`: **deferred**, implemented only if measured throughput
-  demands it. It would save about 2 kB per transaction (~13 %) at the cost of extra
-  state, fees and code. Under the complexity budget (principle 10) that is not worth it
-  up front.
+- **On-chain key registry (`pq_key_register_operation`, HF-PQ1b, BSIP PQ-E §6).** First
+  deferred under the complexity budget (principle 10) until measurements demanded it. The
+  load test (§7.4) now provides them, and the registry is planned. An ML-DSA public key
+  (1,952 bytes for ML-DSA-65) is registered once. Signatures then refer to it by its
+  33-byte commitment instead of carrying the full key:
+  - Light transfer: 5,311 → ~3,390 bytes (−36 %); a 2 MiB block holds ~610 instead of 393.
+  - Dual transfer: 13,206 → ~11,290 bytes (−15 %); the SLH-DSA signature dominates.
+  - Only lattice keys are registered. SLH-DSA public keys are 32–64 bytes, so a reference
+    would save nothing.
+  - Entries are permanent. Historical transactions that refer to a key must validate again
+    on replay. The registration fee (`pq_key_register_fee`) pays for the permanent state.
+  - A reference may only point to a key registered in an earlier block. The key is then
+    fixed state when the parallel pre-verification runs (§7.4).
 
 ### 6.5 History protection (long-range attacks)
 
@@ -726,6 +735,22 @@ What this run shows, to be confirmed on the reference hardware:
 - Signing a dual transaction costs ~0.5 s on one core (SLH-DSA-SHA2-128s). This is a wallet
   cost, not a node cost.
 
+**Making transfers lighter.** Signatures and public keys are over 99 % of a post-quantum
+transfer. Compression does not help, because they are close to random, and there is no
+standardized aggregation of post-quantum signatures. Decided after the load test:
+
+| Measure | Effect on a light transfer | Status |
+|---|---|---|
+| Batching: many operations under one signature set | ~50 bytes per transfer at 100 transfers | Works today; wallets and exchanges should use it (§8.2) |
+| On-chain key registry (§6.4) | 5.3 → ~3.4 kB | Planned for HF-PQ1b (BSIP PQ-E §6) |
+| Light profile as the default for active authorities | 13.2 → 5.3 kB compared with dual | Open decision (`BLOCKERS.md`) |
+| FN-DSA-512 (FIPS 206) for the lattice half | ~0.7 kB together with the registry | Once FIPS 206 is final; added as a new scheme id |
+| Pruning hardfork (signatures behind a merkle root) | Storage only, not bandwidth | Considered with the 8 MiB step |
+
+Ruled out: ML-DSA-44 (below the chosen security level) and stateful hash-based signatures
+(XMSS/LMS, SP 800-208). A stateful key breaks if a state is ever reused, for example from a
+wallet restored from a backup.
+
 ## 8. Operational security
 
 ### 8.1 Witnesses and committee
@@ -742,6 +767,12 @@ What this run shows, to be confirmed on the reference hardware:
 ### 8.2 Users, exchanges, gateways
 - PQ-capable hardware wallets for owner and recovery keys; recovery key generated and
   stored offline.
+- Exchanges, gateways and other high-volume senders **batch** payouts. One v2 transaction
+  can carry many operations under one signature set. At 100 transfers per transaction, the
+  ~13 kB of a dual signature set becomes ~130 bytes per transfer. The CLI wallet supports
+  this through the transaction builder (`begin_builder_transaction`,
+  `add_operation_to_builder_transaction`, `pq_sign_builder_transaction_v2`). Integration
+  guides should show it.
 - Wallets show the pending-change and recovery status prominently and send alerts when an
   owner change or recovery starts (as a defence against AI phishing).
 - Official binaries and wallets are only distributed with signed releases (§7.3).
@@ -827,7 +858,7 @@ assets.
 | **1 — fc crypto layer** | Q2–Q4 2027 | — | `fc::pq`: ML-DSA, SLH-DSA (ML-KEM afterwards), dual verification, KATs, fuzzing, first audit. **Go/no-go:** audit findings closed. |
 | **2 — Non-consensus** | Q4 2027–Q1 2028 | — | Wallet: PQ keys, recovery key generation, offline signing; API support for commitments; P2P hybrid KEM (ECDH + ML-KEM) + dual node identity. |
 | **3 — HF-PQ1 "exit ECDSA" (minimal)** | H2 2028 | **HF** | Only what the ECDSA exit needs: PQ commitments in authorities; v2 transactions and blocks with segregated signatures; dual-family signatures for owner, active and witnesses (allowed, not yet required); `disabled_pq_schemes` with its hard limits; simple delays (owner change 30 d, active / memo / signing-key / custom-authority / withdraw-permission changes 48 h, cancellable by the owner) as hard floors; history anchor; cryptanalysis canaries; fee caps; no new blinding; new fee parameters. ECDSA still valid. **Go/no-go:** two external audits, 3 months of public testnet, emergency drills passed. |
-| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Account-security state machine (formally specified): recovery key (with confirmation against registrar backdoors), 48 h owner change with recovery co-sign, contest, dispute freeze, guardians, sentinels, vault accounts (delay everything), light profile. Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); HTLC v2; block size steps. Key registry only if throughput requires it. |
+| **3b — HF-PQ1b "complete"** | ≤ 12 months after HF-PQ1 | **HF** | Account-security state machine (formally specified): recovery key (with confirmation against registrar backdoors), 48 h owner change with recovery co-sign, contest, dispute freeze, guardians, sentinels, vault accounts (delay everything), light profile. Memo v2 (ECDH + ML-KEM-1024, plus HQC-128 once standardised); HTLC v2; block size steps; on-chain key registry (decided after the load test, §7.4). |
 | **4 — Migration** | from HF-PQ1 to 2030 | — | Witnesses and committee first, then gateways, exchanges and large holders, then everyone. Public dashboard of the share of stake under dual-family authorities with a recovery key. Fee discount for upgrading. |
 | **5 — HF-PQ2 "require"** | ≤ 2030 | **HF** | Dual-family (or light profile) authorities required for all new accounts, authority updates and witnesses; recovery commitment required; memo v2 only; withdrawal-only mode for blinded balances. |
 | **6 — HF-PQ3 "sunset"** | **by end of 2031** | **HF** | ECDSA / ECDH no longer accepted. ECDSA-only accounts are frozen (see §10). History before the anchor is accepted only via the anchor. Pending proposals with ECDSA approvals expire. |
@@ -1050,7 +1081,7 @@ One BSIP per independently reviewable piece:
 | PQ-B | Crypto-agility: `disabled_pq_schemes`, hard limits, fee caps, canaries | HF-PQ1 |
 | PQ-C | Simple delays and history anchor | HF-PQ1 |
 | PQ-D | Account security: recovery, contest, guardians, sentinels, vault, light profile | HF-PQ1b |
-| PQ-E | Memo v2 / hybrid KEM, HTLC v2 (key registry only if needed) | HF-PQ1b |
+| PQ-E | Memo v2 / hybrid KEM, HTLC v2, on-chain key registry | HF-PQ1b |
 | PQ-F | Require (HF-PQ2) and sunset (HF-PQ3) | HF-PQ2 / PQ3 |
 
 ### 9.2 Effort and schedule estimate (basis for the Phase 0 worker proposal)
