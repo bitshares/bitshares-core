@@ -64,6 +64,25 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
           );
       }
 
+      // BTS-PQ-1: Advisory warning for legacy secp256k1 authority usage after hard fork
+      if( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
+      {
+         const auto& from_auth = from_account.active;
+         bool from_has_pq = false;
+         for( const auto& ka : from_auth.key_auths )
+            if( ka.first.which() != 0 ) { from_has_pq = true; break; }
+         if( !from_has_pq )
+            wlog( "ADVISORY: Transfer from account '${a}' uses legacy secp256k1-only active authority "
+                  "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", from_account.name) );
+         const auto& to_auth = to_account.active;
+         bool to_has_pq = false;
+         for( const auto& ka : to_auth.key_auths )
+            if( ka.first.which() != 0 ) { to_has_pq = true; break; }
+         if( !to_has_pq )
+            wlog( "ADVISORY: Transfer to account '${a}' uses legacy secp256k1-only active authority "
+                  "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", to_account.name) );
+      }
+
       bool insufficient_balance = d.get_balance( from_account, asset_type ).amount >= op.amount.amount;
       FC_ASSERT( insufficient_balance,
                  "Insufficient Balance: ${balance}, unable to transfer '${total_transfer}' from account '${a}' to '${t}'", 
