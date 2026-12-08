@@ -164,7 +164,7 @@ bool wallet_api::copy_wallet_file( const string& destination_filename )const
    return my->copy_wallet_file(destination_filename);
 }
 
-optional<signed_block_with_info> wallet_api::get_block(uint32_t num)const
+fc::optional<signed_block_with_info> wallet_api::get_block(uint32_t num)const
 {
    return my->_remote_db->get_block(num);
 }
@@ -442,8 +442,8 @@ vector<limit_order_object> wallet_api::get_account_limit_orders(
       const string& base,
       const string& quote,
       uint32_t limit,
-      const optional<limit_order_id_type>& ostart_id,
-      const optional<price>& ostart_price )const
+      const fc::optional<limit_order_id_type>& ostart_id,
+      const fc::optional<price>& ostart_price )const
 {
    return my->_remote_db->get_account_limit_orders(name_or_id, base, quote, limit, ostart_id, ostart_price);
 }
@@ -801,14 +801,14 @@ signed_transaction wallet_api::create_asset( const string& issuer,
                                              const string& symbol,
                                              uint8_t precision,
                                              const asset_options& common,
-                                             const optional<bitasset_options>& bitasset_opts,
+                                             const fc::optional<bitasset_options>& bitasset_opts,
                                              bool broadcast )const
 {
    return my->create_asset(issuer, symbol, precision, common, bitasset_opts, broadcast);
 }
 
 signed_transaction wallet_api::update_asset( const string& symbol,
-                                             const optional<string>& new_issuer,
+                                             const fc::optional<string>& new_issuer,
                                              const asset_options& new_options,
                                              bool broadcast /* = false */ )const
 {
@@ -994,7 +994,7 @@ signed_transaction wallet_api::vote_for_witness( const string& voting_account,
 }
 
 signed_transaction wallet_api::set_voting_proxy( const string& account_to_modify,
-                                                 const optional<string>& voting_account,
+                                                 const fc::optional<string>& voting_account,
                                                  bool broadcast /* = false */ )const
 {
    return my->set_voting_proxy(account_to_modify, voting_account, broadcast);
