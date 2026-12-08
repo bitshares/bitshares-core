@@ -24,7 +24,6 @@
 #pragma once
 
 #include <graphene/app/plugin.hpp>
-#include <graphene/chain/database.hpp>
 
 namespace graphene { namespace es_objects {
 

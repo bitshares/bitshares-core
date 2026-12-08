@@ -85,6 +85,10 @@
                                 // strongly at the value amount that is being hidden.
 
 namespace graphene { namespace wallet {
+
+using graphene::utilities::wif_to_key;
+using graphene::utilities::key_to_wif;
+
    fc::sha256 signed_message::digest()const
    {
       fc::stringstream to_sign;
@@ -148,9 +152,6 @@ namespace graphene { namespace wallet {
       result.pub_key = priv_key.get_public_key();
       return result;
    }
-}}
-
-namespace graphene { namespace wallet {
 
 wallet_api::wallet_api( const wallet_data& initial_data, const fc::api<login_api>& rapi )
    : my( std::make_unique<detail::wallet_api_impl>(*this, initial_data, rapi) )

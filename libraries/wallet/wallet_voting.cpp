@@ -30,6 +30,8 @@
 
 namespace graphene { namespace wallet { namespace detail {
 
+using graphene::utilities::key_to_wif;
+
    template<typename WorkerInit>
    static WorkerInit _create_worker_initializer( const variant& worker_settings )
    {

@@ -26,76 +26,16 @@
 #include <string>
 #include <vector>
 
-#include <curl/curl.h>
-
 #include <fc/variant_object.hpp>
 
 namespace graphene { namespace utilities {
 
-class curl_wrapper
-{
-public:
-   curl_wrapper();
-
-   // Note: the numbers are used in the request() function. If we need to update or add, please check the function
-   enum class http_request_method
-   {
-      HTTP_GET     = 0,
-      HTTP_POST    = 1,
-      HTTP_HEAD    = 2,
-      HTTP_PUT     = 3,
-      HTTP_DELETE  = 4,
-      HTTP_PATCH   = 5,
-      HTTP_OPTIONS = 6
-   };
-
-   struct http_response_code
-   {
-      static constexpr uint16_t HTTP_200 = 200;
-      static constexpr uint16_t HTTP_401 = 401;
-      static constexpr uint16_t HTTP_413 = 413;
-   };
-
-   struct http_response
-   {
-      uint16_t    code;
-      std::string content;
-      bool is_200() const; ///< @return if @ref code is 200
-   };
-
-   http_response request( http_request_method method,
-                          const std::string& url,
-                          const std::string& auth,
-                          const std::string& query ) const;
-
-   http_response get( const std::string& url, const std::string& auth ) const;
-   http_response del( const std::string& url, const std::string& auth ) const;
-   http_response post( const std::string& url, const std::string& auth, const std::string& query ) const;
-   http_response put( const std::string& url, const std::string& auth, const std::string& query ) const;
-
-private:
-
-   static CURL* init_curl();
-   static curl_slist* init_request_headers();
-
-   struct curl_deleter
-   {
-      void operator()( CURL* p_curl ) const;
-   };
-
-   struct curl_slist_deleter
-   {
-      void operator()( curl_slist* slist ) const;
-   };
-
-   std::unique_ptr<CURL, curl_deleter> curl { init_curl() };
-   std::unique_ptr<curl_slist, curl_slist_deleter> request_headers { init_request_headers() };
-};
+   namespace detail { class es_client_impl; }
 
 class es_client
 {
 public:
-   es_client( const std::string& p_base_url, const std::string& p_auth ) : base_url(p_base_url), auth(p_auth) {}
+   es_client( const std::string& p_base_url, const std::string& p_auth );
 
    bool check_status() const;
    std::string get_version() const;
@@ -111,7 +51,7 @@ public:
 private:
    std::string base_url;
    std::string auth;
-   curl_wrapper curl;
+   std::shared_ptr<detail::es_client_impl> my;
 };
 
 std::vector<std::string> createBulk(const fc::mutable_variant_object& bulk_header, std::string&& data);
