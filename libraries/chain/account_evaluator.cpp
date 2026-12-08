@@ -441,24 +441,25 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    acnt = &d.get( o.account );
    FC_ASSERT( acnt != nullptr, "Account does not exist" );
 
-   // Verify the account has authority to make this change
+   // Validate authority structure (signature checking happens at verify_authority level)
    if( o.owner )
    {
-      // Changing owner authority requires owner signature
-      FC_ASSERT( d.check_authority( *o.owner ), "Missing owner authority" );
+      FC_ASSERT( o.owner->num_auths() != 0, "Owner authority cannot be empty" );
+      FC_ASSERT( o.owner->address_auths.size() == 0, "Address auths not supported" );
+      FC_ASSERT( !o.owner->is_impossible(), "Owner authority threshold impossible to reach" );
    }
    if( o.active )
    {
-      // Changing active authority requires active or owner signature
-      FC_ASSERT( d.check_authority( *o.active ), "Missing active authority" );
+      FC_ASSERT( o.active->num_auths() != 0, "Active authority cannot be empty" );
+      FC_ASSERT( o.active->address_auths.size() == 0, "Address auths not supported" );
+      FC_ASSERT( !o.active->is_impossible(), "Active authority threshold impossible to reach" );
    }
    if( o.new_memo_key )
    {
-      // Changing memo key requires active signature
-      FC_ASSERT( d.check_authority( *o.active ), "Missing active authority" );
+      // Memo key change requires active authority (checked at verify_authority)
    }
 
-   return {};
+    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
 
 void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_operation& o )

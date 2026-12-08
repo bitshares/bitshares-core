@@ -26,6 +26,8 @@
 #include <graphene/protocol/fee_schedule.hpp>
 #include <fc/io/raw.hpp>
 #include <algorithm>
+#include <cstring>
+#include <fc/crypto/hybrid.hpp>
 
 namespace graphene { namespace protocol {
    digest_type block_header::digest()const
@@ -53,7 +55,25 @@ namespace graphene { namespace protocol {
    const fc::ecc::public_key& signed_block_header::signee()const
    {
       if( !_signee.valid() )
-         _signee = fc::ecc::public_key( witness_signature, digest(), true/*enforce canonical*/ );
+      {
+         auto d = digest();
+         if( witness_signature.which() == 0 )
+         {
+            const auto& compact_sig = witness_signature.get< fc::ecc::compact_signature >();
+            _signee = fc::ecc::public_key( compact_sig, d, true );
+         }
+         else if( witness_signature.which() == 1 )
+         {
+            const auto& hybrid_sig = witness_signature.get< fc::hybrid_signature >();
+            auto classical = hybrid_sig.classical_signature();
+            if( classical.size() == 65 )
+            {
+               fc::ecc::compact_signature compact_sig;
+               memcpy( compact_sig.data(), classical.data(), 65 );
+               _signee = fc::ecc::public_key( compact_sig, d, true );
+            }
+         }
+      }
       return _signee;
    }
 

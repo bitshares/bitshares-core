@@ -340,6 +340,8 @@ FC_REFLECT( graphene::protocol::account_migrate_pq_operation,
             (fee)(account)(owner)(active)(new_memo_key)
           )
 
+FC_REFLECT( graphene::protocol::account_migrate_pq_operation::fee_params_t, (fee)(price_per_kbyte) )
+
 FC_REFLECT( graphene::protocol::account_upgrade_operation,
             (fee)(account_to_upgrade)(upgrade_to_lifetime_member)(extensions) )
 

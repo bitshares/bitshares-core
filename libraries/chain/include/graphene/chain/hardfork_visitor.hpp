@@ -69,6 +69,9 @@ struct hardfork_visitor {
                                                 protocol::credit_deal_expired_operation >;
    using credit_deal_update_op = fc::typelist::list< protocol::credit_deal_update_operation >;
 
+   /// PQ operations available immediately (not hardfork-gated)
+   using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation >;
+
    fc::time_point_sec now;
 
    /// @note using head block time for all operations
@@ -103,6 +106,9 @@ struct hardfork_visitor {
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<liquidity_pool_update_op, Op>(), bool>
    visit() { return HARDFORK_CORE_2604_PASSED(now); }
+   template<typename Op>
+   std::enable_if_t<fc::typelist::contains<pq_ops, Op>(), bool>
+   visit() { return true; }
    /// @}
 
    /// typelist::runtime::dispatch adaptor

@@ -29,6 +29,8 @@
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
 
+#include <cstring>
+#include <fc/crypto/hybrid.hpp>
 #include <fc/io/raw.hpp>
 
 namespace graphene { namespace protocol {
@@ -353,10 +355,34 @@ const flat_set<public_key_type>& signed_transaction::get_signature_keys( const c
    flat_set<public_key_type> result;
    for( const auto&  sig : signatures )
    {
-      GRAPHENE_ASSERT(
-         result.insert( fc::ecc::public_key(sig,d) ).second,
-            tx_duplicate_sig,
-            "Duplicate Signature detected" );
+      // Handle variant signature types:
+      //   tag 0 = compact_signature (legacy secp256k1) - recover public key directly
+      //   tag 1 = hybrid_signature (classical + ML-DSA-87) - recover from classical leg
+      // ML-DSA has no public-key recovery; during hybrid transition the classical
+      // leg provides key recovery. Post-transition, key resolution must come from
+      // account authorities instead of signature recovery.
+      if( sig.which() == 0 )
+      {
+         const auto& compact_sig = sig.get< fc::ecc::compact_signature >();
+         GRAPHENE_ASSERT(
+            result.insert( fc::ecc::public_key( compact_sig, d ) ).second,
+               tx_duplicate_sig,
+               "Duplicate Signature detected" );
+      }
+      else if( sig.which() == 1 )
+      {
+         const auto& hybrid_sig = sig.get< fc::hybrid_signature >();
+         auto classical = hybrid_sig.classical_signature();
+         if( classical.size() == 65 )
+         {
+            fc::ecc::compact_signature compact_sig;
+            memcpy( compact_sig.data(), classical.data(), 65 );
+            GRAPHENE_ASSERT(
+               result.insert( fc::ecc::public_key( compact_sig, d ) ).second,
+                  tx_duplicate_sig,
+                  "Duplicate Signature detected" );
+         }
+      }
    }
    _signees = std::move( result );
    return _signees;
