@@ -349,6 +349,17 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
 } FC_CAPTURE_AND_RETHROW( (rejected_custom_auths)(ops)(sigs) ) }
 
 
+bool signed_transaction::has_only_legacy_signatures() const
+{
+   for( const auto& sig : signatures )
+   {
+      if( sig.which() != 0 ) // tag 0 = compact_signature (legacy secp256k1)
+         return false;
+   }
+   return true;
+}
+
+
 const flat_set<public_key_type>& signed_transaction::get_signature_keys( const chain_id_type& chain_id )const
 { try {
    auto d = sig_digest( chain_id );

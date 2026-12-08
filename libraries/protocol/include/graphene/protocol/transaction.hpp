@@ -213,6 +213,13 @@ namespace graphene { namespace protocol {
        */
       virtual const flat_set<public_key_type>& get_signature_keys( const chain_id_type& chain_id )const;
 
+      /** @brief Check if all signatures are legacy secp256k1 compact signatures (tag 0).
+       *  @return true if all signatures are legacy, false if any signature is PQ (tag >= 1).
+       *  @note Used for fork-gated sunset guard: after HARDFORK_BTS_PQ_1_TIME,
+       *  transactions with only legacy signatures should be rejected.
+       */
+      bool has_only_legacy_signatures() const;
+
       /** Signatures */
       vector<signature_type> signatures;
 

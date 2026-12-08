@@ -726,6 +726,17 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
       trx.verify_authority(chain_id, get_active, get_owner, get_custom, allow_non_immediate_owner,
                            MUST_IGNORE_CUSTOM_OP_REQD_AUTHS(head_block_time()),
                            get_global_properties().parameters.max_authority_depth);
+
+      // Fork-gated sunset guard: reject legacy-only signature transactions after
+      // HARDFORK_BTS_PQ_1_TIME activates. Transactions must include at least one
+      // PQ signature (ML-DSA-87 or hybrid) to be valid after the fork.
+      if( head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
+      {
+         if( trx.has_only_legacy_signatures() )
+            FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
+                                "Legacy-only secp256k1 signatures rejected after PQ hard fork activation. "
+                                "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
+      }
    }
 
    //Skip all manner of expiration and TaPoS checking if we're on block 1; It's impossible that the transaction is

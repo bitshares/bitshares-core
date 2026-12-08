@@ -50,6 +50,8 @@ FC_IMPLEMENT_DERIVED_EXCEPTION( tx_duplicate_sig,           transaction_exceptio
 FC_IMPLEMENT_DERIVED_EXCEPTION( invalid_committee_approval, transaction_exception, 4010006,
                                 "committee account cannot directly approve transaction" )
 FC_IMPLEMENT_DERIVED_EXCEPTION( insufficient_fee,           transaction_exception, 4010007, "insufficient fee" )
+FC_IMPLEMENT_DERIVED_EXCEPTION( tx_legacy_sig_rejected,     transaction_exception, 4010008,
+                                "legacy-only secp256k1 signatures rejected after PQ hard fork activation" )
 
 } } // graphene::protocol
 
