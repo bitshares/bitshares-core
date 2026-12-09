@@ -20,6 +20,7 @@
 #include "../common/database_fixture.hpp"
 #include <fstream>
 #include <iostream>
+#include <iterator>
 
 using namespace graphene::chain;
 using namespace graphene::chain::test;
@@ -59,7 +60,8 @@ BOOST_AUTO_TEST_CASE( wire_case_1_legacy_transfer )
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::transfer_operation >( packed );
-   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), fc::raw::pack( unpacked ).begin(), fc::raw::pack( unpacked ).end() );
+   auto repacked = fc::raw::pack( unpacked );
+   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), repacked.begin(), repacked.end() );
 }
 
 // Case 2: legacy account_create operation serialization round-trip
@@ -77,7 +79,8 @@ BOOST_AUTO_TEST_CASE( wire_case_2_legacy_account_create )
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::account_create_operation >( packed );
-   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), fc::raw::pack( unpacked ).begin(), fc::raw::pack( unpacked ).end() );
+   auto repacked = fc::raw::pack( unpacked );
+   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), repacked.begin(), repacked.end() );
 }
 
 // Case 7: PQ public key ML-DSA-87 serialization round-trip
@@ -144,7 +147,8 @@ BOOST_AUTO_TEST_CASE( wire_case_9_account_migrate_pq )
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::account_migrate_pq_operation >( packed );
-   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), fc::raw::pack( unpacked ).begin(), fc::raw::pack( unpacked ).end() );
+   auto repacked = fc::raw::pack( unpacked );
+   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), repacked.begin(), repacked.end() );
    BOOST_CHECK( unpacked.new_memo_key.valid() );
 }
 
@@ -160,8 +164,16 @@ BOOST_AUTO_TEST_CASE( wire_case_11_authority_with_pq_key_auths )
    graphene::protocol::pq_public_key_type pq_key;
    pq_key._tag = 0;
    pq_key._data.assign( 2592, 0x42 );
-   auth.pq_key_auths.value[ pq_key ] = c.get<int>( "fields.pq_key_auths.0.1" );
+   auto& pq_auths = c.get_child( "fields.pq_key_auths" );
+   BOOST_REQUIRE( !pq_auths.empty() );
+   auto& first_auth = pq_auths.begin()->second;
+   auto weight_it = first_auth.begin();
+   BOOST_REQUIRE( weight_it != first_auth.end() );
+   std::advance( weight_it, 1 );
+   BOOST_REQUIRE( weight_it != first_auth.end() );
+   auth.pq_key_auths.value[ pq_key ] = weight_it->second.get_value<int>();
 
+   fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
    auto packed = fc::raw::pack( auth );
    auto unpacked = fc::raw::unpack< graphene::protocol::authority >( packed );
    BOOST_CHECK( auth == unpacked );
@@ -178,9 +190,12 @@ BOOST_AUTO_TEST_CASE( wire_case_12_transaction_with_pq_signatures )
    tx.ref_block_prefix = c.get<uint32_t>( "fields.ref_block_prefix" );
 
    graphene::protocol::pq_signature_type pq_sig;
-   pq_sig._tag = c.get<int>( "fields.pq_signatures.0.tag" );
-   pq_sig._key_ref = fc::sha256( c.get<std::string>( "fields.pq_signatures.0.key_ref" ) );
-   std::string hex = c.get<std::string>( "fields.pq_signatures.0.sig" );
+   auto& pq_sigs = c.get_child( "fields.pq_signatures" );
+   BOOST_REQUIRE( !pq_sigs.empty() );
+   auto& sig_node = pq_sigs.begin()->second;
+   pq_sig._tag = sig_node.get<int>( "tag" );
+   pq_sig._key_ref = fc::sha256( sig_node.get<std::string>( "key_ref" ) );
+   std::string hex = sig_node.get<std::string>( "sig" );
    std::vector<char> sig_data;
    for ( size_t i = 0; i < hex.size(); i += 2 )
       sig_data.push_back( static_cast<char>( std::stoul( hex.substr( i, 2 ), nullptr, 16 ) ) );
@@ -260,7 +275,7 @@ BOOST_AUTO_TEST_CASE( transaction_id_is_keyed_by_format )
       fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
       graphene::protocol::pq_signature_type pq_sig;
       pq_sig._tag = 0;
-      pq_sig._key_ref = fc::sha256( "test" );
+      pq_sig._key_ref = fc::sha256::hash( "test" );
       pq_sig._sig.assign( 4627, 0x42 );
       tx.pq_signatures.value.push_back( pq_sig );
       auto current_id = tx.id();
@@ -512,6 +527,7 @@ BOOST_AUTO_TEST_CASE( fork3_balance_claim_disabled_after_activation )
    // Advance time to PQ hard fork activation
    generate_blocks( fc::time_point_sec( 1893456000 ) );
    generate_block();
+   set_expiration( db, trx );
 
    // Create an account and fund it
    ACTORS((alice));
@@ -537,6 +553,7 @@ BOOST_AUTO_TEST_CASE( fork3_confidential_ops_disabled_after_activation )
    // Advance time to PQ hard fork activation
    generate_blocks( fc::time_point_sec( 1893456000 ) );
    generate_block();
+   set_expiration( db, trx );
 
    // Create an account
    ACTORS((alice));
