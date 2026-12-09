@@ -3,18 +3,26 @@
 #include <boost/property_tree/ptree.hpp>
 #include <fc/io/raw.hpp>
 #include <fc/io/json.hpp>
+#include <fc/crypto/sha256.hpp>
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/transaction.hpp>
 #include <graphene/protocol/block.hpp>
 #include <graphene/protocol/authority.hpp>
 #include <graphene/protocol/account.hpp>
+#include <graphene/protocol/balance.hpp>
 #include <graphene/protocol/memo.hpp>
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/pq_key.hpp>
 #include <graphene/protocol/chain_parameters.hpp>
+#include <graphene/protocol/committee_member.hpp>
+#include <graphene/protocol/confidential.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include "../common/database_fixture.hpp"
 #include <fstream>
 #include <iostream>
+
+using namespace graphene::chain;
+using namespace graphene::chain::test;
 
 BOOST_AUTO_TEST_SUITE( wire_corpus_tests )
 
@@ -491,5 +499,79 @@ BOOST_AUTO_TEST_CASE( fork3_disabled_pq_schemes_can_disable_some )
    BOOST_CHECK_EQUAL( params.get_disabled_pq_schemes(), 0x04u );
    params.validate();
 }
+
+//------------------------------------------------------------------------------
+// Fork 3 enforcement tests — evaluator behavior after HARDFORK_BTS_PQ_1_TIME
+//------------------------------------------------------------------------------
+
+BOOST_FIXTURE_TEST_SUITE( fork3_enforcement_tests, database_fixture )
+
+// balance_claim is rejected after HARDFORK_BTS_PQ_1_TIME
+BOOST_AUTO_TEST_CASE( fork3_balance_claim_disabled_after_activation )
+{
+   // Advance time to PQ hard fork activation
+   generate_blocks( fc::time_point_sec( 1893456000 ) );
+   generate_block();
+
+   // Create an account and fund it
+   ACTORS((alice));
+   fund( alice, asset( 100000000 ) );
+
+   // balance_claim should be rejected after activation
+   balance_claim_operation op;
+   op.fee = asset( 0 );
+   op.deposit_to_account = alice_id;
+   op.balance_to_claim = balance_id_type();
+   op.balance_owner_key = public_key_type();
+   op.total_claimed = asset( 0 );
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   set_expiration( db, trx );
+   BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
+}
+
+// confidential operations are rejected after HARDFORK_BTS_PQ_1_TIME
+BOOST_AUTO_TEST_CASE( fork3_confidential_ops_disabled_after_activation )
+{
+   // Advance time to PQ hard fork activation
+   generate_blocks( fc::time_point_sec( 1893456000 ) );
+   generate_block();
+
+   // Create an account
+   ACTORS((alice));
+
+   // blind_transfer should be rejected after activation
+   blind_transfer_operation op;
+   op.fee = asset( 0 );
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   set_expiration( db, trx );
+   BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
+}
+
+// pq_emergency_sunset one-way latch cannot be cleared
+BOOST_AUTO_TEST_CASE( fork3_emergency_sunset_cannot_be_cleared )
+{
+   graphene::protocol::chain_parameters params = db.get_global_properties().parameters;
+
+   // Set the sunset flag
+   params.extensions.value.pq_emergency_sunset = true;
+   params.validate();
+   BOOST_CHECK_EQUAL( params.get_pq_emergency_sunset(), true );
+
+   // Try to clear it via committee parameter update - should be rejected
+   committee_member_update_global_parameters_operation update_op;
+   update_op.new_parameters = params;
+   update_op.new_parameters.extensions.value.pq_emergency_sunset = false;
+
+   signed_transaction trx;
+   trx.operations.push_back( update_op );
+   set_expiration( db, trx );
+   BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
+}
+
+BOOST_AUTO_TEST_SUITE_END()
 
 BOOST_AUTO_TEST_SUITE_END()
