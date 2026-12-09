@@ -1,0 +1,116 @@
+#pragma once
+#include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/types.hpp>
+#include <fc/crypto/sha256.hpp>
+#include <fc/exception/exception.hpp>
+#include <cstdint>
+#include <vector>
+#include <set>
+#include <string>
+
+namespace graphene { namespace protocol {
+
+//------------------------------------------------------------------------------
+// BTS-PQ-1 Task 2.2: PQ Signature Store with Cheap Rejection
+//
+// A key-referenced PQ signature store that performs cheap rejection before
+// expensive signature verification. Enforces count cap, byte cap, tag
+// validity, exact length, and duplicate key_ref detection.
+//
+// Hybrid PQ-leg digest: SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
+// classical_sig || key_id)
+//------------------------------------------------------------------------------
+
+// Exception types for PQ signature store rejections.
+FC_DECLARE_DERIVED_EXCEPTION(
+   pq_signature_store_exception, fc::exception, 4050000 )
+FC_DECLARE_DERIVED_EXCEPTION(
+   pq_signature_over_length, pq_signature_store_exception, 4050001 )
+FC_DECLARE_DERIVED_EXCEPTION(
+   pq_signature_duplicate_key_ref, pq_signature_store_exception, 4050002 )
+FC_DECLARE_DERIVED_EXCEPTION(
+   pq_signature_invalid_tag, pq_signature_store_exception, 4050003 )
+FC_DECLARE_DERIVED_EXCEPTION(
+   pq_signature_count_exceeded, pq_signature_store_exception, 4050004 )
+FC_DECLARE_DERIVED_EXCEPTION(
+   pq_signature_byte_budget_exceeded, pq_signature_store_exception, 4050005 )
+
+//------------------------------------------------------------------------------
+// pq_signature_store
+//------------------------------------------------------------------------------
+class pq_signature_store
+{
+   public:
+      // Construction with budget limits.
+      pq_signature_store( uint32_t max_count = 10000,
+                          uint32_t max_bytes = 1000000 );
+
+      // Add a PQ signature envelope to the store. Performs cheap rejection
+      // checks before accepting: tag validity, exact length, count cap,
+      // byte cap, duplicate key_ref.
+      void add( const pq_signature_type& sig );
+
+      // Number of signatures in the store.
+      uint32_t size() const;
+
+      // Total bytes of all signature payloads (tag + key_ref + sig).
+      uint64_t total_bytes() const;
+
+      // Set of key references in the store.
+      const std::set<fc::sha256>& key_refs() const;
+
+      // All signatures in the store.
+      const std::vector<pq_signature_type>& signatures() const;
+
+      // Compute hybrid PQ-leg digest: SHA-256("BTS-PQ-HYBRID/v1" ||
+      // chain_id || tx_digest || classical_sig || key_id)
+      static fc::sha256 hybrid_leg_digest(
+         const fc::sha256& chain_id,
+         const fc::sha256& tx_digest,
+         const std::vector<char>& classical_sig,
+         const fc::sha256& key_ref );
+
+      // Check if a key_ref is already in the store.
+      bool has_key_ref( const fc::sha256& key_ref ) const;
+
+   private:
+      uint32_t _max_count;
+      uint64_t _max_bytes;
+      uint64_t _total_bytes;
+      std::vector<pq_signature_type> _sigs;
+      std::set<fc::sha256> _key_refs;
+
+      // Validate exact signature length for the given tag.
+      static uint32_t expected_sig_size( uint8_t tag );
+};
+
+//------------------------------------------------------------------------------
+// Inline implementations
+//------------------------------------------------------------------------------
+
+inline uint32_t pq_signature_store::size() const
+{
+   return static_cast<uint32_t>( _sigs.size() );
+}
+
+inline uint64_t pq_signature_store::total_bytes() const
+{
+   return _total_bytes;
+}
+
+inline const std::set<fc::sha256>& pq_signature_store::key_refs() const
+{
+   return _key_refs;
+}
+
+inline const std::vector<pq_signature_type>& pq_signature_store::signatures() const
+{
+   return _sigs;
+}
+
+inline bool pq_signature_store::has_key_ref( const fc::sha256& key_ref ) const
+{
+   return _key_refs.find( key_ref ) != _key_refs.end();
+}
+
+} } // graphene::protocol

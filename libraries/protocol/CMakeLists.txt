@@ -1,6 +1,6 @@
 file(GLOB HEADERS "include/graphene/protocol/*.hpp")
 
-list(APPEND SOURCES account.cpp
+set( SOURCES account.cpp
                     assert.cpp
                     asset_ops.cpp
                     block.cpp
