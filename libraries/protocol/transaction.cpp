@@ -377,8 +377,10 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
 
 bool signed_transaction::has_only_legacy_signatures() const
 {
-   // All signatures are now fc::ecc::compact_signature (65 bytes).
-   return true;
+   // Legacy signatures are fc::ecc::compact_signature (65 bytes).
+   // A transaction carries PQ signatures only when pq_signatures is non-empty,
+   // so it is legacy-only exactly when the gated PQ signature list is empty.
+   return pq_signatures.value.empty();
 }
 
 
