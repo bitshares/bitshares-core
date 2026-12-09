@@ -282,13 +282,15 @@ void account_migrate_pq_operation::validate()const
    if( owner )
    {
       FC_ASSERT( owner->num_auths() != 0 );
-      FC_ASSERT( owner->address_auths.size() == 0 );
+      if( !migrate_address_auths )
+         FC_ASSERT( owner->address_auths.size() == 0, "address_auths not allowed unless migrate_address_auths is true" );
       FC_ASSERT( !owner->is_impossible(), "cannot set an impossible owner authority threshold" );
    }
    if( active )
    {
       FC_ASSERT( active->num_auths() != 0 );
-      FC_ASSERT( active->address_auths.size() == 0 );
+      if( !migrate_address_auths )
+         FC_ASSERT( active->address_auths.size() == 0, "address_auths not allowed unless migrate_address_auths is true" );
       FC_ASSERT( !active->is_impossible(), "cannot set an impossible active authority threshold" );
    }
 }

@@ -450,13 +450,15 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    if( o.owner )
    {
       FC_ASSERT( o.owner->num_auths() != 0, "Owner authority cannot be empty" );
-      FC_ASSERT( o.owner->address_auths.size() == 0, "Address auths not supported" );
+      if( !o.migrate_address_auths )
+         FC_ASSERT( o.owner->address_auths.size() == 0, "Address auths not allowed unless migrate_address_auths is true" );
       FC_ASSERT( !o.owner->is_impossible(), "Owner authority threshold impossible to reach" );
    }
    if( o.active )
    {
       FC_ASSERT( o.active->num_auths() != 0, "Active authority cannot be empty" );
-      FC_ASSERT( o.active->address_auths.size() == 0, "Address auths not supported" );
+      if( !o.migrate_address_auths )
+         FC_ASSERT( o.active->address_auths.size() == 0, "Address auths not allowed unless migrate_address_auths is true" );
       FC_ASSERT( !o.active->is_impossible(), "Active authority threshold impossible to reach" );
    }
    if( o.new_memo_key )
@@ -473,9 +475,29 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
 
    d.modify( *acnt, [&]( account_object& a ) {
       if( o.owner )
-         a.owner = *o.owner;
+      {
+         authority new_owner = *o.owner;
+         if( o.migrate_address_auths && !new_owner.key_auths.empty() )
+         {
+            auto first_key = new_owner.key_auths.begin()->first;
+            for( const auto& addr_auth : new_owner.address_auths )
+               new_owner.key_auths[ first_key ] = addr_auth.second;
+            new_owner.address_auths.clear();
+         }
+         a.owner = new_owner;
+      }
       if( o.active )
-         a.active = *o.active;
+      {
+         authority new_active = *o.active;
+         if( o.migrate_address_auths && !new_active.key_auths.empty() )
+         {
+            auto first_key = new_active.key_auths.begin()->first;
+            for( const auto& addr_auth : new_active.address_auths )
+               new_active.key_auths[ first_key ] = addr_auth.second;
+            new_active.address_auths.clear();
+         }
+         a.active = new_active;
+      }
       // memo_key stays public_key_type (legacy); PQ memo keys go to the registry below
    });
 

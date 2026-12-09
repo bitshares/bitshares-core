@@ -202,6 +202,10 @@ namespace graphene { namespace protocol {
       optional<authority> active;
       /// New memo key (may be PQ variant).
       optional<pq_public_key_type> new_memo_key;
+      /// When true, address authorities are migrated to key_auths derived from
+      /// the replacement keys. When false and address_auths are present, the
+      // operation is refused.
+      bool migrate_address_auths = false;
 
       account_id_type fee_payer()const { return account; }
       void       validate()const;
@@ -339,7 +343,7 @@ FC_REFLECT( graphene::protocol::account_update_operation,
           )
 
 FC_REFLECT( graphene::protocol::account_migrate_pq_operation,
-            (fee)(account)(owner)(active)(new_memo_key)
+            (fee)(account)(owner)(active)(new_memo_key)(migrate_address_auths)
           )
 
 FC_REFLECT( graphene::protocol::account_migrate_pq_operation::fee_params_t, (fee)(price_per_kbyte) )
