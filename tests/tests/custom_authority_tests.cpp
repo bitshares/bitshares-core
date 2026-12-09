@@ -3169,16 +3169,20 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
 
          // Restriction 2 is logical OR restriction
          // Branch 1 should have the memo "to" to not be set (to equal void)
-         vector<restriction> branch1 = vector<restriction>{restriction(memo_index, FUNC(eq), void_t())};
+         vector<restriction> branch1;
+         branch1.emplace_back(memo_index, FUNC(eq), void_t());
          // Branch 2 should have the memo "to" reference Diana's public *active* key
          // and "from" reference Bob's public *active* key
          auto from_inside_memo_index = member_index<memo_data>("from");
-         vector<restriction> branch2 = vector<restriction>{restriction(memo_index, restriction::func_attr,
-                                                                       vector<restriction>{
-                 restriction(to_inside_memo_index, FUNC(eq), diana_public_key),
-                 restriction(from_inside_memo_index, FUNC(eq), bob_public_key))})};
+         vector<restriction> inner2;
+         inner2.emplace_back(to_inside_memo_index, FUNC(eq), diana_public_key);
+         inner2.emplace_back(from_inside_memo_index, FUNC(eq), bob_public_key);
+         restriction attr_restriction(memo_index, restriction::func_attr, inner2);
+         branch1.emplace_back(attr_restriction);
+         vector<restriction> branch2_vec;
+         branch2_vec.emplace_back(attr_restriction);
          unsigned_int dummy_index = 999;
-         restriction or_restriction = restriction(dummy_index, FUNC(logical_or), vector<vector<restriction>>{branch1, branch2});
+         restriction or_restriction = restriction(dummy_index, FUNC(logical_or), vector<vector<restriction>>{branch1, branch2_vec});
          restrictions.emplace_back(or_restriction);
          caop.restrictions = restrictions;
          //[
@@ -3466,14 +3470,13 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          auto memo_index = member_index<transfer_operation>("memo");
          auto to_inside_memo_index = member_index<memo_data>("to");
          restrictions.emplace_back(to_index, FUNC(eq), charlie.get_id());
-
-         // Branch 2 should have the memo "to" reference Diana's public *active* key
-         // and "from" reference Bob's public *active* key
          auto from_inside_memo_index = member_index<memo_data>("from");
-         restrictions.emplace_back(restriction(memo_index, restriction::func_attr,
-                                               vector<restriction>{
-                                                       restriction(to_inside_memo_index, FUNC(eq), diana_public_key),
-                                                       restriction(from_inside_memo_index, FUNC(eq), bob_public_key))});
+         restriction attr_restriction2(memo_index, restriction::func_attr, {});
+         vector<restriction> inner3;
+         inner3.emplace_back(to_inside_memo_index, FUNC(eq), diana_public_key);
+         inner3.emplace_back(from_inside_memo_index, FUNC(eq), bob_public_key);
+         attr_restriction2 = restriction(memo_index, restriction::func_attr, inner3);
+         restrictions.emplace_back(attr_restriction2);
          caop.restrictions = restrictions;
          //[
          //  {

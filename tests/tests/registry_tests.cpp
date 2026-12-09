@@ -206,7 +206,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_from_custom_operation)
       signed_transaction trx;
       custom_operation op;
       op.fee = asset( 0 );
-      op.payer = dave->id;
+      op.payer = dave.get_id();
       op.required_auths.insert( dave.get_id() );
       op.id = graphene::protocol::CUSTOM_OP_TYPE_REGISTRY;
       op.data.assign( raw_data.begin(), raw_data.end() );
