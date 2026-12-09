@@ -69,18 +69,35 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
       {
          const auto& from_auth = from_account.active;
          bool from_has_pq = false;
-         for( const auto& ka : from_auth.key_auths )
-            if( ka.first.which() != 0 ) { from_has_pq = true; break; }
+         for( const auto& ka : from_auth.pq_key_auths.value )
+            if( ka.second > 0 ) { from_has_pq = true; break; }
          if( !from_has_pq )
             wlog( "ADVISORY: Transfer from account '${a}' uses legacy secp256k1-only active authority "
                   "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", from_account.name) );
          const auto& to_auth = to_account.active;
          bool to_has_pq = false;
-         for( const auto& ka : to_auth.key_auths )
-            if( ka.first.which() != 0 ) { to_has_pq = true; break; }
+         for( const auto& ka : to_auth.pq_key_auths.value )
+            if( ka.second > 0 ) { to_has_pq = true; break; }
          if( !to_has_pq )
             wlog( "ADVISORY: Transfer to account '${a}' uses legacy secp256k1-only active authority "
                   "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", to_account.name) );
+      }
+
+      // BTS-PQ-1: Migration ladder (spec 4.11). At activation plus six months,
+      // a classical-only authority can no longer be the recipient of a transfer.
+      // Senders see the rejection before signing, when a human is present.
+      if( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME + fc::seconds( 182 * 86400 ) )
+      {
+         const auto& to_auth = to_account.active;
+         bool to_has_pq = false;
+         for( const auto& ka : to_auth.pq_key_auths.value )
+            if( ka.second > 0 ) { to_has_pq = true; break; }
+         if( !to_has_pq )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "Transfer to account '${a}' is rejected: its active authority is classical-only "
+                                "and cannot receive transfers after the PQ migration ladder activation-plus-six-months point. "
+                                "Add a PQ key to the account's active authority.",
+                                ("a", to_account.name) );
       }
 
       bool insufficient_balance = d.get_balance( from_account, asset_type ).amount >= op.amount.amount;
