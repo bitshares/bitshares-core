@@ -271,7 +271,10 @@ void database::update_active_witnesses()
 
          // total_votes is 64 bits. Subtract the number of leading low bits from 64 to get the number of useful bits,
          // then I want to keep the most significant 16 bits of what's left.
-         uint64_t votes_msb = boost::multiprecision::detail::find_msb(total_votes);
+         // find_msb(0) is UB: on x86 it returns UINT_MAX, whose shift count is
+         // masked to 48 by the CPU. Use 63 to reproduce bits_to_drop == 48
+         // deterministically and preserve historical consensus weights.
+         uint64_t votes_msb = total_votes ? boost::multiprecision::detail::find_msb(total_votes) : 63;
          constexpr uint8_t bits_to_keep_minus_one = 15;
          uint64_t bits_to_drop = (votes_msb > bits_to_keep_minus_one) ? (votes_msb - bits_to_keep_minus_one) : 0;
          for( const auto& weight : weights )
@@ -378,7 +381,10 @@ void database::update_active_committee_members()
             // total_votes is 64 bits.
             // Subtract the number of leading low bits from 64 to get the number of useful bits,
             // then I want to keep the most significant 16 bits of what's left.
-            uint64_t votes_msb = boost::multiprecision::detail::find_msb(total_votes);
+            // find_msb(0) is UB: on x86 it returns UINT_MAX, whose shift count is
+            // masked to 48 by the CPU. Use 63 to reproduce bits_to_drop == 48
+            // deterministically and preserve historical consensus weights.
+            uint64_t votes_msb = total_votes ? boost::multiprecision::detail::find_msb(total_votes) : 63;
             constexpr uint8_t bits_to_keep_minus_one = 15;
             uint64_t bits_to_drop = (votes_msb > bits_to_keep_minus_one) ? (votes_msb - bits_to_keep_minus_one) : 0;
             for( const auto& weight : weights )
@@ -1482,9 +1488,13 @@ void database::perform_chain_maintenance( const signed_block& next_block )
 
    modify(gpo, [&dgpo](global_property_object& p) {
       // Remove scaling of account registration fee
+      // The shift count is a uint64_t product and can exceed the width of the
+      // shifted type (a value of 364 was observed on mainnet genesis). Mask it
+      // to 63 to reproduce the effective 64-bit shift count deterministically
+      // instead of invoking undefined behavior.
       p.parameters.get_mutable_fees().get<account_create_operation>().basic_fee >>=
-            p.parameters.account_fee_scale_bitshifts *
-            (dgpo.accounts_registered_this_interval / p.parameters.accounts_per_fee_scale);
+            (p.parameters.account_fee_scale_bitshifts *
+             (dgpo.accounts_registered_this_interval / p.parameters.accounts_per_fee_scale)) & 63;
 
       if( p.pending_parameters )
       {

@@ -81,6 +81,27 @@ BOOST_FIXTURE_TEST_CASE( committee_account_initialization_test, database_fixture
 
 } FC_LOG_AND_RETHROW() }
 
+// Regression: with no votes tallied, the pre-HF-533 authority
+// calculation must not call find_msb(0). Run under UBSan to verify.
+BOOST_AUTO_TEST_CASE( zero_votes_before_hardfork_533 )
+{ try {
+   generate_blocks( HARDFORK_533_TIME );
+
+   const auto& witness_auth = GRAPHENE_WITNESS_ACCOUNT(db).active;
+   const auto& committee_auth = committee_account(db).active;
+
+   BOOST_CHECK_GT( witness_auth.num_auths(), 0u );
+   BOOST_CHECK_GT( committee_auth.num_auths(), 0u );
+   BOOST_CHECK_GT( witness_auth.weight_threshold, 0u );
+   BOOST_CHECK_GT( committee_auth.weight_threshold, 0u );
+   // Legacy x86 behavior: with no votes, bits_to_drop becomes 48 and every
+   // authority weight is clamped to 1.
+   for( const auto& auth : witness_auth.account_auths )
+      BOOST_CHECK_EQUAL( auth.second, 1u );
+   for( const auto& auth : committee_auth.account_auths )
+      BOOST_CHECK_EQUAL( auth.second, 1u );
+} FC_LOG_AND_RETHROW() }
+
 BOOST_AUTO_TEST_CASE(put_my_witnesses)
 {
    try

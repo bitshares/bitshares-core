@@ -222,7 +222,7 @@ namespace graphene { namespace chain {
          account_options options;
 
          /// Pre-calculated for better performance on chain maintenance
-         uint16_t num_committee_voted;
+         uint16_t num_committee_voted = 0;
 
          /// The reference implementation records the account's statistics in a separate object. This field contains the
          /// ID of that object.
