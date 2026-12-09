@@ -24,6 +24,7 @@
 #pragma once
 
 #include <graphene/protocol/fee_schedule.hpp>
+#include <fc/io/pq_format.hpp>
 
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/node_property_object.hpp>
@@ -564,6 +565,11 @@ namespace graphene { namespace chain {
          block_id_type              get_block_id_for_num( uint32_t block_num )const;
          optional<signed_block>     fetch_block_by_id( const block_id_type& id )const;
          optional<signed_block>     fetch_block_by_number( uint32_t num )const;
+
+         // BTS-PQ-1: Serve historical items in their own format
+         fc::raw::pq_format         serialization_format_for_block( uint32_t block_num )const;
+         optional<signed_block>     fetch_block_for_serving( const block_id_type& id )const;
+
          const signed_transaction&  get_recent_transaction( const transaction_id_type& trx_id )const;
          std::vector<block_id_type> get_block_ids_on_fork(block_id_type head_of_fork) const;
 

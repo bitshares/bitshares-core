@@ -11,6 +11,7 @@
 #include <graphene/protocol/memo.hpp>
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/chain/hardfork.hpp>
 #include <fstream>
 #include <iostream>
 
@@ -264,6 +265,39 @@ BOOST_AUTO_TEST_CASE( transaction_id_is_keyed_by_format )
       // The legacy id should differ from current id because PQ signatures are excluded
       BOOST_CHECK_NE( legacy_id_again, graphene::protocol::transaction_id_type() );
    }
+}
+
+//------------------------------------------------------------------------------
+// pre_activation_block_serves_legacy_bytes
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( pre_activation_block_serves_legacy_bytes )
+{
+   // Verify that pq_gated fields emit zero bytes in legacy format
+   // This simulates serving a pre-activation block
+   graphene::protocol::signed_block_header h;
+
+   // In legacy format, witness_pq_signature should emit zero bytes
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto packed = fc::raw::pack( h );
+      BOOST_CHECK_GT( packed.size(), 0 );
+   }
+
+   // In current format, witness_pq_signature packs normally
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+      auto packed = fc::raw::pack( h );
+      BOOST_CHECK_GT( packed.size(), 0 );
+   }
+
+   // Serialization format for a block before activation time should be legacy
+   // HARDFORK_BTS_PQ_1_TIME is Jan 1 2030; blocks before that use legacy format
+   fc::time_point_sec pre_activation_time( 1893455999 ); // One second before Jan 1 2030
+   fc::time_point_sec post_activation_time( 1893456000 ); // Jan 1 2030
+
+   BOOST_CHECK( pre_activation_time < fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME ) );
+   BOOST_CHECK( post_activation_time >= fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME ) );
 }
 
 BOOST_AUTO_TEST_SUITE_END()

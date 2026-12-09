@@ -82,6 +82,33 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
       return _block_id_to_block.fetch_by_number(num);
 }
 
+fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
+{
+   // BTS-PQ-1: Blocks before the PQ activation time are served in legacy format
+   // (PQ-gated fields emit zero bytes). Blocks at or after activation use current format.
+   auto bid = get_block_id_for_num( block_num );
+   if( bid == block_id_type() )
+      return fc::raw::pq_format::legacy;
+
+   auto blk = fetch_block_by_id( bid );
+   if( !blk )
+      return fc::raw::pq_format::legacy;
+
+   if( blk->timestamp >= HARDFORK_BTS_PQ_1_TIME )
+      return fc::raw::pq_format::current;
+   return fc::raw::pq_format::legacy;
+}
+
+optional<signed_block> database::fetch_block_for_serving( const block_id_type& id )const
+{
+   auto blk = fetch_block_by_id( id );
+   if( !blk )
+      return blk;
+   // Caller should call serialization_format_for_block(blk->block_num()) and
+   // wrap serialization in fc::raw::scoped_pq_format(fmt) before packing.
+   return blk;
+}
+
 const signed_transaction& database::get_recent_transaction(const transaction_id_type& trx_id) const
 {
    auto& index = get_index_type<transaction_index>().indices().get<by_trx_id>();
