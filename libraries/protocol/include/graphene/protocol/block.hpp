@@ -61,6 +61,7 @@ namespace graphene { namespace protocol {
    protected:
       mutable fc::ecc::public_key _signee;
       mutable block_id_type       _block_id;
+      mutable fc::raw::pq_format  _block_id_format = fc::raw::pq_format::legacy;
    };
 
    class signed_block : public signed_block_header

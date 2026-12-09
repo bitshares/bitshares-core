@@ -71,8 +71,17 @@ uint64_t transaction::get_packed_size() const
 
 const transaction_id_type& transaction::id() const
 {
-   auto h = digest();
-   memcpy(_tx_id_buffer._hash, h._hash, std::min(sizeof(_tx_id_buffer), sizeof(h)));
+   // Format-keyed caching: recompute if serialization format changed
+   if( _tx_id_format != fc::raw::get_pq_format() )
+   {
+      _tx_id_buffer = transaction_id_type();
+      _tx_id_format = fc::raw::get_pq_format();
+   }
+   if( 0 == _tx_id_buffer._hash[0].value() )
+   {
+      auto h = digest();
+      memcpy(_tx_id_buffer._hash, h._hash, std::min(sizeof(_tx_id_buffer), sizeof(h)));
+   }
    return _tx_id_buffer;
 }
 

@@ -128,6 +128,7 @@ namespace graphene { namespace protocol {
       // Calculate the digest used for signature validation
       digest_type sig_digest( const chain_id_type& chain_id )const;
       mutable transaction_id_type _tx_id_buffer;
+      mutable fc::raw::pq_format  _tx_id_format = fc::raw::pq_format::legacy;
    };
 
    /**

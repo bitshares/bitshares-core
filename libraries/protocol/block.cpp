@@ -42,6 +42,12 @@ namespace graphene { namespace protocol {
 
    const block_id_type& signed_block_header::id()const
    {
+      // Format-keyed caching: recompute if serialization format changed
+      if( _block_id_format != fc::raw::get_pq_format() )
+      {
+         _block_id = block_id_type();
+         _block_id_format = fc::raw::get_pq_format();
+      }
       if( 0 == _block_id._hash[0].value() )
       {
          auto tmp = fc::sha224::hash( *this );

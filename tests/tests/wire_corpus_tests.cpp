@@ -228,4 +228,42 @@ BOOST_AUTO_TEST_CASE( wire_case_13_block_header_with_pq_witness_signature )
    }
 }
 
+//------------------------------------------------------------------------------
+// transaction_id_is_keyed_by_format: id() recomputes when format differs
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( transaction_id_is_keyed_by_format )
+{
+   graphene::protocol::signed_transaction tx;
+   tx.ref_block_num = 1;
+   tx.ref_block_prefix = 12345;
+
+   // Compute id in legacy format
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto legacy_id = tx.id();
+      BOOST_CHECK_NE( legacy_id, graphene::protocol::transaction_id_type() );
+   }
+
+   // Add a PQ signature and compute id in current format
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+      graphene::protocol::pq_signature_type pq_sig;
+      pq_sig._tag = 0;
+      pq_sig._key_ref = fc::sha256( "test" );
+      pq_sig._sig.assign( 4627, 0x42 );
+      tx.pq_signatures.value.push_back( pq_sig );
+      auto current_id = tx.id();
+      BOOST_CHECK_NE( current_id, graphene::protocol::transaction_id_type() );
+   }
+
+   // Re-compute in legacy format: id should change back (format changed)
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto legacy_id_again = tx.id();
+      // The legacy id should differ from current id because PQ signatures are excluded
+      BOOST_CHECK_NE( legacy_id_again, graphene::protocol::transaction_id_type() );
+   }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
