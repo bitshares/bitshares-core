@@ -70,7 +70,8 @@ struct hardfork_visitor {
    using credit_deal_update_op = fc::typelist::list< protocol::credit_deal_update_operation >;
 
    /// PQ operations available immediately (not hardfork-gated)
-   using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation >;
+   using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation,
+                                      protocol::unblind_to_pq_account_operation >;
 
    fc::time_point_sec now;
 

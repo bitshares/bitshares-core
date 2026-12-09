@@ -245,4 +245,22 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_operation_serialization_test )
    }
 }
 
+BOOST_AUTO_TEST_CASE( operation_tags_are_append_only )
+{
+   // Tags 0-77 must remain frozen; new ops only at 78+
+   BOOST_CHECK_EQUAL( operation::tag< transfer_operation >::value, 0 );
+   BOOST_CHECK_EQUAL( operation::tag< account_create_operation >::value, 5 );
+   BOOST_CHECK_EQUAL( operation::tag< asset_issue_operation >::value, 14 );
+   BOOST_CHECK_EQUAL( operation::tag< asset_settle_cancel_operation >::value, 42 );
+   BOOST_CHECK_EQUAL( operation::tag< account_migrate_pq_operation >::value, 79 );
+   BOOST_CHECK_EQUAL( operation::tag< unblind_to_pq_account_operation >::value, 78 );
+}
+
+BOOST_AUTO_TEST_CASE( fee_parameter_tags_follow )
+{
+   // fee_parameters use the same tag space as operations; verify they don't collide
+   BOOST_CHECK_EQUAL( fee_parameters().which(), 0 );
+   BOOST_CHECK_EQUAL( asset_fee_parameters().which(), 10 );
+}
+
 BOOST_AUTO_TEST_SUITE_END()
