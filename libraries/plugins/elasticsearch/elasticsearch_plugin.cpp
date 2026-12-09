@@ -201,6 +201,14 @@ void elasticsearch_plugin_impl::update_account_histories( const signed_block& b 
          }
       }
 
+      // BTS-PQ-1 (WP-C6 item 5): PQ key authorities are captured in the full
+      // operation stored in operation_history_object (h.op = o_op->op).
+      // PQ public keys are not accounts and therefore do not appear in the
+      // impacted account set, but they are preserved in the serialized operation
+      // JSON via FC reflection of pq_public_key_type / pq_gated fields. Legacy
+      // blocks emit zero bytes for PQ-gated fields, preserving historical index
+      // compatibility.
+
       for( const auto& a : other )
          for( const auto& item : a.account_auths )
             impacted.insert( item.first );
