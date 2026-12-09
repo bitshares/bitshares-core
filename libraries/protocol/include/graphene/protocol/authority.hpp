@@ -24,6 +24,7 @@
 #pragma once
 #include <graphene/protocol/types.hpp>
 #include <graphene/protocol/address.hpp>
+#include <fc/io/pq_format.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -57,6 +58,10 @@ namespace graphene { namespace protocol {
       {
          address_auths[k] = w;
       }
+      void add_authority( const pq_public_key_type& k, weight_type w )
+      {
+         pq_key_auths.value[k] = w;
+      }
       void add_authority( account_id_type k, weight_type w )
       {
          account_auths[k] = w;
@@ -67,6 +72,7 @@ namespace graphene { namespace protocol {
          for( const auto& item : account_auths ) auth_weights += item.second;
          for( const auto& item : key_auths ) auth_weights += item.second;
          for( const auto& item : address_auths ) auth_weights += item.second;
+         for( const auto& item : pq_key_auths.value ) auth_weights += item.second;
          return auth_weights < weight_threshold;
       }
 
@@ -105,11 +111,12 @@ namespace graphene { namespace protocol {
          return (a.weight_threshold == b.weight_threshold) &&
                 (a.account_auths == b.account_auths) &&
                 (a.key_auths == b.key_auths) &&
-                (a.address_auths == b.address_auths); 
+                (a.address_auths == b.address_auths) &&
+                (a.pq_key_auths.value == b.pq_key_auths.value);
       }
       friend bool operator!= ( const authority& a, const authority& b ) { return !(a==b); }
-      uint32_t num_auths()const { return account_auths.size() + key_auths.size() + address_auths.size(); }
-      void     clear() { account_auths.clear(); key_auths.clear(); address_auths.clear(); weight_threshold = 0; }
+      uint32_t num_auths()const { return account_auths.size() + key_auths.size() + address_auths.size() + pq_key_auths.value.size(); }
+      void     clear() { account_auths.clear(); key_auths.clear(); address_auths.clear(); pq_key_auths.value.clear(); weight_threshold = 0; }
 
       static authority null_authority()
       {
@@ -121,6 +128,8 @@ namespace graphene { namespace protocol {
       flat_map<public_key_type,weight_type> key_auths;
       /** needed for backward compatibility only */
       flat_map<address,weight_type>         address_auths;
+      /** Post-quantum key authorities (gated: zero bytes in legacy format). */
+      fc::raw::pq_gated< flat_map< pq_public_key_type, weight_type > > pq_key_auths;
    };
 
 /**
@@ -133,7 +142,7 @@ void add_authority_accounts(
 
 } } // namespace graphene::protocol
 
-FC_REFLECT( graphene::protocol::authority, (weight_threshold)(account_auths)(key_auths)(address_auths) )
+FC_REFLECT( graphene::protocol::authority, (weight_threshold)(account_auths)(key_auths)(address_auths)(pq_key_auths) )
 FC_REFLECT_ENUM( graphene::protocol::authority::classification, (owner)(active)(key) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::authority )

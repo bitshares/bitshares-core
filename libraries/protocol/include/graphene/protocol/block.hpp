@@ -53,6 +53,8 @@ namespace graphene { namespace protocol {
       bool                       validate_signee( const fc::ecc::public_key& expected_signee )const;
 
       signature_type             witness_signature;
+      /** Post-quantum witness signature (gated: zero bytes in legacy format). */
+      fc::raw::pq_gated< pq_signature_type > witness_pq_signature;
 
       signed_block_header() = default;
       explicit signed_block_header( const block_header& header ) : block_header( header ) {}
@@ -73,7 +75,7 @@ namespace graphene { namespace protocol {
 } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
-FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature) )
+FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature)(witness_pq_signature) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block, (graphene::protocol::signed_block_header), (transactions) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::block_header)

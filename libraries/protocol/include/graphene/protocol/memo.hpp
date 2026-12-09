@@ -23,6 +23,7 @@
  */
 #pragma once
 #include <graphene/protocol/types.hpp>
+#include <fc/io/pq_format.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -57,6 +58,8 @@ namespace graphene { namespace protocol {
        * This field contains the AES encrypted packed @ref memo_message
        */
       vector<char> message;
+      /** Post-quantum memo ciphertext (gated: zero bytes in legacy format). */
+      fc::raw::pq_gated< vector<char> > pq_ciphertext;
 
       /// @note custom_nonce is for debugging only; do not set to a nonzero value in production
       void        set_message(const fc::ecc::private_key& priv,
@@ -88,7 +91,7 @@ namespace graphene { namespace protocol {
 } } // namespace graphene::protocol
 
 FC_REFLECT( graphene::protocol::memo_message, (checksum)(text) )
-FC_REFLECT( graphene::protocol::memo_data, (from)(to)(nonce)(message) )
+FC_REFLECT( graphene::protocol::memo_data, (from)(to)(nonce)(message)(pq_ciphertext) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::memo_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::memo_data )

@@ -57,6 +57,8 @@ namespace graphene { namespace protocol {
       /// account's balance of core asset.
       flat_set<vote_id_type> votes;
       extensions_type        extensions;
+      /** Post-quantum memo key (gated: zero bytes in legacy format). */
+      fc::raw::pq_gated< optional< pq_public_key_type > > pq_memo_key;
 
       /// Whether this account is voting
       inline bool is_voting() const
@@ -318,7 +320,7 @@ namespace graphene { namespace protocol {
 
 } } // graphene::protocol
 
-FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions))
+FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key) )
 FC_REFLECT_ENUM( graphene::protocol::account_whitelist_operation::account_listing,
                 (no_listing)(white_listed)(black_listed)(white_and_black_listed))
 

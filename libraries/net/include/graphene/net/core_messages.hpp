@@ -200,7 +200,6 @@ namespace graphene { namespace net {
     uint16_t                   outbound_port;
     node_id_t                  node_public_key;
     fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature > signed_signature;
-    fc::static_variant< fc::ecc::public_key_data, fc::mlkem_encapsulation_key > pq_memo_key;
     fc::sha256                 chain_id;
     fc::variant_object         user_data;
 
@@ -213,8 +212,7 @@ namespace graphene { namespace net {
                   const node_id_t& node_public_key,
                   const fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature >& signed_signature,
                   const fc::sha256& chain_id_arg,
-                  const fc::variant_object& user_data,
-                  const fc::static_variant< fc::ecc::public_key_data, fc::mlkem_encapsulation_key >& pq_memo_key = fc::static_variant< fc::ecc::public_key_data, fc::mlkem_encapsulation_key >() ) :
+                  const fc::variant_object& user_data
       user_agent(user_agent),
       core_protocol_version(core_protocol_version),
       inbound_address(inbound_address),
@@ -222,7 +220,6 @@ namespace graphene { namespace net {
       outbound_port(outbound_port),
       node_public_key(node_public_key),
       signed_signature(signed_signature),
-      pq_memo_key(pq_memo_key),
       chain_id(chain_id_arg),
       user_data(user_data)
     {}
