@@ -2323,15 +2323,16 @@ BOOST_AUTO_TEST_CASE( irrelevant_signatures )
    sign( trx, alice_private_key );
    PUSH_TX( db, trx );
    trx.clear();
+   trx.clear_signatures();
 
    transfer_operation to;
    to.amount = asset( 1 );
    to.from = alice_id;
    to.to = bob_id;
    trx.operations.push_back( to );
-   sign( trx, test2 );
-   sign( trx, test3 );
-   PUSH_TX( db, trx );
+   sign( trx, test2 );        // valid: weight 2 meets threshold 2
+   sign( trx, alice_private_key ); // irrelevant: alice no longer in active authority
+   BOOST_CHECK_THROW( PUSH_TX( db, trx ), fc::exception );
 } FC_LOG_AND_RETHROW() }
 
 BOOST_AUTO_TEST_CASE( self_approving_proposal )
