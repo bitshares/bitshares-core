@@ -138,8 +138,8 @@ BOOST_AUTO_TEST_CASE( hello_message_legacy_prefix_is_stable )
    h.user_data = fc::variant_object();
 
    // PQ data can be stored in user_data without affecting legacy serialization
-   fc::variant_object pq_user_data;
-   pq_user_data["pq_memo_key"] = std::vector<char>( 32, 0 );
+   fc::mutable_variant_object pq_user_data;
+   pq_user_data( "pq_memo_key", fc::blob{ std::vector<char>( 32, 0 ) } );
    h.user_data = pq_user_data;
 
    // Legacy format: hello_message serializes without PQ fields

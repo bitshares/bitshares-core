@@ -163,6 +163,9 @@ namespace graphene { namespace protocol {
                 *extensions.value.disabled_pq_schemes : 0;
    }
 
-}}
-
+   bool chain_parameters::get_pq_emergency_sunset() const
+   {
+      return extensions.value.pq_emergency_sunset.valid() ?
+                *extensions.value.pq_emergency_sunset : false;
+   }}}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

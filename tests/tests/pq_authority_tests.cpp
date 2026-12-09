@@ -6,6 +6,8 @@
 #include <graphene/protocol/authority.hpp>
 #include <graphene/protocol/transaction.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 
 #include <vector>
 #include <string>
@@ -16,16 +18,16 @@
 
 BOOST_AUTO_TEST_CASE( pq_only_account_transfers )
 {
-   pq_signature_store store;
+   graphene::protocol::pq_signature_store store;
 
    // Create a PQ key and its corresponding key_ref
    std::vector<char> pq_key_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-   fc::pq_public_key_type pq_key( 1, pq_key_data );  // tag 0 = ML-DSA-87
+   graphene::protocol::pq_public_key_type pq_key( 0, pq_key_data );  // tag 0 = ML-DSA-87
    fc::sha256 key_ref = fc::sha256::hash( pq_key_data.data(), pq_key_data.size() );
 
    // Add PQ signature to store
    std::vector<char> sig_data( 4627, 0x41 );
-   store.add( fc::pq_signature_type( 0, key_ref, sig_data ) );
+   store.add( graphene::protocol::pq_signature_type( 0, key_ref, sig_data ) );
 
    // Create authority with PQ key auth
    graphene::protocol::authority auth;
@@ -44,13 +46,13 @@ BOOST_AUTO_TEST_CASE( pq_only_account_transfers )
 // hybrid_wrong_pq_leg_rejected: hybrid signature with wrong PQ leg rejected
 BOOST_AUTO_TEST_CASE( hybrid_wrong_pq_leg_rejected )
 {
-   pq_signature_store store;
+   graphene::protocol::pq_signature_store store;
 
    fc::sha256 key_ref = fc::sha256::hash( "hybrid-key" );
 
    // Hybrid signature: [65-byte classical][4627-byte ML-DSA-87]
    std::vector<char> hybrid_sig( fc::HYBRID_SIGNATURE_SIZE, 0x42 );
-   store.add( fc::pq_signature_type( 3, key_ref, hybrid_sig ) );  // tag 3 = Hybrid
+   store.add( graphene::protocol::pq_signature_type( 3, key_ref, hybrid_sig ) );  // tag 3 = Hybrid
 
    BOOST_CHECK_EQUAL( store.size(), 1u );
    BOOST_CHECK( store.has_key_ref( key_ref ) );
@@ -59,13 +61,13 @@ BOOST_AUTO_TEST_CASE( hybrid_wrong_pq_leg_rejected )
 // pq_key_not_in_authority_rejected: PQ key not in authority rejected
 BOOST_AUTO_TEST_CASE( pq_key_not_in_authority_rejected )
 {
-   pq_signature_store store;
+   graphene::protocol::pq_signature_store store;
 
    fc::sha256 key_ref1 = fc::sha256::hash( "key-1" );
    fc::sha256 key_ref2 = fc::sha256::hash( "key-2" );
 
    std::vector<char> sig_data( 4627, 0x41 );
-   store.add( fc::pq_signature_type( 0, key_ref1, sig_data ) );
+   store.add( graphene::protocol::pq_signature_type( 0, key_ref1, sig_data ) );
 
    // key_ref2 is not in store
    BOOST_CHECK( !store.has_key_ref( key_ref2 ) );
@@ -75,11 +77,11 @@ BOOST_AUTO_TEST_CASE( pq_key_not_in_authority_rejected )
 // pq_sig_does_not_satisfy_classical_slot: PQ signature doesn't satisfy classical key auth
 BOOST_AUTO_TEST_CASE( pq_sig_does_not_satisfy_classical_slot )
 {
-   pq_signature_store store;
+   graphene::protocol::pq_signature_store store;
 
    fc::sha256 key_ref = fc::sha256::hash( "pq-key" );
    std::vector<char> sig_data( 4627, 0x41 );
-   store.add( fc::pq_signature_type( 0, key_ref, sig_data ) );
+   store.add( graphene::protocol::pq_signature_type( 0, key_ref, sig_data ) );
 
    // PQ signature stored but classical authority doesn't have PQ key auth
    graphene::protocol::authority auth;
@@ -93,7 +95,7 @@ BOOST_AUTO_TEST_CASE( pq_sig_does_not_satisfy_classical_slot )
 // mixed_authority_classical_alone_accepted_flagged: mixed authority with classical alone accepted
 BOOST_AUTO_TEST_CASE( mixed_authority_classical_alone_accepted_flagged )
 {
-   pq_signature_store store;
+   graphene::protocol::pq_signature_store store;
 
    // Authority with both classical and PQ keys
    graphene::protocol::authority auth;
@@ -106,7 +108,7 @@ BOOST_AUTO_TEST_CASE( mixed_authority_classical_alone_accepted_flagged )
    // Store has PQ signature but authority is classical-only
    fc::sha256 key_ref = fc::sha256::hash( "mixed-key" );
    std::vector<char> sig_data( 4627, 0x41 );
-   store.add( fc::pq_signature_type( 0, key_ref, sig_data ) );
+   store.add( graphene::protocol::pq_signature_type( 0, key_ref, sig_data ) );
 
    BOOST_CHECK_EQUAL( store.size(), 1u );
    BOOST_CHECK( store.has_key_ref( key_ref ) );

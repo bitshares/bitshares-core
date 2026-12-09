@@ -100,7 +100,7 @@ public:
 
    graphene::net::node_id_t get_public_key() const
    {
-      return generated_private_key.get_public_key();
+      return generated_private_key.get_public_key().serialize();
    }
 
    void set_configured_node_id( const graphene::net::node_id_t& id )
@@ -123,12 +123,12 @@ public:
       hello.inbound_port = get_remote_endpoint()->port();
       hello.outbound_port = hello.inbound_port;
 
-      hello.node_public_key = generated_private_key.get_public_key();
+      hello.node_public_key = generated_private_key.get_public_key().serialize();
 
       fc::sha256::encoder shared_secret_encoder;
       fc::sha512 shared_secret = get_shared_secret(); // note: the shared secret is now just a zero-initialized array
       shared_secret_encoder.write(shared_secret.data(), sizeof(shared_secret));
-      hello.signed_shared_secret = generated_private_key.sign_compact(shared_secret_encoder.result());
+      hello.signed_signature = generated_private_key.sign_compact(shared_secret_encoder.result());
 
       hello.chain_id = chain_id;
 
@@ -391,7 +391,7 @@ BOOST_AUTO_TEST_CASE( hello_test )
    peer3_ptr->direction = graphene::net::peer_connection_direction::inbound;
    // simulate that peer3 has a node_id that is different than its public key
    graphene::net::node_id_t peer3_public_key = peer3_ptr->get_public_key();
-   graphene::net::node_id_t peer3_node_id = fc::ecc::private_key::generate().get_public_key();
+   graphene::net::node_id_t peer3_node_id = fc::ecc::private_key::generate().get_public_key().serialize();
    peer3_ptr->set_configured_node_id( peer3_node_id );
    BOOST_CHECK( peer3_node_id == peer3_ptr->get_configured_node_id() );
    BOOST_CHECK( peer3_node_id != peer3_ptr->node_id );
@@ -644,7 +644,7 @@ BOOST_AUTO_TEST_CASE( hello_invalid_signature )
 
    // peer3 send hello
    graphene::net::hello_message req = node1.create_hello_message_from_peer( peer3_ptr, node1.get_chain_id() );
-   req.signed_shared_secret = fc::ecc::compact_signature();
+   req.signed_signature = fc::ecc::compact_signature();
    node1.on_message( peer3_ptr, req );
 
    // check the results

@@ -90,6 +90,7 @@ namespace graphene { namespace protocol {
          optional< uint32_t > chainbase_schema_version;  ///< chainbase schema version for migration/replay path
          optional< bool > pq_serialization_active;     ///< PQ serialization latched on (one-way, cannot be cleared)
          optional< uint32_t > disabled_pq_schemes;    ///< Bit set over pq_public_key_type tags - disabled PQ schemes
+         optional< bool > pq_emergency_sunset;        ///< One-way emergency sunset flag for classical-only
       };
 
       extension<ext> extensions;
@@ -130,6 +131,10 @@ namespace graphene { namespace protocol {
       /// otherwise return 0 (no schemes disabled)
       uint32_t get_disabled_pq_schemes() const;
 
+      /// If @c pq_emergency_sunset in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_pq_emergency_sunset() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -158,6 +163,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (chainbase_schema_version)
       (pq_serialization_active)
       (disabled_pq_schemes)
+      (pq_emergency_sunset)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

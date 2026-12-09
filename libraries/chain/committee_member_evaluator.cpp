@@ -89,6 +89,27 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
       }
    }
 
+   // BTS-PQ-1: PQ emergency sunset latch is one-way; cannot be cleared
+   if( current_params.get_pq_emergency_sunset() )
+   {
+      if( o.new_parameters.extensions.value.pq_emergency_sunset.valid() &&
+          !*o.new_parameters.extensions.value.pq_emergency_sunset )
+      {
+         FC_THROW_EXCEPTION( pq_emergency_sunset_latch, "PQ emergency sunset latch cannot be cleared" );
+      }
+   }
+
+   // BTS-PQ-1: Cannot disable all PQ signature schemes - at least one must remain enabled
+   if( o.new_parameters.extensions.value.disabled_pq_schemes.valid() )
+   {
+      uint32_t disabled = *o.new_parameters.extensions.value.disabled_pq_schemes;
+      uint32_t all_pq_schemes = 0x0F;
+      if( (disabled & all_pq_schemes) == all_pq_schemes )
+      {
+         FC_THROW_EXCEPTION( pq_all_schemes_disabled, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
+      }
+   }
+
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
 

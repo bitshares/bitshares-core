@@ -7,6 +7,10 @@
 #include <vector>
 #include <string>
 
+using graphene::protocol::pq_memo_encrypt;
+using graphene::protocol::pq_memo_decrypt;
+using graphene::protocol::pq_memo_envelope;
+
 //------------------------------------------------------------------------------
 // Task 3.1: PQ Memo Format Tests
 //------------------------------------------------------------------------------
@@ -14,13 +18,13 @@
 BOOST_AUTO_TEST_CASE( encryption_failure_never_falls_back )
 {
    // Create a recipient keypair
-   auto kp = mlkem1024_keypair();
+   auto kp = fc::mlkem1024_keypair();
    auto pk = kp.public_key();
 
    // Create a sender key (secp256k1 public key as bytes)
    auto sender_key = fc::ecc::private_key::generate();
    auto sender_pub = sender_key.get_public_key();
-   std::vector<char> sender_pk_bytes = sender_pub.serialize();
+   std::vector<char> sender_pk_bytes( sender_pub.serialize().begin(), sender_pub.serialize().end() );
 
    std::vector<char> plaintext( { 's', 'e', 'c', 'r', 'e', 't', ' ', 'm', 'e', 'm', 'o' } );
 
@@ -42,14 +46,14 @@ BOOST_AUTO_TEST_CASE( encryption_failure_never_falls_back )
 BOOST_AUTO_TEST_CASE( wrong_key_fails_closed )
 {
    // Create two different recipient keypairs
-   auto kp1 = mlkem1024_keypair();
-   auto kp2 = mlkem1024_keypair();
+   auto kp1 = fc::mlkem1024_keypair();
+   auto kp2 = fc::mlkem1024_keypair();
    auto pk1 = kp1.public_key();
    auto pk2 = kp2.public_key();
 
    auto sender_key = fc::ecc::private_key::generate();
    auto sender_pub = sender_key.get_public_key();
-   std::vector<char> sender_pk_bytes = sender_pub.serialize();
+   std::vector<char> sender_pk_bytes( sender_pub.serialize().begin(), sender_pub.serialize().end() );
 
    std::vector<char> plaintext( { 's', 'e', 'c', 'r', 'e', 't' } );
 
@@ -62,11 +66,11 @@ BOOST_AUTO_TEST_CASE( wrong_key_fails_closed )
 
 BOOST_AUTO_TEST_CASE( tampered_ciphertext_fails_closed )
 {
-   auto kp = mlkem1024_keypair();
+   auto kp = fc::mlkem1024_keypair();
    auto pk = kp.public_key();
    auto sender_key = fc::ecc::private_key::generate();
    auto sender_pub = sender_key.get_public_key();
-   std::vector<char> sender_pk_bytes = sender_pub.serialize();
+   std::vector<char> sender_pk_bytes( sender_pub.serialize().begin(), sender_pub.serialize().end() );
 
    std::vector<char> plaintext( { 't', 'e', 's', 't' } );
    auto env = pq_memo_encrypt( pk, sender_pub, plaintext );
@@ -80,11 +84,11 @@ BOOST_AUTO_TEST_CASE( tampered_ciphertext_fails_closed )
 
 BOOST_AUTO_TEST_CASE( tampered_kem_ciphertext_fails_closed )
 {
-   auto kp = mlkem1024_keypair();
+   auto kp = fc::mlkem1024_keypair();
    auto pk = kp.public_key();
    auto sender_key = fc::ecc::private_key::generate();
    auto sender_pub = sender_key.get_public_key();
-   std::vector<char> sender_pk_bytes = sender_pub.serialize();
+   std::vector<char> sender_pk_bytes( sender_pub.serialize().begin(), sender_pub.serialize().end() );
 
    std::vector<char> plaintext( { 't', 'e', 's', 't' } );
    auto env = pq_memo_encrypt( pk, sender_pub, plaintext );
@@ -98,11 +102,11 @@ BOOST_AUTO_TEST_CASE( tampered_kem_ciphertext_fails_closed )
 
 BOOST_AUTO_TEST_CASE( multiple_memos_different_keys )
 {
-   auto kp = mlkem1024_keypair();
+   auto kp = fc::mlkem1024_keypair();
    auto pk = kp.public_key();
    auto sender_key = fc::ecc::private_key::generate();
    auto sender_pub = sender_key.get_public_key();
-   std::vector<char> sender_pk_bytes = sender_pub.serialize();
+   std::vector<char> sender_pk_bytes( sender_pub.serialize().begin(), sender_pub.serialize().end() );
 
    // Encrypt two different memos
    std::vector<char> msg1( { 'h', 'e', 'l', 'l', 'o' } );
@@ -125,11 +129,11 @@ BOOST_AUTO_TEST_CASE( multiple_memos_different_keys )
 
 BOOST_AUTO_TEST_CASE( key_id_matches_sender_public_key )
 {
-   auto kp = mlkem1024_keypair();
+   auto kp = fc::mlkem1024_keypair();
    auto pk = kp.public_key();
    auto sender_key = fc::ecc::private_key::generate();
    auto sender_pub = sender_key.get_public_key();
-   std::vector<char> sender_pk_bytes = sender_pub.serialize();
+   std::vector<char> sender_pk_bytes( sender_pub.serialize().begin(), sender_pub.serialize().end() );
 
    std::vector<char> plaintext( { 'k', 'e', 'y', '_', 'i', 'd' } );
    auto env = pq_memo_encrypt( pk, sender_pub, plaintext );

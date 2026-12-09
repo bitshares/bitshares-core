@@ -109,6 +109,8 @@ namespace graphene { namespace chain {
    FC_DECLARE_EXCEPTION( chain_exception, 3000000 )
 
    FC_DECLARE_DERIVED_EXCEPTION( pq_serialization_latch, chain_exception, 3031000 )
+   FC_DECLARE_DERIVED_EXCEPTION( pq_emergency_sunset_latch, chain_exception, 3031001 )
+   FC_DECLARE_DERIVED_EXCEPTION( pq_all_schemes_disabled, chain_exception, 3031002 )
 
    FC_DECLARE_DERIVED_EXCEPTION( database_query_exception,     chain_exception, 3010000 )
    FC_DECLARE_DERIVED_EXCEPTION( block_validate_exception,     chain_exception, 3020000 )

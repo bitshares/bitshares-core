@@ -1,7 +1,6 @@
 #include <boost/test/unit_test.hpp>
 
 #include <graphene/protocol/account.hpp>
-#include <graphene/protocol/account_migrate_pq_operation.hpp>
 #include <fc/crypto/elliptic.hpp>
 
 #include <vector>

@@ -8,6 +8,14 @@
 #include <vector>
 #include <string>
 
+using graphene::protocol::pq_signature_store;
+using graphene::protocol::pq_signature_type;
+using graphene::protocol::pq_signature_over_length;
+using graphene::protocol::pq_signature_duplicate_key_ref;
+using graphene::protocol::pq_signature_invalid_tag;
+using graphene::protocol::pq_signature_count_exceeded;
+using graphene::protocol::pq_signature_byte_budget_exceeded;
+
 //------------------------------------------------------------------------------
 // Task 2.2: PQ Signature Store with Cheap Rejection
 //------------------------------------------------------------------------------
