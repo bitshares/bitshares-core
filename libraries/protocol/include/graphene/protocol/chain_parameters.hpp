@@ -91,6 +91,8 @@ namespace graphene { namespace protocol {
          optional< bool > pq_serialization_active;     ///< PQ serialization latched on (one-way, cannot be cleared)
          optional< uint32_t > disabled_pq_schemes;    ///< Bit set over pq_public_key_type tags - disabled PQ schemes
          optional< bool > pq_emergency_sunset;        ///< One-way emergency sunset flag for classical-only
+         optional< uint32_t > pq_authority_deadline;  ///< Chain time (secs since epoch) after which classical-only authorities stop authorizing. Must be no earlier than PQ activation + 2 years.
+         optional< uint32_t > pq_witness_deadline;    ///< Chain time (secs since epoch) after which witnesses without a PQ signing key are descheduled. Must be no earlier than PQ activation + 6 months.
       };
 
       extension<ext> extensions;
@@ -135,6 +137,14 @@ namespace graphene { namespace protocol {
       /// otherwise return false
       bool get_pq_emergency_sunset() const;
 
+      /// If @c pq_authority_deadline in @ref extensions is valid, return its value,
+      /// otherwise return 0 (deadline disabled)
+      uint32_t get_pq_authority_deadline() const;
+
+      /// If @c pq_witness_deadline in @ref extensions is valid, return its value,
+      /// otherwise return 0 (deadline disabled)
+      uint32_t get_pq_witness_deadline() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -164,6 +174,8 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_serialization_active)
       (disabled_pq_schemes)
       (pq_emergency_sunset)
+      (pq_authority_deadline)
+      (pq_witness_deadline)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

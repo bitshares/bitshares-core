@@ -326,4 +326,50 @@ BOOST_AUTO_TEST_CASE( pq_serialization_latch_can_be_set )
    params.validate();
 }
 
+//------------------------------------------------------------------------------
+// chain_parameters::pq_authority_deadline / pq_witness_deadline migration-ladder
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( pq_authority_deadline_defaults_to_disabled )
+{
+   graphene::protocol::chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_authority_deadline(), 0u );
+   params.validate();
+}
+
+BOOST_AUTO_TEST_CASE( pq_authority_deadline_getter_and_validation )
+{
+   graphene::protocol::chain_parameters params;
+   // A deadline at or after activation + 2 years is valid
+   params.extensions.value.pq_authority_deadline = 1956528000u; // Jan 1 2030 + 2 years
+   BOOST_CHECK_EQUAL( params.get_pq_authority_deadline(), 1956528000u );
+   params.validate();
+
+   // A deadline before activation + 2 years is rejected
+   graphene::protocol::chain_parameters bad;
+   bad.extensions.value.pq_authority_deadline = 1900000000u; // before activation + 2 years
+   BOOST_CHECK_THROW( bad.validate(), fc::exception );
+}
+
+BOOST_AUTO_TEST_CASE( pq_witness_deadline_defaults_to_disabled )
+{
+   graphene::protocol::chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_witness_deadline(), 0u );
+   params.validate();
+}
+
+BOOST_AUTO_TEST_CASE( pq_witness_deadline_getter_and_validation )
+{
+   graphene::protocol::chain_parameters params;
+   // A deadline at or after activation + 6 months is valid
+   params.extensions.value.pq_witness_deadline = 1909180800u; // Jan 1 2030 + ~6 months
+   BOOST_CHECK_EQUAL( params.get_pq_witness_deadline(), 1909180800u );
+   params.validate();
+
+   // A deadline before activation + 6 months is rejected
+   graphene::protocol::chain_parameters bad;
+   bad.extensions.value.pq_witness_deadline = 1893456001u; // just after activation, before +6 months
+   BOOST_CHECK_THROW( bad.validate(), fc::exception );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

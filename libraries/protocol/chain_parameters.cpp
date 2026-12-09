@@ -4,6 +4,16 @@
 #include <fc/io/raw.hpp>
 
 namespace graphene { namespace protocol {
+
+namespace {
+   // PQ activation = HARDFORK_BTS_PQ_1_TIME (Jan 1 2030, 1893456000).
+   // Spec section 4.11: the authority deadline D must be no earlier than
+   // activation plus two years; witnesses deschedule at activation plus six months.
+   static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1893456000u;
+   static constexpr uint32_t PQ_AUTHORITY_DEADLINE_MIN_SEC = PQ_HARDFORK_BTS_PQ_1_TIME_SEC + 2u * 365u * 86400u; // activation + 2 years
+   static constexpr uint32_t PQ_WITNESS_DEADLINE_MIN_SEC   = PQ_HARDFORK_BTS_PQ_1_TIME_SEC + 182u * 86400u;        // activation + ~6 months
+}
+
    chain_parameters::chain_parameters() {
        current_fees = std::make_shared<fee_schedule>();
    }
@@ -119,6 +129,23 @@ namespace graphene { namespace protocol {
          if( (disabled & all_pq_schemes) == all_pq_schemes )
             FC_THROW_EXCEPTION( fc::exception, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
       }
+      if( extensions.value.pq_authority_deadline.valid() )
+      {
+         // Spec 4.11: the migration-ladder deadline must be no earlier than
+         // PQ activation plus two years.
+         uint32_t deadline = *extensions.value.pq_authority_deadline;
+         if( deadline < PQ_AUTHORITY_DEADLINE_MIN_SEC )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "pq_authority_deadline must be no earlier than PQ activation plus two years" );
+      }
+      if( extensions.value.pq_witness_deadline.valid() )
+      {
+         // Spec 4.11: witnesses deschedule at PQ activation plus six months.
+         uint32_t deadline = *extensions.value.pq_witness_deadline;
+         if( deadline < PQ_WITNESS_DEADLINE_MIN_SEC )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "pq_witness_deadline must be no earlier than PQ activation plus six months" );
+      }
    }
 
    uint16_t chain_parameters::get_market_fee_network_percent() const
@@ -167,5 +194,17 @@ namespace graphene { namespace protocol {
    {
       return extensions.value.pq_emergency_sunset.valid() ?
                 *extensions.value.pq_emergency_sunset : false;
+   }
+
+   uint32_t chain_parameters::get_pq_authority_deadline() const
+   {
+      return extensions.value.pq_authority_deadline.valid() ?
+                *extensions.value.pq_authority_deadline : 0;
+   }
+
+   uint32_t chain_parameters::get_pq_witness_deadline() const
+   {
+      return extensions.value.pq_witness_deadline.valid() ?
+                *extensions.value.pq_witness_deadline : 0;
    }}}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )
