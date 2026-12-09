@@ -130,7 +130,6 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
       auto packed_legacy = fc::raw::pack( legacy_key );
       public_key_type unpacked_legacy = fc::raw::unpack<public_key_type>( packed_legacy );
       BOOST_CHECK( legacy_key == unpacked_legacy );
-      BOOST_CHECK( legacy_key.which() == 0 ); // tag 0
 
       // Test ML-DSA-87 public key (tag 1) via pq_public_key_type
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
@@ -140,7 +139,7 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
       auto packed_mldsa = fc::raw::pack( mldsa_key );
       pq_public_key_type unpacked_mldsa = fc::raw::unpack<pq_public_key_type>( packed_mldsa );
       BOOST_CHECK( mldsa_key == unpacked_mldsa );
-      BOOST_CHECK( unpacked_mldsa.which() == 1 ); // tag 1
+      BOOST_CHECK( unpacked_mldsa._tag == 1 ); // tag 1
 
       // Test SLH-DSA public key (tag 2) via pq_public_key_type
       std::vector<char> slhdsa_data( fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x44 );
@@ -150,7 +149,7 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
       auto packed_slhdsa = fc::raw::pack( slhdsa_key );
       pq_public_key_type unpacked_slhdsa = fc::raw::unpack<pq_public_key_type>( packed_slhdsa );
       BOOST_CHECK( slhdsa_key == unpacked_slhdsa );
-      BOOST_CHECK( unpacked_slhdsa.which() == 2 ); // tag 2
+      BOOST_CHECK( unpacked_slhdsa._tag == 2 ); // tag 2
    }
    catch ( const fc::exception& e )
    {

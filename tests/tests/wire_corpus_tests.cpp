@@ -43,11 +43,11 @@ BOOST_AUTO_TEST_CASE( wire_case_1_legacy_transfer )
 
    graphene::protocol::transfer_operation op;
    op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
-   op.fee.asset_id = graphene::protocol::asset_id_type( c.get<int>( "fields.fee.asset_id" ) );
-   op.from = graphene::protocol::account_id_type( c.get<int>( "fields.from" ) );
-   op.to = graphene::protocol::account_id_type( c.get<int>( "fields.to" ) );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.fee.asset_id" ) ), op.fee.asset_id );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.from" ) ), op.from );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.to" ) ), op.to );
    op.amount.amount = c.get<int64_t>( "fields.amount.amount" );
-   op.amount.asset_id = graphene::protocol::asset_id_type( c.get<int>( "fields.amount.asset_id" ) );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.amount.asset_id" ) ), op.amount.asset_id );
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::transfer_operation >( packed );
@@ -62,8 +62,8 @@ BOOST_AUTO_TEST_CASE( wire_case_2_legacy_account_create )
 
    graphene::protocol::account_create_operation op;
    op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
-   op.registrar = graphene::protocol::account_id_type( c.get<int>( "fields.registrar" ) );
-   op.referrer = graphene::protocol::account_id_type( c.get<int>( "fields.referrer" ) );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.registrar" ) ), op.registrar );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.referrer" ) ), op.referrer );
    op.referrer_percent = c.get<uint16_t>( "fields.referrer_percent" );
    op.name = c.get<std::string>( "fields.name" );
 
@@ -123,7 +123,7 @@ BOOST_AUTO_TEST_CASE( wire_case_9_account_migrate_pq )
 
    graphene::protocol::account_migrate_pq_operation op;
    op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
-   op.account = graphene::protocol::account_id_type( c.get<int>( "fields.account" ) );
+   fc::from_variant( fc::variant( c.get<std::string>( "fields.account" ) ), op.account );
 
    graphene::protocol::pq_public_key_type memo_key;
    memo_key._tag = c.get<int>( "fields.new_memo_key.tag" );
@@ -152,7 +152,7 @@ BOOST_AUTO_TEST_CASE( wire_case_11_authority_with_pq_key_auths )
    graphene::protocol::pq_public_key_type pq_key;
    pq_key._tag = 0;
    pq_key._data.assign( 2592, 0x42 );
-   auth.pq_key_auths.value[ pq_key ] = c.get<int>( "fields.pq_key_auths.0.weight" );
+   auth.pq_key_auths.value[ pq_key ] = c.get<int>( "fields.pq_key_auths.0.1" );
 
    auto packed = fc::raw::pack( auth );
    auto unpacked = fc::raw::unpack< graphene::protocol::authority >( packed );
@@ -445,6 +445,51 @@ BOOST_AUTO_TEST_CASE( protected_profile_vault_requires_guardians )
    BOOST_CHECK_THROW( p.validate(), fc::exception );
    p.guardians.insert( graphene::protocol::account_id_type( 1 ) );
    p.validate(); // valid with guardian
+}
+
+//------------------------------------------------------------------------------
+// Fork 3 verification tests — enforcement mechanisms after HARDFORK_BTS_PQ_1_TIME
+//------------------------------------------------------------------------------
+
+// pq_emergency_sunset defaults to false and can be set to true
+BOOST_AUTO_TEST_CASE( fork3_pq_emergency_sunset_defaults_false )
+{
+   graphene::protocol::chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_emergency_sunset(), false );
+   params.validate();
+}
+
+// pq_emergency_sunset can be enabled
+BOOST_AUTO_TEST_CASE( fork3_pq_emergency_sunset_can_be_enabled )
+{
+   graphene::protocol::chain_parameters params;
+   params.extensions.value.pq_emergency_sunset = true;
+   BOOST_CHECK_EQUAL( params.get_pq_emergency_sunset(), true );
+   params.validate();
+}
+
+// disabled_pq_schemes: cannot disable all PQ schemes (last family rule)
+BOOST_AUTO_TEST_CASE( fork3_disabled_pq_schemes_cannot_disable_all )
+{
+   graphene::protocol::chain_parameters params;
+   // Try to disable all 4 PQ scheme tags (0x0F)
+   params.extensions.value.disabled_pq_schemes = 0x0F;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+}
+
+// disabled_pq_schemes: can disable individual schemes
+BOOST_AUTO_TEST_CASE( fork3_disabled_pq_schemes_can_disable_some )
+{
+   graphene::protocol::chain_parameters params;
+   // Disable only ML-DSA-87 (tag 0)
+   params.extensions.value.disabled_pq_schemes = 0x01;
+   BOOST_CHECK_EQUAL( params.get_disabled_pq_schemes(), 0x01u );
+   params.validate();
+
+   // Disable SLH-DSA (tag 2)
+   params.extensions.value.disabled_pq_schemes = 0x04;
+   BOOST_CHECK_EQUAL( params.get_disabled_pq_schemes(), 0x04u );
+   params.validate();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -38,3 +38,24 @@ namespace graphene { namespace protocol {
     }
 
 } } // graphene::protocol
+
+namespace fc {
+
+void from_variant( const fc::variant& var,
+                   std::shared_ptr<const graphene::protocol::fee_schedule>& vo,
+                   uint32_t max_depth )
+{
+   if( var.is_null() )
+   {
+      vo = nullptr;
+   }
+   else
+   {
+      FC_ASSERT( max_depth > 0, "Recursion depth exceeded!" );
+      auto fs = std::make_shared< graphene::protocol::fee_schedule >();
+      from_variant( var, *fs, max_depth - 1 );
+      vo = fs;
+   }
+}
+
+} // fc
