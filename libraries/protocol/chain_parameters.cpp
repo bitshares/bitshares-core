@@ -111,6 +111,14 @@ namespace graphene { namespace protocol {
          FC_ASSERT( *extensions.value.maker_fee_discount_percent <= GRAPHENE_100_PERCENT,
                     "The maker_fee_discount_percent parameter can not exceed 100%" );
       }
+      if( extensions.value.disabled_pq_schemes.valid() )
+      {
+         // Cannot disable all PQ schemes - at least one must remain enabled
+         uint32_t disabled = *extensions.value.disabled_pq_schemes;
+         uint32_t all_pq_schemes = 0x0F; // tags 0-3
+         if( (disabled & all_pq_schemes) == all_pq_schemes )
+            FC_THROW_EXCEPTION( fc::exception, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
+      }
    }
 
    uint16_t chain_parameters::get_market_fee_network_percent() const
@@ -147,6 +155,12 @@ namespace graphene { namespace protocol {
    {
       return extensions.value.pq_serialization_active.valid() ?
                 *extensions.value.pq_serialization_active : false;
+   }
+
+   uint32_t chain_parameters::get_disabled_pq_schemes() const
+   {
+      return extensions.value.disabled_pq_schemes.valid() ?
+                *extensions.value.disabled_pq_schemes : 0;
    }
 
 }}

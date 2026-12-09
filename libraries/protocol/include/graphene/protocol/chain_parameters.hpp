@@ -89,6 +89,7 @@ namespace graphene { namespace protocol {
          optional< uint32_t > maximum_signature_data_size; ///< per-block signature-byte budget (bytes)
          optional< uint32_t > chainbase_schema_version;  ///< chainbase schema version for migration/replay path
          optional< bool > pq_serialization_active;     ///< PQ serialization latched on (one-way, cannot be cleared)
+         optional< uint32_t > disabled_pq_schemes;    ///< Bit set over pq_public_key_type tags - disabled PQ schemes
       };
 
       extension<ext> extensions;
@@ -125,6 +126,10 @@ namespace graphene { namespace protocol {
       /// otherwise return false
       bool get_pq_serialization_active() const;
 
+      /// If @c disabled_pq_schemes in @ref extensions is valid, return its value,
+      /// otherwise return 0 (no schemes disabled)
+      uint32_t get_disabled_pq_schemes() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -152,6 +157,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (maximum_signature_data_size)
       (chainbase_schema_version)
       (pq_serialization_active)
+      (disabled_pq_schemes)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,
