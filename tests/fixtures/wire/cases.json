@@ -1,0 +1,193 @@
+{
+  "version": 1,
+  "description": "Shared wire fixture corpus for BTS-PQ-1 legacy/PQ serialization compatibility",
+  "cases": [
+    {
+      "id": 1,
+      "name": "legacy_transfer_operation",
+      "description": "Classic secp256k1 transfer operation",
+      "type": "transfer_operation",
+      "format": "legacy",
+      "fields": {
+        "fee": { "amount": 1000, "asset_id": "1.3.0" },
+        "from": "1.2.1",
+        "to": "1.2.2",
+        "amount": { "amount": 50000000, "asset_id": "1.3.0" },
+        "memo": null
+      }
+    },
+    {
+      "id": 2,
+      "name": "legacy_account_create_operation",
+      "description": "Classic account creation with secp256k1 keys",
+      "type": "account_create_operation",
+      "format": "legacy",
+      "fields": {
+        "fee": { "amount": 500000000, "asset_id": "1.3.0" },
+        "registrar": "1.2.1",
+        "referrer": "1.2.1",
+        "referrer_percent": 0,
+        "name": "alice",
+        "owner": { "weight_threshold": 1, "key_auths": [["BTS1234567890123456789012345678901234567890", 1]] },
+        "active": { "weight_threshold": 1, "key_auths": [["BTS1234567890123456789012345678901234567890", 1]] },
+        "options": { "memo_key": "BTS1234567890123456789012345678901234567890", "voting_account": "1.2.5", "num_witness": 0, "num_committee": 0, "votes": [] },
+        "extensions": []
+      }
+    },
+    {
+      "id": 3,
+      "name": "legacy_account_update_operation",
+      "description": "Classic account update operation",
+      "type": "account_update_operation",
+      "format": "legacy",
+      "fields": {
+        "fee": { "amount": 100000, "asset_id": "1.3.0" },
+        "account": "1.2.3",
+        "owner": null,
+        "active": null,
+        "new_options": { "memo_key": "BTS1234567890123456789012345678901234567890", "voting_account": "1.2.5", "num_witness": 0, "num_committee": 0, "votes": [] },
+        "extensions": []
+      }
+    },
+    {
+      "id": 4,
+      "name": "legacy_witness_create_operation",
+      "description": "Classic witness creation with secp256k1 block signing key",
+      "type": "witness_create_operation",
+      "format": "legacy",
+      "fields": {
+        "fee": { "amount": 500000000, "asset_id": "1.3.0" },
+        "witness_account": "1.2.3",
+        "url": "https://witness.example.com",
+        "block_signing_key": "BTS1234567890123456789012345678901234567890"
+      }
+    },
+    {
+      "id": 5,
+      "name": "legacy_signed_transaction",
+      "description": "Classic signed transaction with secp256k1 signatures",
+      "type": "signed_transaction",
+      "format": "legacy",
+      "fields": {
+        "ref_block_num": 1,
+        "ref_block_prefix": 12345,
+        "expiration": "2026-01-01T00:00:00",
+        "operations": [1],
+        "signatures": ["SIG1234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"],
+        "extensions": []
+      }
+    },
+    {
+      "id": 6,
+      "name": "legacy_signed_block_header",
+      "description": "Classic signed block header with secp256k1 witness signature",
+      "type": "signed_block_header",
+      "format": "legacy",
+      "fields": {
+        "previous": "0000000000000000000000000000000000000000",
+        "timestamp": "2026-01-01T00:00:00",
+        "witness": "1.6.1",
+        "transaction_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+        "extensions": [],
+        "witness_signature": "SIG12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890"
+      }
+    },
+    {
+      "id": 7,
+      "name": "pq_public_key_mldsa87",
+      "description": "ML-DSA-87 post-quantum public key",
+      "type": "pq_public_key_type",
+      "format": "current",
+      "fields": {
+        "tag": 0,
+        "data": "4242424242424242424242424242424242424242424242424242424242424242"
+      }
+    },
+    {
+      "id": 8,
+      "name": "pq_signature_mldsa87",
+      "description": "ML-DSA-87 post-quantum signature envelope",
+      "type": "pq_signature_type",
+      "format": "current",
+      "fields": {
+        "tag": 0,
+        "key_ref": "0000000000000000000000000000000000000000000000000000000000000000",
+        "sig": "4242424242424242424242424242424242424242424242424242424242424242"
+      }
+    },
+    {
+      "id": 9,
+      "name": "account_migrate_pq_operation",
+      "description": "Account migration to PQ memo key",
+      "type": "account_migrate_pq_operation",
+      "format": "current",
+      "fields": {
+        "fee": { "amount": 0, "asset_id": "1.3.0" },
+        "account": "1.2.3",
+        "owner": null,
+        "active": null,
+        "new_memo_key": { "tag": 0, "data": "4242424242424242424242424242424242424242424242424242424242424242" }
+      }
+    },
+    {
+      "id": 10,
+      "name": "unblind_to_pq_account_operation",
+      "description": "Unblind to PQ account operation",
+      "type": "unblind_to_pq_account_operation",
+      "format": "current",
+      "fields": {
+        "fee": { "amount": 0, "asset_id": "1.3.0" },
+        "owner": "1.2.3",
+        "amount": { "amount": 1000000, "asset_id": "1.3.0" },
+        "blinding_factor": "0000000000000000000000000000000000000000000000000000000000000000",
+        "output": [ { "amount": 1000000, "asset_id": "1.3.0", "blinding_factor": "0000000000000000000000000000000000000000000000000000000000000000" } ]
+      }
+    },
+    {
+      "id": 11,
+      "name": "authority_with_pq_key_auths",
+      "description": "Authority with post-quantum key auths",
+      "type": "authority",
+      "format": "current",
+      "fields": {
+        "weight_threshold": 1,
+        "account_auths": [],
+        "key_auths": [],
+        "address_auths": [],
+        "pq_key_auths": [ ["BTSMLD1234567890123456789012345678901234567890", 1] ]
+      }
+    },
+    {
+      "id": 12,
+      "name": "transaction_with_pq_signatures",
+      "description": "Transaction with PQ signature envelopes",
+      "type": "signed_transaction",
+      "format": "current",
+      "fields": {
+        "ref_block_num": 1,
+        "ref_block_prefix": 12345,
+        "expiration": "2026-01-01T00:00:00",
+        "operations": [1],
+        "signatures": [],
+        "pq_signatures": [ { "tag": 0, "key_ref": "0000000000000000000000000000000000000000000000000000000000000000", "sig": "4242424242424242424242424242424242424242424242424242424242424242" } ],
+        "extensions": []
+      }
+    },
+    {
+      "id": 13,
+      "name": "signed_block_header_with_pq_witness_signature",
+      "description": "Block header with PQ witness signature",
+      "type": "signed_block_header",
+      "format": "current",
+      "fields": {
+        "previous": "0000000000000000000000000000000000000000",
+        "timestamp": "2026-01-01T00:00:00",
+        "witness": "1.6.1",
+        "transaction_merkle_root": "0000000000000000000000000000000000000000000000000000000000000000",
+        "extensions": [],
+        "witness_signature": "SIG12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890",
+        "witness_pq_signature": { "tag": 0, "key_ref": "0000000000000000000000000000000000000000000000000000000000000000", "sig": "4242424242424242424242424242424242424242424242424242424242424242" }
+      }
+    }
+  ]
+}

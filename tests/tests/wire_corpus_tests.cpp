@@ -1,0 +1,231 @@
+#include <boost/test/unit_test.hpp>
+#include <boost/property_tree/json_parser.hpp>
+#include <boost/property_tree/ptree.hpp>
+#include <fc/io/raw.hpp>
+#include <fc/io/json.hpp>
+#include <graphene/protocol/operations.hpp>
+#include <graphene/protocol/transaction.hpp>
+#include <graphene/protocol/block.hpp>
+#include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/account.hpp>
+#include <graphene/protocol/memo.hpp>
+#include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/pq_key.hpp>
+#include <fstream>
+#include <iostream>
+
+BOOST_AUTO_TEST_SUITE( wire_corpus_tests )
+
+// Helper: load a wire fixture case from cases.json
+static boost::property_tree::ptree load_case( int id )
+{
+   namespace pt = boost::property_tree;
+   std::string path = "tests/fixtures/wire/cases.json";
+   pt::ptree root;
+   pt::read_json( path, root );
+   for ( const auto& c : root.get_child( "cases" ) )
+   {
+      if ( c.second.get<int>( "id" ) == id )
+         return c.second;
+   }
+   BOOST_FAIL( "Case " << id << " not found in cases.json" );
+   return pt::ptree();
+}
+
+// Case 1: legacy transfer operation serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_1_legacy_transfer )
+{
+   auto c = load_case( 1 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "legacy_transfer_operation" );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "format" ), "legacy" );
+
+   graphene::protocol::transfer_operation op;
+   op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
+   op.fee.asset_id = graphene::protocol::asset_id_type( c.get<int>( "fields.fee.asset_id" ) );
+   op.from = graphene::protocol::account_id_type( c.get<int>( "fields.from" ) );
+   op.to = graphene::protocol::account_id_type( c.get<int>( "fields.to" ) );
+   op.amount.amount = c.get<int64_t>( "fields.amount.amount" );
+   op.amount.asset_id = graphene::protocol::asset_id_type( c.get<int>( "fields.amount.asset_id" ) );
+
+   auto packed = fc::raw::pack( op );
+   auto unpacked = fc::raw::unpack< graphene::protocol::transfer_operation >( packed );
+   BOOST_CHECK( op == unpacked );
+}
+
+// Case 2: legacy account_create operation serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_2_legacy_account_create )
+{
+   auto c = load_case( 2 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "legacy_account_create_operation" );
+
+   graphene::protocol::account_create_operation op;
+   op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
+   op.registrar = graphene::protocol::account_id_type( c.get<int>( "fields.registrar" ) );
+   op.referrer = graphene::protocol::account_id_type( c.get<int>( "fields.referrer" ) );
+   op.referrer_percent = c.get<uint16_t>( "fields.referrer_percent" );
+   op.name = c.get<std::string>( "fields.name" );
+
+   auto packed = fc::raw::pack( op );
+   auto unpacked = fc::raw::unpack< graphene::protocol::account_create_operation >( packed );
+   BOOST_CHECK( op == unpacked );
+}
+
+// Case 7: PQ public key ML-DSA-87 serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_7_pq_public_key_mldsa87 )
+{
+   auto c = load_case( 7 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "pq_public_key_mldsa87" );
+   BOOST_CHECK_EQUAL( c.get<int>( "fields.tag" ), 0 );
+
+   graphene::protocol::pq_public_key_type key;
+   key._tag = c.get<int>( "fields.tag" );
+   // Parse hex data
+   std::string hex = c.get<std::string>( "fields.data" );
+   std::vector<char> data;
+   for ( size_t i = 0; i < hex.size(); i += 2 )
+      data.push_back( static_cast<char>( std::stoul( hex.substr( i, 2 ), nullptr, 16 ) ) );
+   key._data = data;
+
+   auto packed = fc::raw::pack( key );
+   auto unpacked = fc::raw::unpack< graphene::protocol::pq_public_key_type >( packed );
+   BOOST_CHECK( key == unpacked );
+   BOOST_CHECK_EQUAL( unpacked.which(), 0u );
+}
+
+// Case 8: PQ signature ML-DSA-87 serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_8_pq_signature_mldsa87 )
+{
+   auto c = load_case( 8 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "pq_signature_mldsa87" );
+
+   graphene::protocol::pq_signature_type sig;
+   sig._tag = c.get<int>( "fields.tag" );
+   sig._key_ref = fc::sha256( c.get<std::string>( "fields.key_ref" ) );
+   std::string hex = c.get<std::string>( "fields.sig" );
+   std::vector<char> sig_data;
+   for ( size_t i = 0; i < hex.size(); i += 2 )
+      sig_data.push_back( static_cast<char>( std::stoul( hex.substr( i, 2 ), nullptr, 16 ) ) );
+   sig._sig = sig_data;
+
+   auto packed = fc::raw::pack( sig );
+   auto unpacked = fc::raw::unpack< graphene::protocol::pq_signature_type >( packed );
+   BOOST_CHECK( sig == unpacked );
+   BOOST_CHECK_EQUAL( unpacked.which(), 0u );
+}
+
+// Case 9: account_migrate_pq_operation serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_9_account_migrate_pq )
+{
+   auto c = load_case( 9 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "account_migrate_pq_operation" );
+
+   graphene::protocol::account_migrate_pq_operation op;
+   op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
+   op.account = graphene::protocol::account_id_type( c.get<int>( "fields.account" ) );
+
+   graphene::protocol::pq_public_key_type memo_key;
+   memo_key._tag = c.get<int>( "fields.new_memo_key.tag" );
+   std::string hex = c.get<std::string>( "fields.new_memo_key.data" );
+   std::vector<char> data;
+   for ( size_t i = 0; i < hex.size(); i += 2 )
+      data.push_back( static_cast<char>( std::stoul( hex.substr( i, 2 ), nullptr, 16 ) ) );
+   memo_key._data = data;
+   op.new_memo_key = memo_key;
+
+   auto packed = fc::raw::pack( op );
+   auto unpacked = fc::raw::unpack< graphene::protocol::account_migrate_pq_operation >( packed );
+   BOOST_CHECK( op == unpacked );
+   BOOST_CHECK( unpacked.new_memo_key.valid() );
+}
+
+// Case 11: authority with PQ key auths serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_11_authority_with_pq_key_auths )
+{
+   auto c = load_case( 11 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "authority_with_pq_key_auths" );
+
+   graphene::protocol::authority auth;
+   auth.weight_threshold = c.get<int>( "fields.weight_threshold" );
+
+   graphene::protocol::pq_public_key_type pq_key;
+   pq_key._tag = 0;
+   pq_key._data.assign( 2592, 0x42 );
+   auth.pq_key_auths.value[ pq_key ] = c.get<int>( "fields.pq_key_auths.0.weight" );
+
+   auto packed = fc::raw::pack( auth );
+   auto unpacked = fc::raw::unpack< graphene::protocol::authority >( packed );
+   BOOST_CHECK( auth == unpacked );
+}
+
+// Case 12: transaction with PQ signatures serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_12_transaction_with_pq_signatures )
+{
+   auto c = load_case( 12 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "transaction_with_pq_signatures" );
+
+   graphene::protocol::signed_transaction tx;
+   tx.ref_block_num = c.get<uint16_t>( "fields.ref_block_num" );
+   tx.ref_block_prefix = c.get<uint32_t>( "fields.ref_block_prefix" );
+
+   graphene::protocol::pq_signature_type pq_sig;
+   pq_sig._tag = c.get<int>( "fields.pq_signatures.0.tag" );
+   pq_sig._key_ref = fc::sha256( c.get<std::string>( "fields.pq_signatures.0.key_ref" ) );
+   std::string hex = c.get<std::string>( "fields.pq_signatures.0.sig" );
+   std::vector<char> sig_data;
+   for ( size_t i = 0; i < hex.size(); i += 2 )
+      sig_data.push_back( static_cast<char>( std::stoul( hex.substr( i, 2 ), nullptr, 16 ) ) );
+   pq_sig._sig = sig_data;
+
+   // Set PQ signatures in current format
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+      tx.pq_signatures.value.push_back( pq_sig );
+      auto packed = fc::raw::pack( tx );
+      auto unpacked = fc::raw::unpack< graphene::protocol::signed_transaction >( packed );
+      BOOST_CHECK_EQUAL( unpacked.pq_signatures.value.size(), 1 );
+      BOOST_CHECK( unpacked.pq_signatures.value[0] == pq_sig );
+   }
+
+   // Legacy format: PQ signatures emit zero bytes
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto packed_legacy = fc::raw::pack( tx );
+      BOOST_CHECK_EQUAL( packed_legacy.size(), fc::raw::pack_size( tx ) );
+   }
+}
+
+// Case 13: signed block header with PQ witness signature serialization round-trip
+BOOST_AUTO_TEST_CASE( wire_case_13_block_header_with_pq_witness_signature )
+{
+   auto c = load_case( 13 );
+   BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "signed_block_header_with_pq_witness_signature" );
+
+   graphene::protocol::signed_block_header h;
+   // Set in current format
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+
+      graphene::protocol::pq_signature_type pq_sig;
+      pq_sig._tag = c.get<int>( "fields.witness_pq_signature.tag" );
+      pq_sig._key_ref = fc::sha256( c.get<std::string>( "fields.witness_pq_signature.key_ref" ) );
+      std::string hex = c.get<std::string>( "fields.witness_pq_signature.sig" );
+      std::vector<char> sig_data;
+      for ( size_t i = 0; i < hex.size(); i += 2 )
+         sig_data.push_back( static_cast<char>( std::stoul( hex.substr( i, 2 ), nullptr, 16 ) ) );
+      pq_sig._sig = sig_data;
+      h.witness_pq_signature.value = pq_sig;
+
+      auto packed = fc::raw::pack( h );
+      auto unpacked = fc::raw::unpack< graphene::protocol::signed_block_header >( packed );
+      BOOST_CHECK( unpacked.witness_pq_signature.value == pq_sig );
+   }
+
+   // Legacy format: PQ witness signature emits zero bytes
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto packed_legacy = fc::raw::pack( h );
+      BOOST_CHECK_EQUAL( packed_legacy.size(), fc::raw::pack_size( h ) );
+   }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
