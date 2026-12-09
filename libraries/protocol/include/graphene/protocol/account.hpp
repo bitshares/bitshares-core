@@ -199,7 +199,7 @@ namespace graphene { namespace protocol {
       /// New active authority (may contain PQ key variants).
       optional<authority> active;
       /// New memo key (may be PQ variant).
-      optional<public_key_type> new_memo_key;
+      optional<pq_public_key_type> new_memo_key;
 
       account_id_type fee_payer()const { return account; }
       void       validate()const;

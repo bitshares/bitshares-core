@@ -1802,7 +1802,7 @@ BOOST_AUTO_TEST_CASE(transfer_with_memo) {
       op.to = bob_id;
       op.amount = asset(500);
       op.memo = memo_data();
-      op.memo->set_message(alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      op.memo->set_message(alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       trx.operations = {op};
       trx.sign(alice_private_key, db.get_chain_id());
       PUSH_TX(db, trx);
@@ -1812,7 +1812,7 @@ BOOST_AUTO_TEST_CASE(transfer_with_memo) {
 
       auto memo = db.get_recent_transaction(trx.id()).operations.front().get<transfer_operation>().memo;
       BOOST_CHECK(memo);
-      BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, alice_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, static_cast<fc::ecc::public_key>(alice_public_key)), "Dear Bob,\n\nMoney!\n\nLove, Alice");
    } FC_LOG_AND_RETHROW()
 }
 

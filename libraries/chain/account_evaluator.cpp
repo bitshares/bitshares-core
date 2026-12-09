@@ -476,44 +476,14 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          a.owner = *o.owner;
       if( o.active )
          a.active = *o.active;
-      if( o.new_memo_key )
-         a.options.memo_key = *o.new_memo_key;
+      // memo_key stays public_key_type (legacy); PQ memo keys go to the registry below
    });
 
    // BTS-PQ-1: Write PQ key registry entry when a new memo key is set.
    if( o.new_memo_key )
    {
-      // Extract raw public key bytes from the variant.
-      std::vector<char> key_bytes;
-      switch( o.new_memo_key->which() )
-      {
-         case 0: // fc::ecc::public_key_data (33 bytes, secp256k1)
-         {
-            const auto& data = o.new_memo_key->_variant.template get< fc::ecc::public_key_data >();
-            key_bytes.assign( data.data(), data.data() + data.size() );
-            break;
-         }
-         case 1: // fc::mldsa87_public_key (2592 bytes, ML-DSA-87)
-         {
-            const auto& mk = o.new_memo_key->_variant.template get< fc::mldsa87_public_key >();
-            key_bytes = mk.data();
-            break;
-         }
-         case 3: // fc::slhdsa_public_key (agility registry only)
-         {
-            const auto& sk = o.new_memo_key->_variant.template get< fc::slhdsa_public_key >();
-            key_bytes = sk.data();
-            break;
-         }
-         case 4: // sha256_key_commitment (32 bytes)
-         {
-            const auto& sc = o.new_memo_key->_variant.template get< graphene::protocol::sha256_key_commitment >();
-            key_bytes.assign( sc.data.begin(), sc.data.end() );
-            break;
-         }
-         default:
-            FC_ASSERT( false, "Unsupported public key variant for registry entry" );
-      }
+      // PQ public key type stores raw bytes directly
+      std::vector<char> key_bytes = o.new_memo_key->data();
 
       // Compute SHA-384 fingerprint of the public key bytes.
       unsigned char md[ EVP_MAX_MD_SIZE ];

@@ -2310,7 +2310,7 @@ BOOST_AUTO_TEST_CASE( irrelevant_signatures )
    const fc::ecc::private_key test3 = fc::ecc::private_key::regenerate( fc::sha256::hash( std::string( "test-3" ) ) );
    const public_key_type test3_pub( test3.get_public_key() );
 
-   BOOST_REQUIRE( test2_pub.key_data < test3_pub.key_data );
+   BOOST_REQUIRE( test2_pub._key < test3_pub._key );
    BOOST_REQUIRE( address( test3_pub ) < address( test2_pub ) );
 
    account_update_operation auo;

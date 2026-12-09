@@ -72,7 +72,7 @@ namespace graphene { namespace wallet { namespace detail {
             xfer_op.memo->from = from_account.options.memo_key;
             xfer_op.memo->to = to_account.options.memo_key;
             xfer_op.memo->set_message(get_private_key(from_account.options.memo_key),
-                                      to_account.options.memo_key, memo);
+                                      static_cast<fc::ecc::public_key>(to_account.options.memo_key), memo);
          }
 
       signed_transaction tx;
@@ -109,7 +109,7 @@ namespace graphene { namespace wallet { namespace detail {
             data.from = from_acct.options.memo_key;
             data.to = to_acct.options.memo_key;
             data.set_message( 
-                  get_private_key(from_acct.options.memo_key), to_acct.options.memo_key, memo);
+                  get_private_key(from_acct.options.memo_key), static_cast<fc::ecc::public_key>(to_acct.options.memo_key), memo);
             create_op.extensions.value.memo = data;
          }
 

@@ -340,7 +340,7 @@ namespace graphene { namespace wallet { namespace detail {
          issue_op.memo->from = issuer.options.memo_key;
          issue_op.memo->to = to.options.memo_key;
          issue_op.memo->set_message(get_private_key(issuer.options.memo_key),
-                                    to.options.memo_key, memo);
+                                    static_cast<fc::ecc::public_key>(to.options.memo_key), memo);
       }
 
       signed_transaction tx;

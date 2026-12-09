@@ -161,10 +161,10 @@ namespace graphene { namespace wallet { namespace detail {
 
       // try to get private key of from and sign, if that fails, try to sign with to
       try {
-         md.set_message(get_private_key(md.from), md.to, memo);
+         md.set_message(get_private_key(md.from), static_cast<fc::ecc::public_key>(md.to), memo);
       } catch (const fc::exception&) {
          std::swap( md.from, md.to );
-         md.set_message(get_private_key(md.from), md.to, memo);
+         md.set_message(get_private_key(md.from), static_cast<fc::ecc::public_key>(md.to), memo);
          std::swap( md.from, md.to );
       }
       return md;
@@ -184,11 +184,11 @@ namespace graphene { namespace wallet { namespace detail {
          if( _keys.count(memo->to) > 0 ) {
             auto my_key = wif_to_key(_keys.at(memo->to));
             FC_ASSERT(my_key, "Unable to recover private key to decrypt memo. Wallet may be corrupted.");
-            clear_text = memo->get_message(*my_key, memo->from);
+            clear_text = memo->get_message(*my_key, static_cast<fc::ecc::public_key>(memo->from));
          } else {
             auto my_key = wif_to_key(_keys.at(memo->from));
             FC_ASSERT(my_key, "Unable to recover private key to decrypt memo. Wallet may be corrupted.");
-            clear_text = memo->get_message(*my_key, memo->to);
+            clear_text = memo->get_message(*my_key, static_cast<fc::ecc::public_key>(memo->to));
          }
       } catch (const fc::exception& e) {
          elog("Error when decrypting memo: ${e}", ("e", e.to_detail_string()));
@@ -237,8 +237,8 @@ namespace graphene { namespace wallet { namespace detail {
       const account_object from_account = get_account( message.meta.account );
 
       const fc::ecc::public_key signer( *message.signature, message.digest() );
-      if( !( message.meta.memo_key == signer ) ) return false;
-      FC_ASSERT( from_account.options.memo_key == signer,
+      if( !( message.meta.memo_key == public_key_type(signer) ) ) return false;
+      FC_ASSERT( from_account.options.memo_key == public_key_type(signer),
                  "Message was signed by contained key, but it doesn't belong to the contained account!" );
 
       return true;

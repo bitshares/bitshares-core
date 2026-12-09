@@ -3113,7 +3113,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          top.to = charlie.get_id();
          top.amount = asset(50);
          top.memo = memo_data();
-         top.memo->set_message(alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+         top.memo->set_message(alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
          trx.operations = {top};
          trx.sign(alice_private_key, db.get_chain_id());
          auto processed = PUSH_TX(db, trx);
@@ -3125,7 +3125,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
 
          auto memo = db.get_recent_transaction(processed.id()).operations.front().get<transfer_operation>().memo;
          BOOST_CHECK(memo);
-         BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, alice_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
+         BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, static_cast<fc::ecc::public_key>(alice_public_key)), "Dear Bob,\n\nMoney!\n\nLove, Alice");
 
 
          //////
@@ -3176,7 +3176,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          vector<restriction> branch2 = vector<restriction>{restriction(memo_index, restriction::func_attr,
                                                                        vector<restriction>{
                  restriction(to_inside_memo_index, FUNC(eq), diana_public_key),
-                 restriction(from_inside_memo_index, FUNC(eq), bob_public_key)})};
+                 restriction(from_inside_memo_index, FUNC(eq), bob_public_key))})};
          unsigned_int dummy_index = 999;
          restriction or_restriction = restriction(dummy_index, FUNC(logical_or), vector<vector<restriction>>{branch1, branch2});
          restrictions.emplace_back(or_restriction);
@@ -3275,7 +3275,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          top.to = charlie.get_id();
          top.amount = asset(50);
          top.memo = memo_data();
-         top.memo->set_message(bob_private_key, diana_public_key,
+         top.memo->set_message(bob_private_key, static_cast<fc::ecc::public_key>(diana_public_key),
                                "Dear Diana,\n\nOnly you should be able to read this\n\nLove, Bob");
          trx.clear();
          trx.operations = {top};
@@ -3289,7 +3289,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
 
          memo = db.get_recent_transaction(processed.id()).operations.front().get<transfer_operation>().memo;
          BOOST_CHECK(memo);
-         BOOST_CHECK_EQUAL(memo->get_message(diana_private_key, bob_public_key),
+         BOOST_CHECK_EQUAL(memo->get_message(diana_private_key, static_cast<fc::ecc::public_key>(bob_public_key)),
                            "Dear Diana,\n\nOnly you should be able to read this\n\nLove, Bob");
 
          //////
@@ -3303,7 +3303,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          top.to = charlie.get_id();
          top.amount = asset(50);
          top.memo = memo_data();
-         top.memo->set_message(bob_private_key, charlie_public_key,
+         top.memo->set_message(bob_private_key, static_cast<fc::ecc::public_key>(charlie_public_key),
                                "Dear Charlie,\n\nOnly you should be able to read this\n\nLove, Bob");
          trx.clear();
          trx.operations = {top};
@@ -3414,7 +3414,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          top.to = charlie.get_id();
          top.amount = asset(50);
          top.memo = memo_data();
-         top.memo->set_message(alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+         top.memo->set_message(alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
          trx.operations = {top};
          trx.sign(alice_private_key, db.get_chain_id());
          auto processed = PUSH_TX(db, trx);
@@ -3426,7 +3426,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
 
          auto memo = db.get_recent_transaction(processed.id()).operations.front().get<transfer_operation>().memo;
          BOOST_CHECK(memo);
-         BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, alice_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
+         BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, static_cast<fc::ecc::public_key>(alice_public_key)), "Dear Bob,\n\nMoney!\n\nLove, Alice");
 
 
          //////
@@ -3473,7 +3473,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          restrictions.emplace_back(restriction(memo_index, restriction::func_attr,
                                                vector<restriction>{
                                                        restriction(to_inside_memo_index, FUNC(eq), diana_public_key),
-                                                       restriction(from_inside_memo_index, FUNC(eq), bob_public_key)}));
+                                                       restriction(from_inside_memo_index, FUNC(eq), bob_public_key))});
          caop.restrictions = restrictions;
          //[
          //  {
@@ -3546,7 +3546,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          top.to = charlie.get_id();
          top.amount = asset(50);
          top.memo = memo_data();
-         top.memo->set_message(bob_private_key, diana_public_key,
+         top.memo->set_message(bob_private_key, static_cast<fc::ecc::public_key>(diana_public_key),
                                "Dear Diana,\n\nOnly you should be able to read this\n\nLove, Bob");
          trx.clear();
          trx.operations = {top};
@@ -3560,7 +3560,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
 
          memo = db.get_recent_transaction(processed.id()).operations.front().get<transfer_operation>().memo;
          BOOST_CHECK(memo);
-         BOOST_CHECK_EQUAL(memo->get_message(diana_private_key, bob_public_key),
+         BOOST_CHECK_EQUAL(memo->get_message(diana_private_key, static_cast<fc::ecc::public_key>(bob_public_key)),
                            "Dear Diana,\n\nOnly you should be able to read this\n\nLove, Bob");
 
          //////
@@ -3574,7 +3574,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          top.to = charlie.get_id();
          top.amount = asset(50);
          top.memo = memo_data();
-         top.memo->set_message(bob_private_key, charlie_public_key,
+         top.memo->set_message(bob_private_key, static_cast<fc::ecc::public_key>(charlie_public_key),
                                "Dear Charlie,\n\nOnly you should be able to read this\n\nLove, Bob");
          trx.clear();
          trx.operations = {top};

@@ -28,6 +28,7 @@
 #include <deque>
 #include <cstdint>
 #include <array>
+#include <string>
 
 #include <boost/preprocessor/seq/for_each.hpp>
 #include <boost/preprocessor/seq/transform.hpp>
@@ -153,79 +154,82 @@ using private_key_type = fc::ecc::private_key;
 using chain_id_type = fc::sha256;
 using ratio_type = boost::rational<int32_t>;
 
-/**
- * @note
- * If one of the following bits is set in asset issuer permissions,
- * it means the asset issuer (or owner for bitassets) has the permission to update
- * the corresponding flag, parameters or perform certain actions.
- * - @ref charge_market_fee
- * - @ref white_list
- * - @ref override_authority
- * - @ref transfer_restricted
- * - @ref disable_force_settle
- * - @ref global_settle
- * - @ref disable_confidential
- * - @ref witness_fed_asset
- * - @ref committee_fed_asset
- *
- * @note
- * If one of the following bits is set in asset issuer permissions,
- * it means the asset issuer (or owner for bitassets) does NOT have the permission to update
- * the corresponding flag, parameters or perform certain actions.
- * This is to be compatible with old client software.
- * - @ref lock_max_supply
- * - @ref disable_new_supply
- * - @ref disable_mcr_update
- * - @ref disable_icr_update
- * - @ref disable_mssr_update
- * - @ref disable_bsrm_update
- * - @ref disable_collateral_bidding
- *
- * @note
- * For @ref disable_mcr_update, @ref disable_icr_update and @ref disable_mssr_update,
- * if one of these is set in asset issuer permissions, and
- * - if the bitasset owner has set a value for the corresponding parameter, the value can not be updated,
- * - if the bitasset owner has not set a value for the corresponding parameter, the parameter can still be
- *   updated by the price feed producers.
- *
- */
-enum asset_issuer_permission_flags {
-    // Permission-enabling bits begin
-    // If one of the following bits is set in asset issuer permissions,
-    // it means the asset issuer (or owner for bitassets) has the permission to update
-    // the corresponding flag, parameters or perform certain actions.
-    // Note: This comment is copied and reformatted above for better Doxygen documentation formatting.
-    charge_market_fee    = 0x01, ///< market trades in this asset may be charged
-    white_list           = 0x02, ///< accounts must be whitelisted in order to hold or transact this asset
-    override_authority   = 0x04, ///< issuer may transfer asset back to himself
-    transfer_restricted  = 0x08, ///< require the issuer to be one party to every transfer
-    disable_force_settle = 0x10, ///< disable force settling
-    global_settle        = 0x20, ///< allow the bitasset owner to force a global settlement, permission only
-    disable_confidential = 0x40, ///< disallow the asset to be used with confidential transactions
-    witness_fed_asset    = 0x80, ///< the bitasset is to be fed by witnesses
-    committee_fed_asset  = 0x100, ///< the bitasset is to be fed by the committee
-    // Permission-enabling bits end
+//------------------------------------------------------------------------------
+// public_key_type: restored as legacy 33-byte secp256k1 wrapper.
+// PQ keys use the separate pq_public_key_type (see pq_key.hpp).
+//------------------------------------------------------------------------------
+struct public_key_type
+{
+   fc::ecc::public_key_data _key;
 
-    // Permission-disabling bits begin
-    // If one of the following bits is set in asset issuer permissions,
-    // it means the asset issuer (or owner for bitassets) does NOT have the permission to update
-    // the corresponding flag, parameters or perform certain actions.
-    // This is to be compatible with old client software.
-    // Note: This comment is copied and reformatted above for better Doxygen documentation formatting.
-    lock_max_supply      = 0x200, ///< the max supply of the asset can not be updated
-    disable_new_supply   = 0x400, ///< unable to create new supply for the asset
-    // For disable_mcr_update, disable_icr_update and disable_mssr_update,
-    // if one of these is set in asset issuer permissions, and
-    // - if the bitasset owner has set a value for the corresponding parameter, the value can not be updated,
-    // - if the bitasset owner has not set a value for the corresponding parameter, the parameter can still be
-    //   updated by the price feed producers.
-    // Note: This comment is copied and reformatted above for better Doxygen documentation formatting.
-    disable_mcr_update   = 0x800, ///< the bitasset owner can not update MCR, permission only
-    disable_icr_update   = 0x1000, ///< the bitasset owner can not update ICR, permission only
-    disable_mssr_update  = 0x2000, ///< the bitasset owner can not update MSSR, permission only
-    disable_bsrm_update  = 0x4000, ///< the bitasset owner can not update BSRM, permission only
-    disable_collateral_bidding = 0x8000  ///< Can not bid collateral after a global settlement
-    // Permission-disabling bits end
+   public_key_type() : _key() {}
+   public_key_type( const fc::ecc::public_key_data& data ) : _key( data ) {}
+   public_key_type( const fc::ecc::public_key& pubkey );
+   explicit public_key_type( const std::string& base58str );
+
+   explicit operator fc::ecc::public_key_data() const { return _key; }
+   explicit operator fc::ecc::public_key() const { return fc::ecc::public_key( _key ); }
+   explicit operator std::string() const;
+
+   uint8_t which() const { return 0; }  // Always tag 0 (legacy secp256k1)
+};
+
+inline bool operator == ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key == p2._key; }
+inline bool operator != ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key != p2._key; }
+inline bool operator <  ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key < p2._key; }
+
+class pubkey_comparator {
+public:
+    inline bool operator()( const public_key_type& a, const public_key_type& b ) const {
+        return a < b;
+    }
+};
+
+//------------------------------------------------------------------------------
+// pq_public_key_type: new post-quantum key type with stable tags.
+//   0 = ML-DSA-87 (2592 B public key)
+//   1 = ML-DSA-65 (1952 B public key, reserved, not implemented)
+//   2 = SLH-DSA (32/64 B key, agility registry only)
+//   3 = SHA-256 key commitment (32 B)
+//------------------------------------------------------------------------------
+struct pq_public_key_type
+{
+   uint8_t  _tag = 0;   // 0=ML-DSA-87, 1=ML-DSA-65(reserved), 2=SLH-DSA, 3=SHA-256 commitment
+   std::vector<char> _data;
+
+   pq_public_key_type() : _tag(0) {}
+   pq_public_key_type( uint8_t tag, const std::vector<char>& data ) : _tag(tag), _data(data) {}
+   pq_public_key_type( uint8_t tag, const char* data, size_t size ) : _tag(tag), _data(data, data + size) {}
+
+   uint8_t  which() const { return _tag; }
+   const std::vector<char>& data() const { return _data; }
+   size_t   data_size() const { return _data.size(); }
+
+   std::string to_string() const;
+   static pq_public_key_type from_string( const std::string& s );
+};
+
+inline bool operator == ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return p1._tag == p2._tag && p1._data == p2._data; }
+inline bool operator != ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return p1._tag != p2._tag || p1._data != p2._data; }
+inline bool operator <  ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return std::tie(p1._tag, p1._data) < std::tie(p2._tag, p2._data); }
+
+enum asset_issuer_permission_flags {
+    charge_market_fee    = 0x01,
+    white_list           = 0x02,
+    override_authority   = 0x04,
+    transfer_restricted  = 0x08,
+    disable_force_settle = 0x10,
+    global_settle        = 0x20,
+    disable_confidential = 0x40,
+    witness_fed_asset    = 0x80,
+    committee_fed_asset  = 0x100,
+    lock_max_supply      = 0x200,
+    disable_new_supply   = 0x400,
+    disable_mcr_update   = 0x800,
+    disable_icr_update   = 0x1000,
+    disable_mssr_update  = 0x2000,
+    disable_bsrm_update  = 0x4000,
+    disable_collateral_bidding = 0x8000
 };
 
 /// The bits that can be used in asset issuer permissions for non-UIA assets
@@ -294,7 +298,7 @@ const static uint16_t PERMISSION_ONLY_MASK =
         | disable_bsrm_update;
 /// The bits that can be used in flags for non-UIA assets
 const static uint16_t VALID_FLAGS_MASK = ASSET_ISSUER_PERMISSION_MASK & (uint16_t)(~PERMISSION_ONLY_MASK);
-/// the bits that can be used in flags for UIA assets
+/// The bits that can be used in flags for UIA assets
 const static uint16_t UIA_VALID_FLAGS_MASK = UIA_ASSET_ISSUER_PERMISSION_MASK;
 
 enum reserved_spaces {
@@ -313,65 +317,12 @@ using signature_type = fc::static_variant< fc::ecc::compact_signature, fc::hybri
 using share_type = safe<int64_t>;
 using weight_type = uint16_t;
 
-// SHA-256 key commitment (32 bytes) for public_key_type variant tag 4.
-struct sha256_key_commitment
-{
-   std::array<unsigned char, 32> data;
-   bool operator==( const sha256_key_commitment& o ) const { return data == o.data; }
-   bool operator!=( const sha256_key_commitment& o ) const { return !(*this == o); }
-   bool operator<( const sha256_key_commitment& o ) const { return data < o.data; }
-};
-
-// S-1/S-2: Variant key and signature types (WP-C2, BSIP-137).
-// public_key_type wraps an fc::static_variant internally with stable tags:
-//   0 = legacy secp256k1 (33 B public key)
-//   1 = ML-DSA-87 (2592 B public key)
-//   2 = ML-DSA-65 (1952 B public key, non-CNSA cost tier)
-//   3 = SLH-DSA (32/64 B key, agility registry only)
-//   4 = SHA-256 key commitment (32 B)
-// New address prefixes (BTSMLD for ML-DSA, BTSKEM for ML-KEM encapsulation keys)
-// with SHA-384-truncated checksums replace RIPEMD-160 checksums for new key encodings.
-struct public_key_type
-{
-   using variant_type = fc::static_variant<
-      fc::ecc::public_key_data,        // tag 0: legacy secp256k1 (33 B)
-      fc::mldsa87_public_key,          // tag 1: ML-DSA-87 (2592 B)
-      fc::slhdsa_public_key,           // tag 3: SLH-DSA (agility registry only)
-      sha256_key_commitment            // tag 4: SHA-256 key commitment (32 B)
-   >;
-
-   variant_type _variant;
-
-   public_key_type() : _variant( fc::ecc::public_key_data() ) {}
-   public_key_type( const fc::ecc::public_key_data& data ) : _variant( data ) {}
-   public_key_type( const fc::ecc::public_key& pubkey );
-   explicit public_key_type( const std::string& base58str );
-   explicit public_key_type( const fc::mldsa87_public_key& key ) : _variant( key ) {}
-   explicit public_key_type( const fc::slhdsa_public_key& key ) : _variant( key ) {}
-
-   operator fc::ecc::public_key_data() const;
-   explicit operator fc::ecc::public_key() const;
-   explicit operator std::string() const;
-
-   int which() const { return _variant.which(); }
-
-   friend bool operator == ( const public_key_type& p1, const public_key_type& p2 );
-   friend bool operator != ( const public_key_type& p1, const public_key_type& p2 );
-   friend bool operator <  ( const public_key_type& p1, const public_key_type& p2 );
-};
-
-class pubkey_comparator {
-public:
-    inline bool operator()( const public_key_type& a, const public_key_type& b ) const {
-        return a < b;
-    }
-};
-
 struct fee_schedule;
+
 } }  // graphene::protocol
 
-FC_REFLECT( graphene::protocol::sha256_key_commitment, (data) )
-FC_REFLECT( graphene::protocol::public_key_type, (_variant) )
+FC_REFLECT( graphene::protocol::public_key_type, (_key) )
+FC_REFLECT( graphene::protocol::pq_public_key_type, (_tag)(_data) )
 
 namespace fc {
 

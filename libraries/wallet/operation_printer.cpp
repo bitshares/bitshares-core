@@ -47,6 +47,10 @@ public:
    {
       return "SHA256 " + hash.str();
    }
+   result_type operator()( const fc::sha512& hash )const
+   {
+      return "SHA512 " + hash.str();
+   }
    result_type operator()( const fc::hash160& hash )const
    {
       return "HASH160 " + hash.str();
@@ -89,12 +93,12 @@ string operation_printer::print_memo( const fc::optional<graphene::protocol::mem
             if( wallet._keys.count(memo->to) > 0 ) {
                auto my_key = wif_to_key(wallet._keys.at(memo->to));
                FC_ASSERT(my_key, "Unable to recover private key to decrypt memo. Wallet may be corrupted.");
-               outstr = memo->get_message(*my_key, memo->from);
+               outstr = memo->get_message(*my_key, static_cast<fc::ecc::public_key>(memo->from));
                out << " -- Memo: " << outstr;
             } else {
                auto my_key = wif_to_key(wallet._keys.at(memo->from));
                FC_ASSERT(my_key, "Unable to recover private key to decrypt memo. Wallet may be corrupted.");
-               outstr = memo->get_message(*my_key, memo->to);
+               outstr = memo->get_message(*my_key, static_cast<fc::ecc::public_key>(memo->to));
                out << " -- Memo: " << outstr;
             }
          } catch (const fc::exception& e) {

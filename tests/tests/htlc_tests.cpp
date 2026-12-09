@@ -241,7 +241,7 @@ try {
       memo_data data;
       data.from = alice_public_key;
       data.to = bob_public_key;
-      data.set_message( alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      data.set_message( alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       graphene::chain::htlc_create_operation create_operation = create_htlc(db, alice_id, bob_id, 
             asset(3 * GRAPHENE_BLOCKCHAIN_PRECISION), hash_it<fc::sha256>(pre_image), 0, 60, data);
       graphene::chain::proposal_create_operation prop1 = create_proposal(
@@ -281,7 +281,7 @@ try {
       memo_data data;
       data.from = alice_public_key;
       data.to = bob_public_key;
-      data.set_message( alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      data.set_message( alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       graphene::chain::htlc_create_operation create_operation = create_htlc(db, alice_id, bob_id, 
             asset(3 * GRAPHENE_BLOCKCHAIN_PRECISION), hash_it<fc::sha256>(pre_image), 0, 60, data);
       trx.operations.push_back(create_operation);
@@ -360,7 +360,7 @@ try {
       memo_data data;
       data.from = alice_public_key;
       data.to = bob_public_key;
-      data.set_message( alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      data.set_message( alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       graphene::chain::htlc_create_operation create_operation = create_htlc(db, alice_id, bob_id, 
             asset(3 * GRAPHENE_BLOCKCHAIN_PRECISION), hash_it<fc::sha256>(pre_image), 0, 60, data);
       graphene::chain::proposal_create_operation prop1 = create_proposal(
@@ -400,7 +400,7 @@ try {
       memo_data data;
       data.from = alice_public_key;
       data.to = bob_public_key;
-      data.set_message( alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      data.set_message( alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       graphene::chain::htlc_create_operation create_operation = create_htlc(db, alice_id, bob_id, 
             asset(3 * GRAPHENE_BLOCKCHAIN_PRECISION), hash_it<fc::sha256>(pre_image), 0, 60, data);
       trx.operations.push_back(create_operation);
@@ -446,7 +446,7 @@ try {
       memo_data data;
       data.from = alice_public_key;
       data.to = bob_public_key;
-      data.set_message( alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      data.set_message( alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       op.extensions.value.memo = data;
       asset with_memo_fee = db.current_fee_schedule().calculate_fee(op);
       BOOST_CHECK_GT( with_memo_fee.amount.value, no_memo_fee.amount.value );

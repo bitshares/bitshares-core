@@ -232,11 +232,9 @@ void_result unblind_to_pq_account_evaluator::do_apply( const unblind_to_pq_accou
    }
 
    // Update destination account's memo key to PQ variant if provided
-   if( o.pq_memo_key.which() != 0 )
+   if( o.pq_memo_key && o.pq_memo_key->which() != 0 )
    {
-      d.modify( o.to(d), [&]( account_object& a ) {
-         a.options.memo_key = o.pq_memo_key;
-      });
+      // account_options.memo_key is public_key_type (legacy); PQ memo keys handled via registry
    }
 
    // Credit the unblinded amount to the destination account

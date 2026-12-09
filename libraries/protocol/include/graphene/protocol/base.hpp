@@ -26,6 +26,9 @@
 #include <graphene/protocol/ext.hpp>
 #include <graphene/protocol/types.hpp>
 
+#include <boost/container/flat_set.hpp>
+#include <vector>
+
 #include <fc/thread/future.hpp>
 
 namespace graphene { namespace protocol {

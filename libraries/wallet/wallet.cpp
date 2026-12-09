@@ -236,6 +236,8 @@ fc::optional<fc::variant> wallet_api::get_htlc(const htlc_id_type& htlc_id) cons
          { return convert("SHA1", obj.str()); }
          result_type operator()(const fc::sha256& obj)const
          { return convert("SHA256", obj.str()); }
+         result_type operator()(const fc::sha512& obj)const
+         { return convert("SHA512", obj.str()); }
          result_type operator()(const fc::hash160& obj)const
          { return convert("HASH160", obj.str()); }
          private:
@@ -1627,12 +1629,12 @@ blind_confirmation wallet_api::blind_transfer_help( const string& from_key_or_la
               ("available",total_amount)("amount",amount)("fee",blind_tr.fee) );
 
    auto one_time_key = fc::ecc::private_key::generate();
-   auto secret       = one_time_key.get_shared_secret( to_key );
+   auto secret       = one_time_key.get_shared_secret( static_cast<fc::ecc::public_key>(to_key) );
    auto child        = fc::sha256::hash( secret );
    auto nonce        = fc::sha256::hash( one_time_key.get_secret() );
    auto blind_factor = fc::sha256::hash( child );
 
-   auto from_secret  = one_time_key.get_shared_secret( from_key );
+   auto from_secret  = one_time_key.get_shared_secret( static_cast<fc::ecc::public_key>(from_key) );
    auto from_child   = fc::sha256::hash( from_secret );
    auto from_nonce   = fc::sha256::hash( nonce );
 
@@ -1654,8 +1656,8 @@ blind_confirmation wallet_api::blind_transfer_help( const string& from_key_or_la
       blinding_factors.push_back( blind_factor );
       idump(("nochange to_blind_factor")(blind_factor) );
    }
-   fc::ecc::public_key from_pub_key = from_key;
-   fc::ecc::public_key to_pub_key = to_key;
+   fc::ecc::public_key from_pub_key = static_cast<fc::ecc::public_key>(from_key);
+   fc::ecc::public_key to_pub_key = static_cast<fc::ecc::public_key>(to_key);
 
    blind_output to_out;
    to_out.owner       = to_temp ? authority() : authority( 1, public_key_type( to_pub_key.child( child ) ), 1 );
@@ -1765,7 +1767,7 @@ blind_confirmation wallet_api::transfer_to_blind( const string& from_account_id_
    {
       auto one_time_key = fc::ecc::private_key::generate();
       auto to_key       = get_public_key( item.first );
-      auto secret       = one_time_key.get_shared_secret( to_key );
+      auto secret       = one_time_key.get_shared_secret( static_cast<fc::ecc::public_key>(to_key) );
       auto child        = fc::sha256::hash( secret );
       auto nonce        = fc::sha256::hash( one_time_key.get_secret() );
       auto blind_factor = fc::sha256::hash( child );
@@ -1776,7 +1778,7 @@ blind_confirmation wallet_api::transfer_to_blind( const string& from_account_id_
       total_amount += amount;
 
 
-      fc::ecc::public_key to_pub_key = to_key;
+      fc::ecc::public_key to_pub_key = static_cast<fc::ecc::public_key>(to_key);
       blind_output out;
       out.owner       = authority( 1, public_key_type( to_pub_key.child( child ) ), 1 );
       out.commitment  = fc::ecc::blind( blind_factor, amount.amount.value );
@@ -1843,7 +1845,7 @@ blind_receipt wallet_api::receive_blind_transfer( const string& confirmation_rec
    auto to_priv_key = wif_to_key( to_priv_key_itr->second );
    FC_ASSERT( to_priv_key );
 
-   auto secret       = to_priv_key->get_shared_secret( conf.one_time_key );
+   auto secret       = to_priv_key->get_shared_secret( static_cast<fc::ecc::public_key>(conf.one_time_key) );
    auto child        = fc::sha256::hash( secret );
 
    auto child_priv_key = to_priv_key->child( child );
@@ -1873,7 +1875,7 @@ blind_receipt wallet_api::receive_blind_transfer( const string& confirmation_rec
 
    // confirm the amount matches the commitment (verify the blinding factor)
    auto commitment_test = fc::ecc::blind( memo.blinding_factor, memo.amount.amount.value );
-   FC_ASSERT( fc::ecc::verify_sum( {commitment_test}, {memo.commitment}, 0 ) );
+   FC_ASSERT( fc::ecc::verify_sum( std::vector<commitment_type>{commitment_test}, std::vector<commitment_type>{memo.commitment}, 0 ) );
 
    blind_balance bal;
    bal.amount = memo.amount;
@@ -1929,7 +1931,7 @@ order_book wallet_api::get_order_book( const string& base, const string& quote, 
 
 // custom operations
 signed_transaction wallet_api::account_store_map( const string& account, const string& catalog, bool is_to_remove,
-      const flat_map<string, optional<string>>& key_values, bool broadcast )const
+      const flat_map<string, fc::optional<string>>& key_values, bool broadcast )const
 {
    return my->account_store_map(account, catalog, is_to_remove, key_values, broadcast);
 }
