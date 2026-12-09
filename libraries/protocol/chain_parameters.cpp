@@ -206,5 +206,11 @@ namespace {
    {
       return extensions.value.pq_witness_deadline.valid() ?
                 *extensions.value.pq_witness_deadline : 0;
+   }
+
+   bool chain_parameters::get_pq_protected_profile_active() const
+   {
+      return extensions.value.pq_protected_profile_active.valid() ?
+                *extensions.value.pq_protected_profile_active : false;
    }}}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

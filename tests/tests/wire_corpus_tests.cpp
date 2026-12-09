@@ -372,4 +372,44 @@ BOOST_AUTO_TEST_CASE( pq_witness_deadline_getter_and_validation )
    BOOST_CHECK_THROW( bad.validate(), fc::exception );
 }
 
+//------------------------------------------------------------------------------
+// chain_parameters::pq_protected_profile_active (Fork 2, opt-in)
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( pq_protected_profile_defaults_to_disabled )
+{
+   graphene::protocol::chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_protected_profile_active(), false );
+   params.validate();
+}
+
+BOOST_AUTO_TEST_CASE( pq_protected_profile_can_be_enabled )
+{
+   graphene::protocol::chain_parameters params;
+   params.extensions.value.pq_protected_profile_active = true;
+   BOOST_CHECK_EQUAL( params.get_pq_protected_profile_active(), true );
+   params.validate();
+}
+
+//------------------------------------------------------------------------------
+// account_options::pq_protected_profile gated field
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( pq_protected_profile_legacy_emits_zero_bytes )
+{
+   graphene::protocol::account_options opts;
+   opts.pq_protected_profile.value = graphene::protocol::protected_profile();
+   fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+   BOOST_CHECK_EQUAL( fc::raw::pack_size( opts ), fc::raw::pack_size( graphene::protocol::account_options() ) );
+}
+
+BOOST_AUTO_TEST_CASE( pq_protected_profile_current_emits_bytes )
+{
+   graphene::protocol::account_options opts;
+   opts.pq_protected_profile.value = graphene::protocol::protected_profile();
+   fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+   auto packed = fc::raw::pack( opts );
+   BOOST_CHECK_GT( packed.size(), 0 );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

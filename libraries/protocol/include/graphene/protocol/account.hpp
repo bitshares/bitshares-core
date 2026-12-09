@@ -35,6 +35,28 @@ namespace graphene { namespace protocol {
    bool is_valid_name( const string& s );
    bool is_cheap_name( const string& n );
 
+   /**
+    *  @brief Protected Account Profile (BSIP-150, Fork 2).
+    *
+    *  Opt-in layered defense against stolen keys:
+    *  - owner_change_delay_sec: owner authority changes are scheduled, not immediate
+    *  - recovery_contest_period_sec: recovery commitments enter a contest window
+    *  - guardians: accounts that can contest recovery / authorize vault withdrawals
+    *  - vault_mode: outgoing transfers require guardian quorum
+    *  - light_profile: delay + recovery without guardians (recovery key only)
+    *
+    *  Gated behind pq_protected_profile_active chain parameter; zero bytes in
+    *  legacy format so historical accounts are unaffected.
+    */
+   struct protected_profile
+   {
+      uint32_t owner_change_delay_sec = 604800;           // 7 days default
+      uint32_t recovery_contest_period_sec = 86400;       // 1 day default
+      flat_set<account_id_type> guardians;                // max 7
+      bool vault_mode = false;                            // guardian quorum for transfers
+      bool light_profile = false;                         // no guardians, recovery key only
+   };
+
    /// These are the fields which can be updated by the active authority.
    struct account_options
    {
@@ -59,6 +81,12 @@ namespace graphene { namespace protocol {
       extensions_type        extensions;
       /** Post-quantum memo key (gated: zero bytes in legacy format). */
       fc::raw::pq_gated< optional< pq_public_key_type > > pq_memo_key;
+      /** Protected account profile (gated: zero bytes in legacy format).
+       *  When active, owner changes are delayed, recovery requires a
+       *  commitment + contest period, and guardian quorum may be required
+       *  for vault withdrawals. Gated behind pq_protected_profile_active
+       *  chain parameter (Fork 2, opt-in). */
+      fc::raw::pq_gated< optional< protected_profile > > pq_protected_profile;
 
       /// Whether this account is voting
       inline bool is_voting() const
@@ -324,7 +352,8 @@ namespace graphene { namespace protocol {
 
 } } // graphene::protocol
 
-FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key) )
+FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key)(pq_protected_profile) )
+FC_REFLECT(graphene::protocol::protected_profile, (owner_change_delay_sec)(recovery_contest_period_sec)(guardians)(vault_mode)(light_profile) )
 FC_REFLECT_ENUM( graphene::protocol::account_whitelist_operation::account_listing,
                 (no_listing)(white_listed)(black_listed)(white_and_black_listed))
 
