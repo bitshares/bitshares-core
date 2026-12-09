@@ -26,6 +26,10 @@
 #include <graphene/chain/database.hpp>
 
 #include <fc/io/fstream.hpp>
+#include <fc/crypto/sha256.hpp>
+
+#include <sstream>
+#include <iomanip>
 
 using namespace graphene::snapshot_plugin;
 using std::string;
@@ -36,6 +40,8 @@ namespace bpo = boost::program_options;
 static const char* OPT_BLOCK_NUM  = "snapshot-at-block";
 static const char* OPT_BLOCK_TIME = "snapshot-at-time";
 static const char* OPT_DEST       = "snapshot-to";
+static const char* OPT_PQ_SIGNING_KEY = "snapshot-pq-signing-key";
+static const char* OPT_PQ_SIGNATURE_TO = "snapshot-pq-signature-to";
 
 void snapshot_plugin::plugin_set_program_options(
    boost::program_options::options_description& command_line_options,
@@ -45,6 +51,8 @@ void snapshot_plugin::plugin_set_program_options(
          (OPT_BLOCK_NUM, bpo::value<uint32_t>(), "Block number after which to do a snapshot")
          (OPT_BLOCK_TIME, bpo::value<string>(), "Block time (ISO format) after which to do a snapshot")
          (OPT_DEST, bpo::value<string>(), "Pathname of JSON file where to store the snapshot")
+         (OPT_PQ_SIGNING_KEY, bpo::value<string>(), "Hex-encoded 32-byte seed for ML-DSA-87 snapshot signing key")
+         (OPT_PQ_SIGNATURE_TO, bpo::value<string>(), "Pathname of file where to store the PQ signature")
          ;
    config_file_options.add(command_line_options);
 }
@@ -72,6 +80,34 @@ void snapshot_plugin::plugin_initialize(const boost::program_options::variables_
          snapshot_block = options[OPT_BLOCK_NUM].as<uint32_t>();
       if( options.count(OPT_BLOCK_TIME) > 0 )
          snapshot_time = fc::time_point_sec::from_iso_string( options[OPT_BLOCK_TIME].as<std::string>() );
+
+      // BTS-PQ-1 (WP-C6 item 6): optional PQ signing of snapshots with ML-DSA-87.
+      // The signing key is derived from a 32-byte hex-encoded seed (FIPS 204 deterministic keygen).
+      if( options.count(OPT_PQ_SIGNING_KEY) > 0 )
+      {
+         std::string seed_hex = options[OPT_PQ_SIGNING_KEY].as<std::string>();
+         FC_ASSERT( seed_hex.size() == 64, "PQ signing key seed must be 32 bytes (64 hex chars)" );
+         std::array<unsigned char, 32> seed{};
+         for( size_t i = 0; i < 32; ++i )
+         {
+            unsigned int byte = 0;
+            std::istringstream iss( seed_hex.substr( i * 2, 2 ) );
+            iss >> std::hex >> byte;
+            seed[i] = static_cast<unsigned char>( byte );
+         }
+         pq_signing_key = fc::mldsa87_private_key::from_seed( seed );
+         pq_sign = true;
+         ilog("snapshot plugin: PQ signing enabled with ML-DSA-87 key" );
+
+         if( options.count(OPT_PQ_SIGNATURE_TO) > 0 )
+            pq_signature_dest = options[OPT_PQ_SIGNATURE_TO].as<std::string>();
+         else
+         {
+            pq_signature_dest = dest;
+            pq_signature_dest = fc::path( dest.preferred_string() + ".sig" );
+         }
+      }
+
       // connect with no group specified to process after the ones with a group specified
       database().applied_block.connect( [&]( const graphene::chain::signed_block& b ) {
          check_snapshot( b );
@@ -121,7 +157,36 @@ void snapshot_plugin::check_snapshot( const graphene::chain::signed_block& b )
     uint32_t current_block = b.block_num();
     if( (last_block < snapshot_block && snapshot_block <= current_block)
            || (last_time < snapshot_time && snapshot_time <= b.timestamp) )
-       create_snapshot( database(), dest );
+    {
+        create_snapshot( database(), dest );
+        if( pq_sign )
+            create_snapshot_pq_sign( dest );
+    }
     last_block = current_block;
     last_time = b.timestamp;
 } FC_LOG_AND_RETHROW() }
+
+void snapshot_plugin::create_snapshot_pq_sign( const fc::path& snapshot_path )
+{ try {
+    // BTS-PQ-1 (WP-C6 item 6): Sign snapshot with ML-DSA-87 so new nodes can
+    // verify the snapshot was produced by a trusted key. Replay protection:
+    // the signature binds the snapshot content to the signing key; any
+    // modification invalidates it.
+
+    // Read the snapshot file content
+    std::ifstream in( snapshot_path.preferred_string(), std::ios::binary );
+    FC_ASSERT( in.is_open(), "Cannot open snapshot file for signing: ${p}", ("p", snapshot_path.preferred_string()) );
+    std::vector<char> content( (std::istreambuf_iterator<char>(in) ), std::istreambuf_iterator<char>() );
+    in.close();
+
+    // Sign with ML-DSA-87 (hedged signing per FIPS 204)
+    auto signature = pq_signing_key.sign( content );
+
+    // Write the signature to the signature file
+    fc::ofstream out;
+    out.open( pq_signature_dest );
+    out << fc::json::to_string( signature );
+    out.close();
+
+    ilog( "snapshot plugin: wrote PQ signature to ${p}", ("p", pq_signature_dest.preferred_string()) );
+} FC_CAPTURE_AND_RETHROW( (snapshot_path) ) }

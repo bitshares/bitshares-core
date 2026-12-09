@@ -27,6 +27,10 @@
 #include <graphene/chain/database.hpp>
 
 #include <fc/time.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <array>
+#include <vector>
+#include <string>
 
 namespace graphene { namespace snapshot_plugin {
 
@@ -46,10 +50,14 @@ class snapshot_plugin : public graphene::app::plugin {
 
    private:
        void check_snapshot( const graphene::chain::signed_block& b);
+       void create_snapshot_pq_sign( const fc::path& snapshot_path );
 
        uint32_t           snapshot_block = -1, last_block = 0;
        fc::time_point_sec snapshot_time = fc::time_point_sec::maximum(), last_time = fc::time_point_sec(1);
        fc::path           dest;
+       bool               pq_sign = false;
+       fc::mldsa87_private_key pq_signing_key;
+       fc::path           pq_signature_dest;
 };
 
 } } //graphene::snapshot_plugin
