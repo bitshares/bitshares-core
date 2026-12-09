@@ -32,7 +32,7 @@ pq_memo_envelope pq_memo_encrypt(
    std::memcpy( kdf_input, encaps.shared_secret.data(), fc::ML_KEM_1024_SHARED_SECRET_SIZE );
    std::memcpy( kdf_input + fc::ML_KEM_1024_SHARED_SECRET_SIZE, "BTS-PQ-MEMO/v1", 16 );
 
-   unsigned char derived_key[ 32 ];
+   unsigned char derived_key[ 48 ];   // SHA-384 output; AES key is the first 32 bytes
    unsigned int derived_key_len = 0;
    EVP_MD_CTX* kdf_ctx = EVP_MD_CTX_new();
    if( !kdf_ctx )
@@ -44,11 +44,11 @@ pq_memo_envelope pq_memo_encrypt(
    if( EVP_DigestFinal_ex( kdf_ctx, derived_key, &derived_key_len ) != 1 )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: KDF final failed" );
    EVP_MD_CTX_free( kdf_ctx );
-   if( derived_key_len != 32 )
+   if( derived_key_len != sizeof( derived_key ) )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: unexpected KDF output length" );
 
    std::array<unsigned char, 32> aes_key;
-   std::memcpy( aes_key.data(), derived_key, 32 );
+   std::memcpy( aes_key.data(), derived_key, aes_key.size() );
 
    // 4. Encrypt memo with AES-256-GCM
    fc::aes_gcm_sealed_box box = fc::aes_256_gcm_seal( aes_key, plaintext );
@@ -97,7 +97,7 @@ std::vector<char> pq_memo_decrypt(
    std::memcpy( kdf_input, shared_secret.data(), fc::ML_KEM_1024_SHARED_SECRET_SIZE );
    std::memcpy( kdf_input + fc::ML_KEM_1024_SHARED_SECRET_SIZE, "BTS-PQ-MEMO/v1", 16 );
 
-   unsigned char derived_key[ 32 ];
+   unsigned char derived_key[ 48 ];   // SHA-384 output; AES key is the first 32 bytes
    unsigned int derived_key_len = 0;
    EVP_MD_CTX* kdf_ctx = EVP_MD_CTX_new();
    if( !kdf_ctx )
@@ -109,11 +109,11 @@ std::vector<char> pq_memo_decrypt(
    if( EVP_DigestFinal_ex( kdf_ctx, derived_key, &derived_key_len ) != 1 )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: KDF final failed" );
    EVP_MD_CTX_free( kdf_ctx );
-   if( derived_key_len != 32 )
+   if( derived_key_len != sizeof( derived_key ) )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: unexpected KDF output length" );
 
    std::array<unsigned char, 32> aes_key;
-   std::memcpy( aes_key.data(), derived_key, 32 );
+   std::memcpy( aes_key.data(), derived_key, aes_key.size() );
 
    // 3. Split AEAD ciphertext into ciphertext + tag
    if( envelope.aead_ct.size() < 16 )
