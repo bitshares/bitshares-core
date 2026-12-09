@@ -43,6 +43,8 @@
 #include <boost/accumulators/accumulators.hpp>
 #include <boost/accumulators/statistics.hpp>
 #include <boost/accumulators/statistics/rolling_mean.hpp>
+#include <fc/crypto/mlkem.hpp>
+#include <fc/crypto/sha256.hpp>
 #include <fc/thread/thread.hpp>
 #include <fc/thread/mutex.hpp>
 #include <fc/thread/scoped_lock.hpp>
@@ -405,6 +407,17 @@ struct node_configuration
     * the future to support some notion of trusted peers.
     */
    fc::ecc::private_key private_key;
+   /**
+    * BTS-PQ-1 Task 3.2: PQ P2P handshake
+    * If true, refuse to connect to peers that do not support PQ key establishment.
+    */
+   bool pq_required = false;
+   /**
+    * BTS-PQ-1 Task 3.2: PQ P2P handshake
+    * ML-KEM-1024 encapsulation key for receiving PQ handshake initiations.
+    * If set, this node can receive PQ handshake initiations from peers.
+    */
+   fc::optional<fc::mlkem_encapsulation_key> pq_encapsulation_key;
 };
 
 class node_impl : public peer_connection_delegate, public std::enable_shared_from_this<node_impl>

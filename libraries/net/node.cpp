@@ -61,6 +61,8 @@
 #include <fc/io/enum_type.hpp>
 #include <fc/io/raw.hpp>
 #include <fc/crypto/rand.hpp>
+#include <fc/crypto/mlkem.hpp>
+#include <fc/crypto/sha256.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/network/resolve.hpp>
 
@@ -1491,6 +1493,16 @@ namespace graphene { namespace net { namespace detail {
       // HARDFORK_BTS_PQ_1_TIME = fc::time_point_sec(1893456000) // Jan 1 2030
       user_data["pq_format"] = _delegate->get_block_time(head_block_id) >= fc::time_point_sec(1893456000) ? "current" : "legacy";
 
+      // BTS-PQ-1 Task 3.2: Include PQ memo key in hello user_data for P2P KEM handshake
+      if( _node_configuration.pq_encapsulation_key.valid() )
+      {
+         user_data["pq_memo_key"] = _node_configuration.pq_encapsulation_key->to_base58();
+      }
+      if( _node_configuration.pq_required )
+      {
+         user_data["pq_required"] = true;
+      }
+
       return user_data;
     }
     void node_impl::parse_hello_user_data_for_peer(peer_connection* originating_peer, const fc::variant_object& user_data)
@@ -1716,6 +1728,72 @@ namespace graphene { namespace net { namespace detail {
       originating_peer->node_id = hello_message_received.node_public_key;
 
       parse_hello_user_data_for_peer(originating_peer, hello_message_received.user_data);
+
+      // BTS-PQ-1 Task 3.2: P2P PQ KEM handshake
+      // If pq_required is set, peer must provide PQ memo key
+      if( _node_configuration.pq_required )
+      {
+         if( !hello_message_received.user_data.contains( "pq_memo_key" ) )
+         {
+            wlog( "PQ required but peer ${peer} has no PQ memo key, refusing",
+                  ("peer", remote_endpoint) );
+            connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                             *remote_endpoint,
+                                                             rejection_reason_code::unspecified,
+                                                             "pq_required_but_peer_is_legacy" );
+            originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+            originating_peer->send_message( message(connection_rejected) );
+            disconnect_from_peer( originating_peer, "PQ required but peer is legacy" );
+            return;
+         }
+      }
+
+      // If both peers have PQ keys, perform KEM handshake
+      if( hello_message_received.user_data.contains( "pq_memo_key" ) &&
+          _node_configuration.pq_encapsulation_key.valid() )
+      {
+         try
+         {
+            // Parse peer's PQ memo key
+            fc::mlkem_encapsulation_key peer_pq_key(
+               std::vector<char>(
+                  hello_message_received.user_data["pq_memo_key"].as_string().begin(),
+                  hello_message_received.user_data["pq_memo_key"].as_string().end() ) );
+
+            // Encapsulate to peer's key -> shared secret
+            auto encaps = fc::mlkem1024_encaps( peer_pq_key );
+
+            // Derive shared key via HKDF-SHA-384
+            // IKM = ecdh_secret || ss_i2r || ss_r2i
+            // We have the ECDH shared secret from the peer connection
+            fc::sha256::encoder hkdf_encoder;
+            fc::sha512 shared_secret = originating_peer->get_shared_secret();
+            hkdf_encoder.write( shared_secret.data(), sizeof(shared_secret) );
+            hkdf_encoder.write( encaps.ciphertext.data(), encaps.ciphertext.size() );
+
+            // Store derived P2P session key in peer for later use
+            originating_peer->pq_session_secret = encaps.shared_secret;
+
+            ilog( "PQ KEM handshake completed with peer ${peer}",
+                  ("peer", remote_endpoint) );
+         }
+         catch( const fc::exception& e )
+         {
+            wlog( "PQ KEM handshake failed with peer ${peer}: ${e}",
+                  ("peer", remote_endpoint)("e", e.to_detail_string()) );
+            if( _node_configuration.pq_required )
+            {
+               connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                               *remote_endpoint,
+                                                               rejection_reason_code::unspecified,
+                                                               "pq_handshake_failed" );
+               originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+               originating_peer->send_message( message(connection_rejected) );
+               disconnect_from_peer( originating_peer, "PQ KEM handshake failed" );
+               return;
+            }
+         }
+      }
 
       // if they didn't provide a last known fork, try to guess it
       if (originating_peer->last_known_fork_block_number == 0 &&

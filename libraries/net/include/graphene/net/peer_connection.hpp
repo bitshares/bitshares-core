@@ -28,6 +28,7 @@
 #include <graphene/net/message_oriented_connection.hpp>
 #include <graphene/net/config.hpp>
 
+#include <array>
 #include <boost/tuple/tuple.hpp>
 
 #include <boost/multi_index_container.hpp>
@@ -203,6 +204,12 @@ namespace graphene { namespace net
       fc::flat_set<fc::ip::endpoint> additional_inbound_endpoints;
       /// Potential inbound endpoints of the peer
       fc::flat_map<fc::ip::endpoint, firewalled_state> potential_inbound_endpoints;
+      /// @}
+
+      /// BTS-PQ-1 Task 3.2: P2P PQ KEM handshake shared secret
+      /// Derived from ML-KEM encapsulation during hello handshake
+      std::array<unsigned char, 32> pq_session_secret;
+      bool has_pq_session_secret = false;
       /// @}
 
       using item_to_time_map_type = std::unordered_map<item_id, fc::time_point>;
