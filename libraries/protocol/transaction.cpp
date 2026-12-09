@@ -28,6 +28,7 @@
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
 
 #include <cstring>
 #include <fc/crypto/hybrid.hpp>
@@ -211,6 +212,18 @@ struct sign_state
                   return true;
             }
 
+         for( const auto& k : auth.pq_key_auths.value )
+            if( _pq_sigs )
+            {
+               fc::sha256 key_ref = fc::sha256::hash( k.first.data().data(), k.first.data().size() );
+               if( _pq_sigs->has_key_ref( key_ref ) )
+               {
+                  total_weight += k.second;
+                  if( total_weight >= auth.weight_threshold )
+                     return true;
+               }
+            }
+
          for( const auto& a : auth.account_auths )
          {
             if( approved_by.find(a.first) == approved_by.end() )
@@ -253,12 +266,14 @@ struct sign_state
                   const std::function<const authority*(account_id_type)>& owner,
                   bool allow_owner,
                   uint32_t max_recursion_depth = GRAPHENE_MAX_SIG_CHECK_DEPTH,
-                  const flat_set<public_key_type>& keys = empty_keyset )
+                  const flat_set<public_key_type>& keys = empty_keyset,
+                  const pq_signature_store* pq_sigs = nullptr )
       :  get_active(active),
          get_owner(owner),
          allow_non_immediate_owner(allow_owner),
          max_recursion(max_recursion_depth),
-         available_keys(keys)
+         available_keys(keys),
+         _pq_sigs(pq_sigs)
       {
          for( const auto& key : sigs )
             provided_signatures[ key ] = false;
@@ -271,6 +286,7 @@ struct sign_state
       const bool                       allow_non_immediate_owner;
       const uint32_t                   max_recursion;
       const flat_set<public_key_type>& available_keys;
+      const pq_signature_store*        _pq_sigs;
 
       flat_map<public_key_type,bool>   provided_signatures;
       flat_set<account_id_type>        approved_by;
@@ -286,7 +302,8 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
                        uint32_t max_recursion_depth,
                        bool  allow_committee,
                        const flat_set<account_id_type>& active_aprovals,
-                       const flat_set<account_id_type>& owner_approvals )
+                       const flat_set<account_id_type>& owner_approvals,
+                       const pq_signature_store* pq_sigs )
 {
    rejected_predicate_map rejected_custom_auths;
    try {
@@ -294,7 +311,7 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
    flat_set<account_id_type> required_owner;
    vector<authority> other;
 
-   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth );
+   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs );
    for( auto& id : active_aprovals )
       s.approved_by.insert( id );
    for( auto& id : owner_approvals )
@@ -487,11 +504,13 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
                                            const custom_authority_lookup& get_custom,
                                            bool allow_non_immediate_owner,
                                            bool ignore_custom_operation_required_auths,
-                                           uint32_t max_recursion )const
+                                           uint32_t max_recursion,
+                                           const pq_signature_store* pq_sigs )const
 { try {
    graphene::protocol::verify_authority( operations, get_signature_keys( chain_id ), get_active, get_owner,
                                          get_custom, allow_non_immediate_owner,
-                                         ignore_custom_operation_required_auths, max_recursion );
+                                         ignore_custom_operation_required_auths, max_recursion, false,
+                                         flat_set<account_id_type>(), flat_set<account_id_type>(), pq_sigs );
 } FC_CAPTURE_AND_RETHROW( (*this) ) }
 
 } } // graphene::protocol

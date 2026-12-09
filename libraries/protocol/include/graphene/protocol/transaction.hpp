@@ -24,6 +24,7 @@
 #pragma once
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
 #include <fc/io/pq_format.hpp>
 
 namespace graphene { namespace protocol {
@@ -185,7 +186,8 @@ namespace graphene { namespace protocol {
               const custom_authority_lookup& get_custom,
               bool allow_non_immediate_owner,
               bool ignore_custom_operation_required_auths,
-              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
+              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH,
+              const pq_signature_store* pq_sigs = nullptr )const;
 
       /**
        * This is a slower replacement for get_required_signatures()
@@ -287,7 +289,8 @@ namespace graphene { namespace protocol {
                           uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH,
                           bool allow_committee = false,
                           const flat_set<account_id_type>& active_approvals = flat_set<account_id_type>(),
-                          const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>() );
+                          const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>(),
+                          const pq_signature_store* pq_sigs = nullptr );
 
    /**
     *  @brief captures the result of evaluating the operations contained in the transaction
