@@ -279,6 +279,20 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
 
    acnt = &o.account(d);
 
+   // BTS-PQ-1: Protected Profile owner-change delay (BSIP-150, Fork 2).
+   // When pq_protected_profile_active is set and the account has a
+   // protected profile, owner authority changes cannot take effect
+   // immediately; they must be scheduled through the delay mechanism.
+   if( d.get_global_properties().parameters.get_pq_protected_profile_active() )
+   {
+      if( o.owner && acnt->options.pq_protected_profile.value.valid() )
+         FC_THROW_EXCEPTION( fc::exception,
+                             "Owner authority change for account '${a}' requires the protected profile "
+                             "owner-change delay; immediate owner changes are not permitted while the "
+                             "protected profile is active.",
+                             ("a", acnt->name) );
+   }
+
    if( o.new_options.valid() )
       verify_account_votes( d, *o.new_options );
 
