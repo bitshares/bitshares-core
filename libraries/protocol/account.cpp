@@ -175,6 +175,14 @@ void account_options::validate() const
       pq_protected_profile.value->validate();
 }
 
+void recovery_commitment_operation::validate() const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee must not be negative" );
+   FC_ASSERT( commitment != fc::sha256(), "Recovery commitment must not be empty" );
+   FC_ASSERT( guardian_approvals.size() <= 7,
+              "Recovery commitment may have at most 7 guardian approvals" );
+}
+
 share_type account_create_operation::calculate_fee( const fee_params_t& k )const
 {
    auto core_fee_required = k.basic_fee;

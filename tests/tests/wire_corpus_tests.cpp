@@ -412,4 +412,39 @@ BOOST_AUTO_TEST_CASE( pq_protected_profile_current_emits_bytes )
    BOOST_CHECK_GT( packed.size(), 0 );
 }
 
+//------------------------------------------------------------------------------
+// protected_profile validation (BSIP-150)
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( protected_profile_defaults_are_valid )
+{
+   graphene::protocol::protected_profile p;
+   p.validate(); // defaults: no guardians, no vault, no light
+}
+
+BOOST_AUTO_TEST_CASE( protected_profile_rejects_too_many_guardians )
+{
+   graphene::protocol::protected_profile p;
+   for( int i = 0; i < 8; ++i )
+      p.guardians.insert( graphene::protocol::account_id_type( i ) );
+   BOOST_CHECK_THROW( p.validate(), fc::exception );
+}
+
+BOOST_AUTO_TEST_CASE( protected_profile_light_excludes_guardians )
+{
+   graphene::protocol::protected_profile p;
+   p.light_profile = true;
+   p.guardians.insert( graphene::protocol::account_id_type( 1 ) );
+   BOOST_CHECK_THROW( p.validate(), fc::exception );
+}
+
+BOOST_AUTO_TEST_CASE( protected_profile_vault_requires_guardians )
+{
+   graphene::protocol::protected_profile p;
+   p.vault_mode = true;
+   BOOST_CHECK_THROW( p.validate(), fc::exception );
+   p.guardians.insert( graphene::protocol::account_id_type( 1 ) );
+   p.validate(); // valid with guardian
+}
+
 BOOST_AUTO_TEST_SUITE_END()
