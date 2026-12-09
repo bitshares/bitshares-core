@@ -228,7 +228,22 @@ void database::update_active_witnesses()
                              (size_t)cpo.immutable_parameters.min_witness_count );
    auto wits = sort_votable_objects<witness_index>( witness_count );
 
+   // BTS-PQ-1: Migration ladder (spec 4.11). At the witness deadline
+   // (activation plus six months, or the configured pq_witness_deadline),
+   // witnesses without a PQ signing key are descheduled.
    const global_property_object& gpo = get_global_properties();
+   uint32_t witness_deadline = gpo.parameters.get_pq_witness_deadline();
+   if( witness_deadline == 0 )
+      witness_deadline = HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 182u * 86400u;
+   if( head_block_time() >= fc::time_point_sec( witness_deadline ) )
+   {
+      wits.erase( std::remove_if( wits.begin(), wits.end(),
+           []( const witness_object& wit )
+           {
+              return !wit.pq_signing_key.valid();
+           } ),
+           wits.end() );
+   }
 
    auto update_witness_total_votes = [this]( const witness_object& wit ) {
       modify( wit, [this]( witness_object& obj )
