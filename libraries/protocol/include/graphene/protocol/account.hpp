@@ -350,10 +350,39 @@ namespace graphene { namespace protocol {
       void        validate()const;
    };
 
+   /**
+    *  @brief Recovery commitment with contest freeze (BSIP-150, Fork 2).
+    *
+    *  Submits a recovery commitment for an account with an active protected
+    *  profile. The commitment enters a contest period during which the
+    *  current owner or any guardian can contest. If uncontested, the new
+    *  owner authority takes effect. Recovery MUST NOT rest on classical
+    *  proof of possession (spec 4.11).
+    *
+    *  Gated behind pq_protected_profile_active chain parameter.
+    */
+   struct recovery_commitment_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 1000 * GRAPHENE_BLOCKCHAIN_PRECISION; uint32_t price_per_kbyte = GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset           fee;
+      account_id_type account;           // account being recovered
+      fc::sha256      commitment;        // SHA-256 of new owner authority
+      optional<public_key_type> recovery_key;  // key used to sign recovery proof
+      vector<account_id_type> guardian_approvals; // guardian quorum approvals
+      time_point_sec  expiration;
+      extensions_type extensions;
+
+      account_id_type fee_payer()const { return account; }
+      void        validate()const;
+   };
+
 } } // graphene::protocol
 
 FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key)(pq_protected_profile) )
 FC_REFLECT(graphene::protocol::protected_profile, (owner_change_delay_sec)(recovery_contest_period_sec)(guardians)(vault_mode)(light_profile) )
+FC_REFLECT(graphene::protocol::recovery_commitment_operation::fee_params_t, (fee)(price_per_kbyte) )
+FC_REFLECT(graphene::protocol::recovery_commitment_operation, (fee)(account)(commitment)(recovery_key)(guardian_approvals)(expiration)(extensions) )
 FC_REFLECT_ENUM( graphene::protocol::account_whitelist_operation::account_listing,
                 (no_listing)(white_listed)(black_listed)(white_and_black_listed))
 

@@ -71,7 +71,8 @@ struct hardfork_visitor {
 
    /// PQ operations available immediately (not hardfork-gated)
    using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation,
-                                      protocol::unblind_to_pq_account_operation >;
+                                      protocol::unblind_to_pq_account_operation,
+                                      protocol::recovery_commitment_operation >;
 
    fc::time_point_sec now;
 
