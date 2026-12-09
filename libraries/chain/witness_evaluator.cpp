@@ -49,6 +49,8 @@ object_id_type witness_create_evaluator::do_apply( const witness_create_operatio
          obj.signing_key      = op.block_signing_key;
          obj.vote_id          = vote_id;
          obj.url              = op.url;
+         if( op.new_pq_signing_key.value )
+            obj.pq_signing_key = *op.new_pq_signing_key.value;
    });
    return new_witness_object.id;
 } FC_CAPTURE_AND_RETHROW( (op) ) }
@@ -70,6 +72,8 @@ void_result witness_update_evaluator::do_apply( const witness_update_operation& 
             wit.url = *op.new_url;
          if( op.new_signing_key.valid() )
             wit.signing_key = *op.new_signing_key;
+         if( op.new_pq_signing_key.value )
+            wit.pq_signing_key = *op.new_pq_signing_key.value;
       });
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
