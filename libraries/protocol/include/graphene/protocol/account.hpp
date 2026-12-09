@@ -55,6 +55,16 @@ namespace graphene { namespace protocol {
       flat_set<account_id_type> guardians;                // max 7
       bool vault_mode = false;                            // guardian quorum for transfers
       bool light_profile = false;                         // no guardians, recovery key only
+
+      void validate() const
+      {
+         FC_ASSERT( guardians.size() <= 7,
+                    "Protected profile may have at most 7 guardians" );
+         FC_ASSERT( !light_profile || guardians.empty(),
+                    "Light profile accounts may not have guardians" );
+         FC_ASSERT( !vault_mode || !guardians.empty(),
+                    "Vault mode requires at least one guardian" );
+      }
    };
 
    /// These are the fields which can be updated by the active authority.

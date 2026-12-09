@@ -100,6 +100,20 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
                                 ("a", to_account.name) );
       }
 
+      // BTS-PQ-1: Protected Profile vault mode (BSIP-150, Fork 2).
+      // When pq_protected_profile_active is set and the sender has vault_mode,
+      // outgoing transfers require guardian quorum. Guardian signature
+      // infrastructure is added separately; vault transfers are rejected
+      // until then.
+      if( d.get_global_properties().parameters.get_pq_protected_profile_active() )
+      {
+         if( from_account.options.pq_protected_profile.value.valid()
+             && from_account.options.pq_protected_profile.value->vault_mode )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "Account '${a}' is in vault mode; outgoing transfers require guardian quorum",
+                                ("a", from_account.name) );
+      }
+
       bool insufficient_balance = d.get_balance( from_account, asset_type ).amount >= op.amount.amount;
       FC_ASSERT( insufficient_balance,
                  "Insufficient Balance: ${balance}, unable to transfer '${total_transfer}' from account '${a}' to '${t}'", 

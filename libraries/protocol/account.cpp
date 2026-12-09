@@ -168,6 +168,11 @@ void account_options::validate() const
 
    FC_ASSERT( needed_witnesses == 0 && needed_committee == 0,
               "May not specify fewer witnesses or committee members than the number voted for.");
+
+   // BTS-PQ-1: Protected Profile validation (BSIP-150, Fork 2).
+   // Zero bytes in legacy format means no validation needed for historical accounts.
+   if( pq_protected_profile.value.valid() )
+      pq_protected_profile.value->validate();
 }
 
 share_type account_create_operation::calculate_fee( const fee_params_t& k )const
