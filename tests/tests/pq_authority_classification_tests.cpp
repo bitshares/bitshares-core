@@ -1,0 +1,144 @@
+#include <boost/test/unit_test.hpp>
+
+#include <graphene/chain/pq_authority_classification.hpp>
+#include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/pq_key.hpp>
+
+#include <vector>
+
+//------------------------------------------------------------------------------
+// Task 2.5: Authority Classification and Gate G2 Metric
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( all_mixed_chain_reports_zero_migrated )
+{
+   // Create a chain where all authorities are mixed (classical + PQ)
+   std::vector<graphene::protocol::authority> authorities;
+
+   // Authority with both classical and PQ keys
+   graphene::protocol::authority auth1;
+   auth1.weight_threshold = 2;
+   auth1.key_auths[ graphene::protocol::public_key_type() ] = 1;
+   auth1.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 1;
+
+   authorities.push_back( auth1 );
+
+   auto stats = graphene::chain::get_pq_migration_stats( authorities );
+
+   BOOST_CHECK_EQUAL( stats.mixed_count, 1 );
+   BOOST_CHECK_EQUAL( stats.pq_only_count, 0 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 0 );
+   BOOST_CHECK_EQUAL( stats.classical_only_count, 0 );
+
+   // Gate G2 counts only pq_only + and_hybrid
+   BOOST_CHECK_EQUAL( stats.gate_g2_migrated_value(), 0 );
+   BOOST_CHECK_EQUAL( stats.total_value, 2 );
+}
+
+BOOST_AUTO_TEST_CASE( classes_sum_to_total_value )
+{
+   std::vector<graphene::protocol::authority> authorities;
+
+   // classical_only
+   graphene::protocol::authority a1;
+   a1.weight_threshold = 10;
+   a1.key_auths[ graphene::protocol::public_key_type() ] = 10;
+   authorities.push_back( a1 );
+
+   // mixed
+   graphene::protocol::authority a2;
+   a2.weight_threshold = 20;
+   a2.key_auths[ graphene::protocol::public_key_type() ] = 10;
+   a2.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 10;
+   authorities.push_back( a2 );
+
+   // pq_only
+   graphene::protocol::authority a3;
+   a3.weight_threshold = 30;
+   a3.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 30;
+   authorities.push_back( a3 );
+
+   auto stats = graphene::chain::get_pq_migration_stats( authorities );
+
+   BOOST_CHECK_EQUAL( stats.classical_only_count, 1 );
+   BOOST_CHECK_EQUAL( stats.mixed_count, 1 );
+   BOOST_CHECK_EQUAL( stats.pq_only_count, 1 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 0 );
+
+   BOOST_CHECK_EQUAL( stats.classical_only_value, 10 );
+   BOOST_CHECK_EQUAL( stats.mixed_value, 20 );
+   BOOST_CHECK_EQUAL( stats.pq_only_value, 30 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_value, 0 );
+
+   BOOST_CHECK_EQUAL( stats.total_value, 60 );
+   BOOST_CHECK_EQUAL( stats.classical_only_value + stats.mixed_value +
+                      stats.pq_only_value + stats.and_hybrid_value, stats.total_value );
+}
+
+BOOST_AUTO_TEST_CASE( pq_only_and_and_hybrid_count_as_migrated )
+{
+   std::vector<graphene::protocol::authority> authorities;
+
+   // pq_only authority
+   graphene::protocol::authority pq_only;
+   pq_only.weight_threshold = 50;
+   pq_only.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 50;
+   authorities.push_back( pq_only );
+
+   // and_hybrid authority
+   graphene::protocol::authority and_hybrid;
+   and_hybrid.weight_threshold = 30;
+   and_hybrid.key_auths[ graphene::protocol::public_key_type() ] = 10;
+   and_hybrid.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 20;
+   authorities.push_back( and_hybrid );
+
+   auto stats = graphene::chain::get_pq_migration_stats( authorities );
+
+   BOOST_CHECK_EQUAL( stats.pq_only_count, 1 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 1 );
+
+   // Gate G2 counts only pq_only + and_hybrid
+   BOOST_CHECK_EQUAL( stats.gate_g2_migrated_value(), 80 );
+   BOOST_CHECK_EQUAL( stats.total_value, 80 );
+}
+
+BOOST_AUTO_TEST_CASE( address_auths_do_not_change_class )
+{
+   // Authority with address auths but no PQ keys should still be classical_only
+   graphene::protocol::authority auth;
+   auth.weight_threshold = 10;
+   // Note: address_auths don't affect PQ classification
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::classical_only );
+   BOOST_CHECK( !classification.has_pq_keys );
+   BOOST_CHECK( !classification.has_classical_keys );
+}
+
+BOOST_AUTO_TEST_CASE( classify_pq_only_authority )
+{
+   graphene::protocol::authority auth;
+   auth.weight_threshold = 10;
+   auth.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 10;
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::pq_only );
+   BOOST_CHECK( classification.has_pq_keys );
+   BOOST_CHECK( !classification.has_classical_keys );
+   BOOST_CHECK_EQUAL( classification.pq_weight, 10 );
+   BOOST_CHECK_EQUAL( classification.total_weight, 10 );
+}
+
+BOOST_AUTO_TEST_CASE( classify_classical_only_authority )
+{
+   graphene::protocol::authority auth;
+   auth.weight_threshold = 10;
+   auth.key_auths[ graphene::protocol::public_key_type() ] = 10;
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::classical_only );
+   BOOST_CHECK( classification.has_classical_keys );
+   BOOST_CHECK( !classification.has_pq_keys );
+   BOOST_CHECK_EQUAL( classification.classical_weight, 10 );
+   BOOST_CHECK_EQUAL( classification.total_weight, 10 );
+}

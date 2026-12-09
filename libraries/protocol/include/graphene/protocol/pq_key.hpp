@@ -18,6 +18,8 @@ namespace graphene { namespace protocol {
 // codecs for serialization.
 //------------------------------------------------------------------------------
 
+} } // graphene::protocol
+
 // pack/unpack/pack_size for pq_public_key_type (exact-size, no length prefix)
 // Placed at file scope (outside graphene::protocol) so that fc::* name lookup
 // inside fc::raw resolves to the global fc namespace correctly.
@@ -39,7 +41,7 @@ namespace fc { namespace raw {
       s.read( (char*)&tag, 1 );
       uint32_t data_size = 0;
       switch ( tag ) {
-         case 0: data_size = ::fc::mldsa87_public_key::data_size(); break;
+         case 0: data_size = ::fc::ML_DSA_87_PUBLIC_KEY_SIZE; break;
          case 1: data_size = 1952; break;  // ML-DSA-65 (reserved)
          case 2: data_size = v.data().empty() ? 32 : v.data().size(); break;  // SLH-DSA variable
          case 3: data_size = 32; break;  // SHA-256 key commitment
@@ -56,5 +58,3 @@ namespace fc { namespace raw {
       return 1 + v.data().size();
    }
 }} // namespace fc::raw
-
-} } // graphene::protocol

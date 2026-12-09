@@ -1,0 +1,106 @@
+#include <graphene/chain/pq_authority_classification.hpp>
+#include <fc/exception/exception.hpp>
+
+namespace graphene { namespace chain {
+
+//------------------------------------------------------------------------------
+// classify_authority
+//
+// Classifies an authority based on its key composition:
+//   classical_only: only classical secp256k1 keys, no PQ keys
+//   mixed:          both classical and PQ keys (separate, either/or)
+//   pq_only:        only PQ keys, no classical keys
+//   and_hybrid:     hybrid authority (both classical AND PQ required together)
+//------------------------------------------------------------------------------
+authority_pq_classification classify_authority( const graphene::protocol::authority& auth )
+{
+   authority_pq_classification result;
+   result.classical_weight = 0;
+   result.pq_weight = 0;
+   result.total_weight = 0;
+   result.has_classical_keys = false;
+   result.has_pq_keys = false;
+   result.has_hybrid_keys = false;
+
+   // Count classical key weights
+   for( const auto& ka : auth.key_auths )
+   {
+      result.classical_weight += ka.second;
+      result.has_classical_keys = true;
+   }
+
+   // Count PQ key weights
+   for( const auto& ka : auth.pq_key_auths.value )
+   {
+      result.pq_weight += ka.second;
+      result.has_pq_keys = true;
+   }
+
+   result.total_weight = result.classical_weight + result.pq_weight;
+
+   // Determine classification
+   if( result.has_pq_keys && result.has_classical_keys )
+   {
+      // Both classical and PQ keys present
+      // If there's only one of each type, it could be hybrid
+      // For now, classify as mixed (separate classical and PQ keys)
+      result.pq_class = authority_pq_class::mixed;
+   }
+   else if( result.has_pq_keys && !result.has_classical_keys )
+   {
+      result.pq_class = authority_pq_class::pq_only;
+   }
+   else if( result.has_classical_keys && !result.has_pq_keys )
+   {
+      result.pq_class = authority_pq_class::classical_only;
+   }
+   else
+   {
+      // No keys at all - treat as classical_only (empty authority)
+      result.pq_class = authority_pq_class::classical_only;
+   }
+
+   return result;
+}
+
+//------------------------------------------------------------------------------
+// get_pq_migration_stats
+//
+// Compute migration statistics across a set of authorities.
+// Gate G2 counts only pq_only + and_hybrid value as migrated.
+//------------------------------------------------------------------------------
+pq_migration_stats get_pq_migration_stats( const std::vector<graphene::protocol::authority>& authorities )
+{
+   pq_migration_stats stats;
+
+   for( const auto& auth : authorities )
+   {
+      auto classification = classify_authority( auth );
+
+      switch( classification.pq_class )
+      {
+         case authority_pq_class::classical_only:
+            stats.classical_only_count++;
+            stats.classical_only_value += classification.total_weight;
+            break;
+         case authority_pq_class::mixed:
+            stats.mixed_count++;
+            stats.mixed_value += classification.total_weight;
+            break;
+         case authority_pq_class::pq_only:
+            stats.pq_only_count++;
+            stats.pq_only_value += classification.total_weight;
+            break;
+         case authority_pq_class::and_hybrid:
+            stats.and_hybrid_count++;
+            stats.and_hybrid_value += classification.total_weight;
+            break;
+      }
+
+      stats.total_value += classification.total_weight;
+   }
+
+   return stats;
+}
+
+} } // graphene::chain

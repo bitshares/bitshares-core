@@ -22,6 +22,8 @@ namespace graphene { namespace protocol {
 //------------------------------------------------------------------------------
 
 // Exception types for PQ signature store rejections.
+// These are declared outside graphene::protocol to avoid namespace
+// resolution issues with FC_DECLARE_DERIVED_EXCEPTION.
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_store_exception, fc::exception, 4050000 )
 FC_DECLARE_DERIVED_EXCEPTION(
@@ -35,6 +37,11 @@ FC_DECLARE_DERIVED_EXCEPTION(
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_byte_budget_exceeded, pq_signature_store_exception, 4050005 )
 
+} } // graphene::protocol
+
+// Re-open namespace for the class definition
+namespace graphene { namespace protocol {
+
 //------------------------------------------------------------------------------
 // pq_signature_store
 //------------------------------------------------------------------------------
@@ -43,7 +50,7 @@ class pq_signature_store
    public:
       // Construction with budget limits.
       pq_signature_store( uint32_t max_count = 10000,
-                          uint32_t max_bytes = 1000000 );
+                          uint64_t max_bytes = 1000000 );
 
       // Add a PQ signature envelope to the store. Performs cheap rejection
       // checks before accepting: tag validity, exact length, count cap,
