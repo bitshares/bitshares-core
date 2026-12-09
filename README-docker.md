@@ -22,7 +22,7 @@ The `Dockerfile` performs the following steps:
 3. Copy the binaries and the version file from the build stage to the final image
 4. Add a local bitshares user and set `$HOME` to `/var/lib/bitshares`
 5. Make `/var/lib/bitshares` and `/etc/bitshares` a docker *volume*
-6. Expose ports `8090` and `1776`
+6. Expose ports `8091` and `9091`
 7. Add default config from `docker/default_config.ini` and
     `docker/default_logging.ini`
 8. Add an entry point script
@@ -51,8 +51,8 @@ The entry point simplifies the use of parameters for the `witness_node`
 
 The default configuration is:
 
-    p2p-endpoint = 0.0.0.0:1776
-    rpc-endpoint = 0.0.0.0:8090
+    p2p-endpoint = 0.0.0.0:9091
+    rpc-endpoint = 0.0.0.0:8091
     bucket-size = [60,300,900,1800,3600,14400,86400]
     history-per-size = 1000
     max-ops-per-account = 100

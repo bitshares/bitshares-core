@@ -1,5 +1,5 @@
-BitShares Core
-==============
+BitShares Test Network
+======================
 
 [BitShares Core](https://github.com/bitshares/bitshares-core) is the BitShares blockchain node software and command-line wallet software.
 For UI reference wallet software (browser-based wallet and desktop wallet) visit [BitShares UI](https://github.com/bitshares/bitshares-ui).
@@ -48,7 +48,7 @@ Note: for older releases (Mainnet releases up to `7.0.4`, Testnet releases up to
 
     git clone https://github.com/bitshares/bitshares-core.git
     cd bitshares-core
-    git checkout master # may substitute "master" with current release tag
+    git checkout testnet # may substitute "testnet" with current release tag
     git submodule update --init --recursive
     mkdir build
     cd build
@@ -59,7 +59,7 @@ Note: for older releases (Mainnet releases up to `7.0.4`, Testnet releases up to
 
     cd bitshares-core
     git remote set-url origin https://github.com/bitshares/bitshares-core.git
-    git checkout master
+    git checkout testnet
     git remote set-head origin --auto
     git pull
     git submodule update --init --recursive # this command may fail
@@ -114,13 +114,7 @@ It's recommended to use linux command [screen](https://help.ubuntu.com/community
 
 
 **IMPORTANT:** By default the node will start in reduced memory mode by using some of the commands detailed in [Memory reduction for nodes](https://github.com/bitshares/bitshares-core/wiki/Memory-reduction-for-nodes).
-In order to run a full node with all the account histories which usually unnecessary, you need to remove `partial-operations` and `max-ops-per-account` from your config file. Please note that currently(2018-10-17) a full node will need more than 160GB of RAM to operate and required memory is growing fast. Consider the following table as **minimal requirements** before running a node:
-
-| Default | Full | Minimal  | ElasticSearch
-| --- | --- | --- | ---
-| 150G HDD, 16G RAM | 640G SSD, 64G RAM * | 120G HDD, 4G RAM | 1TB SSD, 32G RAM
-
-\* For this setup, allocate at least 500GB of SSD as swap.
+In order to run a full node with all the account histories which usually unnecessary, you need to remove `partial-operations` and `max-ops-per-account` from your config file.
 
 To use the command-line wallet or other wallets / clients with the node, the node need to be started with RPC connection enabled, which can be done by starting the node with the `--rpc-endpoint` parameter, E.G.
 
