@@ -61,6 +61,9 @@ namespace graphene { namespace protocol {
       signature_type             witness_signature;
       /** Post-quantum witness signature (gated: zero bytes in legacy format). */
       fc::raw::pq_gated< pq_signature_type > witness_pq_signature;
+      /** BTS-PQ-1 Task 3.3: Post-quantum state anchor (gated: zero bytes in legacy format).
+       *  Emitted 10 minutes after PQ serialization activation. */
+      fc::raw::pq_gated< fc::sha256 > state_anchor;
 
       signed_block_header() = default;
       explicit signed_block_header( const block_header& header ) : block_header( header ) {}
@@ -82,7 +85,7 @@ namespace graphene { namespace protocol {
 } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
-FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature)(witness_pq_signature) )
+FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature)(witness_pq_signature)(state_anchor) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block, (graphene::protocol::signed_block_header), (transactions) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::block_header)

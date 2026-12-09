@@ -25,6 +25,7 @@
 
 #include <graphene/protocol/fee_schedule.hpp>
 #include <fc/io/pq_format.hpp>
+#include <fc/crypto/sha256.hpp>
 
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/node_property_object.hpp>
@@ -572,6 +573,10 @@ namespace graphene { namespace chain {
 
          // BTS-PQ-1: Two-phase activation latch
          bool                       is_pq_serialization_active()const;
+
+         // BTS-PQ-1 Task 3.3: Canonical state hash
+         fc::sha256                 compute_state_hash()const;
+         fc::sha256                 compute_state_hash_for_block( uint32_t block_num )const;
 
          const signed_transaction&  get_recent_transaction( const transaction_id_type& trx_id )const;
          std::vector<block_id_type> get_block_ids_on_fork(block_id_type head_of_fork) const;

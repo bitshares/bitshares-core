@@ -41,6 +41,7 @@
 #include <graphene/protocol/fee_schedule.hpp>
 
 #include <fc/io/raw.hpp>
+#include <fc/crypto/sha256.hpp>
 #include <fc/thread/parallel.hpp>
 
 namespace graphene { namespace chain {
@@ -974,6 +975,58 @@ fc::future<void> database::precompute_parallel( const precomputable_transaction&
    return fc::do_parallel([this,&trx] () {
       _precompute_parallel( &trx, 1, skip_nothing );
    });
+}
+
+//------------------------------------------------------------------------------
+// Task 3.3: Canonical State Hash
+//------------------------------------------------------------------------------
+fc::sha256 database::compute_state_hash()const
+{
+   try {
+      fc::sha256::encoder h;
+
+      // Hash current head block header
+      auto head_block = fetch_block_by_number( head_block_num() );
+      if( head_block )
+         fc::raw::pack( h, static_cast<const graphene::protocol::block_header&>( *head_block ) );
+
+      // Hash chain parameters
+      const auto& props = get_global_properties();
+      fc::raw::pack( h, props.parameters );
+
+      return h.result();
+   }
+   catch( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+fc::sha256 database::compute_state_hash_for_block( uint32_t block_num )const
+{
+   try {
+      auto blk = fetch_block_by_number( block_num );
+      if( !blk )
+         FC_THROW_EXCEPTION( fc::exception, "Block ${n} not found", ("n", block_num) );
+
+      // Compute state hash as of this block
+      fc::sha256::encoder h;
+
+      // Hash block header
+      fc::raw::pack( h, static_cast<const graphene::protocol::block_header&>( *blk ) );
+
+      // Hash chain parameters from global properties
+      const auto& props = get_global_properties();
+      fc::raw::pack( h, props.parameters );
+
+      return h.result();
+   }
+   catch( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
 }
 
 } }
