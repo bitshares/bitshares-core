@@ -143,6 +143,12 @@ namespace graphene { namespace protocol {
                 *extensions.value.chainbase_schema_version : 1;
    }
 
+   bool chain_parameters::get_pq_serialization_active() const
+   {
+      return extensions.value.pq_serialization_active.valid() ?
+                *extensions.value.pq_serialization_active : false;
+   }
+
 }}
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

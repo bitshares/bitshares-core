@@ -24,6 +24,7 @@
 #include <graphene/chain/committee_member_evaluator.hpp>
 #include <graphene/chain/committee_member_object.hpp>
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
@@ -76,6 +77,17 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
         const committee_member_update_global_parameters_operation& o)
 { try {
    FC_ASSERT(trx_state->_is_proposed_trx);
+
+   // BTS-PQ-1: PQ serialization latch is one-way; cannot be cleared
+   const auto& current_params = db().get_global_properties().parameters;
+   if( current_params.get_pq_serialization_active() )
+   {
+      if( o.new_parameters.extensions.value.pq_serialization_active.valid() &&
+          !*o.new_parameters.extensions.value.pq_serialization_active )
+      {
+         FC_THROW_EXCEPTION( pq_serialization_latch, "PQ serialization latch cannot be cleared" );
+      }
+   }
 
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }

@@ -104,9 +104,17 @@ optional<signed_block> database::fetch_block_for_serving( const block_id_type& i
    auto blk = fetch_block_by_id( id );
    if( !blk )
       return blk;
-   // Caller should call serialization_format_for_block(blk->block_num()) and
-   // wrap serialization in fc::raw::scoped_pq_format(fmt) before packing.
    return blk;
+}
+
+bool database::is_pq_serialization_active()const
+{
+   // BTS-PQ-1: Two-phase activation latch
+   // The latch is one-way: once set, it cannot be cleared.
+   // Falls back to time floor (HARDFORK_BTS_PQ_1_TIME) if not yet latched.
+   if( get_global_properties().parameters.get_pq_serialization_active() )
+      return true;
+   return head_block_time() >= HARDFORK_BTS_PQ_1_TIME;
 }
 
 const signed_transaction& database::get_recent_transaction(const transaction_id_type& trx_id) const

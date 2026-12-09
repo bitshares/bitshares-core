@@ -1486,6 +1486,11 @@ namespace graphene { namespace net { namespace detail {
       if (!_hard_fork_block_numbers.empty())
         user_data["last_known_fork_block_number"] = _hard_fork_block_numbers.back();
 
+      // BTS-PQ-1: Include PQ format fingerprint in hello user_data
+      // Peers can use this to detect format mismatches
+      // HARDFORK_BTS_PQ_1_TIME = fc::time_point_sec(1893456000) // Jan 1 2030
+      user_data["pq_format"] = _delegate->get_block_time(head_block_id) >= fc::time_point_sec(1893456000) ? "current" : "legacy";
+
       return user_data;
     }
     void node_impl::parse_hello_user_data_for_peer(peer_connection* originating_peer, const fc::variant_object& user_data)

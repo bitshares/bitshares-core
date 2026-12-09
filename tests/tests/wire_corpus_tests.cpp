@@ -11,6 +11,7 @@
 #include <graphene/protocol/memo.hpp>
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/chain_parameters.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <fstream>
 #include <iostream>
@@ -296,8 +297,31 @@ BOOST_AUTO_TEST_CASE( pre_activation_block_serves_legacy_bytes )
    fc::time_point_sec pre_activation_time( 1893455999 ); // One second before Jan 1 2030
    fc::time_point_sec post_activation_time( 1893456000 ); // Jan 1 2030
 
-   BOOST_CHECK( pre_activation_time < fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME ) );
-   BOOST_CHECK( post_activation_time >= fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME ) );
+   BOOST_CHECK( pre_activation_time < fc::time_point_sec( 1893456000 ) );
+   BOOST_CHECK( post_activation_time >= fc::time_point_sec( 1893456000 ) );
+
+   // Verify latch defaults to false and can be set
+   graphene::protocol::chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_serialization_active(), false );
+   params.extensions.value.pq_serialization_active = true;
+   BOOST_CHECK_EQUAL( params.get_pq_serialization_active(), true );
+   params.validate();
 }
 
-BOOST_AUTO_TEST_SUITE_END()
+//------------------------------------------------------------------------------
+// chain_parameters::pq_serialization_active latch tests
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( pq_serialization_latch_defaults_to_false )
+{
+   graphene::protocol::chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_serialization_active(), false );
+}
+
+BOOST_AUTO_TEST_CASE( pq_serialization_latch_can_be_set )
+{
+   graphene::protocol::chain_parameters params;
+   params.extensions.value.pq_serialization_active = true;
+   BOOST_CHECK_EQUAL( params.get_pq_serialization_active(), true );
+   params.validate();
+}

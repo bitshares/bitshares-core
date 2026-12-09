@@ -212,7 +212,7 @@ namespace graphene { namespace net {
                   const node_id_t& node_public_key,
                   const fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature >& signed_signature,
                   const fc::sha256& chain_id_arg,
-                  const fc::variant_object& user_data
+                  const fc::variant_object& user_data ) :
       user_agent(user_agent),
       core_protocol_version(core_protocol_version),
       inbound_address(inbound_address),

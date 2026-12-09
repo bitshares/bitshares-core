@@ -570,6 +570,9 @@ namespace graphene { namespace chain {
          fc::raw::pq_format         serialization_format_for_block( uint32_t block_num )const;
          optional<signed_block>     fetch_block_for_serving( const block_id_type& id )const;
 
+         // BTS-PQ-1: Two-phase activation latch
+         bool                       is_pq_serialization_active()const;
+
          const signed_transaction&  get_recent_transaction( const transaction_id_type& trx_id )const;
          std::vector<block_id_type> get_block_ids_on_fork(block_id_type head_of_fork) const;
 

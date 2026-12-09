@@ -88,6 +88,7 @@ namespace graphene { namespace protocol {
          optional< uint32_t > pq_signature_data_fee;   ///< additional fee per byte of PQ signature data beyond classical 65 bytes
          optional< uint32_t > maximum_signature_data_size; ///< per-block signature-byte budget (bytes)
          optional< uint32_t > chainbase_schema_version;  ///< chainbase schema version for migration/replay path
+         optional< bool > pq_serialization_active;     ///< PQ serialization latched on (one-way, cannot be cleared)
       };
 
       extension<ext> extensions;
@@ -120,6 +121,10 @@ namespace graphene { namespace protocol {
       /// otherwise return 1 (original schema version)
       uint32_t get_chainbase_schema_version() const;
 
+      /// If @c pq_serialization_active in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_pq_serialization_active() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -146,6 +151,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_signature_data_fee)
       (maximum_signature_data_size)
       (chainbase_schema_version)
+      (pq_serialization_active)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,
