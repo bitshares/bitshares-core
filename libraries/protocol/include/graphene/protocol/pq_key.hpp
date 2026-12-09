@@ -1,4 +1,5 @@
 #pragma once
+#include <graphene/protocol/types.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/slhdsa.hpp>
@@ -10,15 +11,6 @@
 #include <vector>
 #include <string>
 #include <array>
-
-namespace graphene { namespace protocol {
-
-//------------------------------------------------------------------------------
-// pq_public_key_type is defined in types.hpp. This file provides pack/unpack/pack_size
-// codecs for serialization.
-//------------------------------------------------------------------------------
-
-} } // graphene::protocol
 
 // pack/unpack/pack_size for pq_public_key_type (exact-size, no length prefix)
 // Placed at file scope (outside graphene::protocol) so that fc::* name lookup

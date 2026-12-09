@@ -12,6 +12,7 @@ set( SOURCES account.cpp
                     fee_schedule_serialization_variant.cpp
                     fee_schedule_set_fee.cpp
                     memo.cpp
+                    pq_memo.cpp
                     proposal.cpp
                     transfer.cpp
                     vote.cpp
