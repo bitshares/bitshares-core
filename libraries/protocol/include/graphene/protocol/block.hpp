@@ -50,7 +50,13 @@ namespace graphene { namespace protocol {
       const block_id_type&       id()const;
       const fc::ecc::public_key& signee()const;
       void                       sign( const fc::ecc::private_key& signer );
+      void                       sign_pq( const fc::ecc::private_key& signer,
+                                          const fc::sha256& chain_id,
+                                          const fc::sha256& header_digest );
       bool                       validate_signee( const fc::ecc::public_key& expected_signee )const;
+      bool                       validate_pq_signee( const fc::sha256& chain_id,
+                                                    const fc::sha256& header_digest,
+                                                    const pq_signature_type& pq_sig )const;
 
       signature_type             witness_signature;
       /** Post-quantum witness signature (gated: zero bytes in legacy format). */

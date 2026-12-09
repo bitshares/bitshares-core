@@ -24,6 +24,9 @@
 #include <boost/endian/conversion.hpp>
 #include <graphene/protocol/block.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
+#include <graphene/protocol/pq_signature.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/io/raw.hpp>
 #include <algorithm>
 #include <cstring>
@@ -77,6 +80,57 @@ namespace graphene { namespace protocol {
    bool signed_block_header::validate_signee( const fc::ecc::public_key& expected_signee )const
    {
       return signee() == expected_signee;
+   }
+
+   void signed_block_header::sign_pq( const fc::ecc::private_key& signer,
+                                       const fc::sha256& chain_id,
+                                       const fc::sha256& header_digest )
+   {
+      // Block PQ digest: SHA-256("BTS-PQ-BLOCK/v1" || chain_id || header_digest ||
+      // witness_sig || witness_pq_key_id)
+      fc::sha256::encoder enc;
+      const char* domain = "BTS-PQ-BLOCK/v1";
+      enc.write( domain, 16 );
+      enc.write( (const char*)chain_id.data(), 32 );
+      enc.write( (const char*)header_digest.data(), 32 );
+      enc.write( (const char*)witness_signature.data(), 65 );
+      // For now, use witness_signature hash as key_ref (will be PQ key ID when available)
+      fc::sha256 key_ref = fc::sha256::hash( (const char*)witness_signature.data(), 65 );
+      enc.write( (const char*)key_ref.data(), 32 );
+      auto block_pq_digest = enc.result();
+
+      // Sign with PQ key (placeholder - uses classical key for now until PQ key is available)
+      auto sig = signer.sign_compact( block_pq_digest );
+      witness_pq_signature.value = pq_signature_type( 0, key_ref,
+          std::vector<char>( sig.data(), sig.data() + 65 ) );
+   }
+
+   bool signed_block_header::validate_pq_signee( const fc::sha256& chain_id,
+                                                  const fc::sha256& header_digest,
+                                                  const pq_signature_type& pq_sig )const
+   {
+      // Recompute block PQ digest
+      fc::sha256::encoder enc;
+      const char* domain = "BTS-PQ-BLOCK/v1";
+      enc.write( domain, 16 );
+      enc.write( (const char*)chain_id.data(), 32 );
+      enc.write( (const char*)header_digest.data(), 32 );
+      enc.write( (const char*)witness_signature.data(), 65 );
+      fc::sha256 key_ref = fc::sha256::hash( (const char*)witness_signature.data(), 65 );
+      enc.write( (const char*)key_ref.data(), 32 );
+      auto block_pq_digest = enc.result();
+
+      // Verify PQ signature
+      // For now, verify as compact signature (placeholder until ML-DSA verification available)
+      // Verify PQ signature
+      // For now, verify as compact signature (placeholder until ML-DSA verification available)
+      std::vector<char> pub_key_data( witness_signature.data(), witness_signature.data() + 65 );
+      fc::mldsa87_public_key pub_key( pub_key_data );
+      return fc::pq_single_verify( pub_key,
+                                   std::vector<char>( block_pq_digest.data(),
+                                                      block_pq_digest.data() + 32 ),
+                                   std::vector<char>( pq_sig.sig().data(),
+                                                      pq_sig.sig().data() + pq_sig.sig().size() ) );
    }
 
    const checksum_type& signed_block::calculate_merkle_root()const
