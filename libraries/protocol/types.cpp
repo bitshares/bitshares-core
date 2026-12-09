@@ -31,4 +31,10 @@ namespace graphene { namespace protocol {
         _key = data;
     };
 
+    public_key_type::operator std::string() const
+    {
+       std::vector<char> data( _key.begin(), _key.end() );
+       return GRAPHENE_ADDRESS_PREFIX + fc::to_base58( data );
+    }
+
 } } // graphene::protocol

@@ -5,10 +5,38 @@
 #include <graphene/protocol/pq_key.hpp>
 
 #include <vector>
+#include <iostream>
+#include <string>
 
 //------------------------------------------------------------------------------
 // Task 2.5: Authority Classification and Gate G2 Metric
 //------------------------------------------------------------------------------
+
+namespace graphene { namespace chain {
+
+inline std::ostream& operator<<( std::ostream& os, authority_pq_class c )
+{
+   switch( c )
+   {
+      case authority_pq_class::classical_only: return os << "classical_only";
+      case authority_pq_class::mixed:          return os << "mixed";
+      case authority_pq_class::pq_only:        return os << "pq_only";
+      case authority_pq_class::and_hybrid:     return os << "and_hybrid";
+   }
+   return os << "unknown";
+}
+
+} } // graphene::chain
+
+namespace fc {
+
+template<typename T>
+inline std::ostream& operator<<( std::ostream& os, const safe<T>& v )
+{
+   return os << v.value;
+}
+
+} // fc
 
 BOOST_AUTO_TEST_CASE( all_mixed_chain_reports_zero_migrated )
 {

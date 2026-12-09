@@ -3,6 +3,25 @@
 
 namespace graphene { namespace protocol {
 
+FC_IMPLEMENT_DERIVED_EXCEPTION(
+   pq_signature_count_exceeded, pq_signature_store_exception, 4050004,
+   "PQ signature store count cap exceeded" )
+FC_IMPLEMENT_DERIVED_EXCEPTION(
+   pq_signature_duplicate_key_ref, pq_signature_store_exception, 4050002,
+   "Duplicate PQ key reference in signature store" )
+FC_IMPLEMENT_DERIVED_EXCEPTION(
+   pq_signature_byte_budget_exceeded, pq_signature_store_exception, 4050005,
+   "PQ signature store byte budget exceeded" )
+FC_IMPLEMENT_DERIVED_EXCEPTION(
+   pq_signature_invalid_tag, pq_signature_store_exception, 4050003,
+   "PQ signature tag is not supported" )
+FC_IMPLEMENT_DERIVED_EXCEPTION(
+   pq_signature_over_length, pq_signature_store_exception, 4050001,
+   "PQ signature exceeds expected length" )
+FC_IMPLEMENT_DERIVED_EXCEPTION(
+   pq_signature_store_exception, fc::exception, 4050000,
+   "PQ signature store exception" )
+
 //------------------------------------------------------------------------------
 // pq_signature_store
 //------------------------------------------------------------------------------

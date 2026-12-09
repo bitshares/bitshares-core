@@ -390,11 +390,3 @@ FC_REFLECT_ENUM(graphene::protocol::asset_issuer_permission_flags,
                 (disable_collateral_bidding)
                )
 
-namespace fc { namespace raw {
-   extern template void pack( fc::datastream<size_t>& s, const graphene::protocol::public_key_type& tx,
-                              uint32_t _max_depth );
-   extern template void pack( fc::datastream<char*>& s, const graphene::protocol::public_key_type& tx,
-                              uint32_t _max_depth );
-   extern template void unpack( fc::datastream<const char*>& s, graphene::protocol::public_key_type& tx,
-                                uint32_t _max_depth );
-} } // fc::raw

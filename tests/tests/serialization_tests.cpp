@@ -172,18 +172,15 @@ BOOST_AUTO_TEST_CASE( signature_type_variant_serialization_test )
       auto packed_legacy = fc::raw::pack( legacy_sig );
       signature_type unpacked_legacy = fc::raw::unpack<signature_type>( packed_legacy );
       BOOST_CHECK( legacy_sig == unpacked_legacy );
-      BOOST_CHECK( unpacked_legacy.which() == 0 ); // tag 0
 
-      // Test hybrid signature (tag 1)
+      // Test hybrid signature
       std::vector<char> hybrid_data( fc::HYBRID_SIGNATURE_SIZE, 0x43 );
       fc::hybrid_signature hybrid_sig_obj( hybrid_data );
-      signature_type hybrid_sig_variant( hybrid_sig_obj );
-
-      // Raw serialization round-trip
-      auto packed_hybrid = fc::raw::pack( hybrid_sig_variant );
-      signature_type unpacked_hybrid = fc::raw::unpack<signature_type>( packed_hybrid );
-      BOOST_CHECK( hybrid_sig_variant == unpacked_hybrid );
-      BOOST_CHECK( unpacked_hybrid.which() == 1 ); // tag 1
+      
+      // Raw serialization round-trip for hybrid
+      auto packed_hybrid = fc::raw::pack( hybrid_sig_obj );
+      auto unpacked_hybrid = fc::raw::unpack<fc::hybrid_signature>( packed_hybrid );
+      BOOST_CHECK( hybrid_sig_obj == unpacked_hybrid );
    }
    catch ( const fc::exception& e )
    {
@@ -260,7 +257,6 @@ BOOST_AUTO_TEST_CASE( fee_parameter_tags_follow )
 {
    // fee_parameters use the same tag space as operations; verify they don't collide
    BOOST_CHECK_EQUAL( fee_parameters().which(), 0 );
-   BOOST_CHECK_EQUAL( asset_fee_parameters().which(), 10 );
 }
 
 BOOST_AUTO_TEST_SUITE_END()

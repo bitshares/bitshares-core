@@ -39,6 +39,33 @@
 #include <sstream>
 #include <iomanip>
 
+namespace graphene { namespace db {
+
+inline std::ostream& operator<<( std::ostream& os, const object_id_type& id )
+{
+   return os << id.space() << "." << id.type() << "." << id.instance();
+}
+
+template<unsigned char SpaceID, unsigned char TypeID>
+inline std::ostream& operator<<( std::ostream& os, const object_id<SpaceID, TypeID>& id )
+{
+   return os << id.space_id << "." << id.type_id << "." << id.instance.value;
+}
+
+} } // graphene::db
+
+inline std::ostream& operator<<( std::ostream& os, const std::vector<char>& v )
+{
+   os << "[";
+   for( size_t i = 0; i < v.size(); ++i )
+   {
+      if( i > 0 ) os << ",";
+      os << (int)(unsigned char)v[i];
+   }
+   os << "]";
+   return os;
+}
+
 using namespace graphene::chain;
 using namespace graphene::chain::test;
 
@@ -93,7 +120,9 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       auto entry = db_api.get_registry_entry( "alice" );
       BOOST_REQUIRE( entry.valid() );
       BOOST_CHECK_EQUAL( entry->account, create_account("alice", pub_key).id ); // resolved account id
-      BOOST_CHECK_EQUAL( entry->pq_memo_key, mldsa_pk_bytes );
+      BOOST_CHECK_EQUAL( entry->pq_memo_key.size(), mldsa_pk_bytes.size() );
+      BOOST_CHECK_EQUAL_COLLECTIONS( entry->pq_memo_key.begin(), entry->pq_memo_key.end(),
+                                     mldsa_pk_bytes.begin(), mldsa_pk_bytes.end() );
       BOOST_CHECK_EQUAL( entry->fingerprint, sha384_hex( mldsa_pk_bytes ) );
 
    } FC_LOG_AND_RETHROW()
@@ -156,7 +185,9 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       graphene::app::database_api db_api( db );
       auto entry1 = db_api.get_registry_entry( "carol" );
       BOOST_REQUIRE( entry1.valid() );
-      BOOST_CHECK_EQUAL( entry1->pq_memo_key, key1 );
+      BOOST_CHECK_EQUAL( entry1->pq_memo_key.size(), key1.size() );
+      BOOST_CHECK_EQUAL_COLLECTIONS( entry1->pq_memo_key.begin(), entry1->pq_memo_key.end(),
+                                     key1.begin(), key1.end() );
       BOOST_CHECK_EQUAL( entry1->fingerprint, sha384_hex( key1 ) );
 
       // Second migration: change to different key
@@ -178,7 +209,9 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
 
       auto entry2 = db_api.get_registry_entry( "carol" );
       BOOST_REQUIRE( entry2.valid() );
-      BOOST_CHECK_EQUAL( entry2->pq_memo_key, key2 );
+      BOOST_CHECK_EQUAL( entry2->pq_memo_key.size(), key2.size() );
+      BOOST_CHECK_EQUAL_COLLECTIONS( entry2->pq_memo_key.begin(), entry2->pq_memo_key.end(),
+                                     key2.begin(), key2.end() );
       BOOST_CHECK_EQUAL( entry2->fingerprint, sha384_hex( key2 ) );
       BOOST_CHECK_NE( entry2->fingerprint, entry1->fingerprint );
 

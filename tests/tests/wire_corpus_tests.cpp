@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE( wire_case_1_legacy_transfer )
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::transfer_operation >( packed );
-   BOOST_CHECK( op == unpacked );
+   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), fc::raw::pack( unpacked ).begin(), fc::raw::pack( unpacked ).end() );
 }
 
 // Case 2: legacy account_create operation serialization round-trip
@@ -69,7 +69,7 @@ BOOST_AUTO_TEST_CASE( wire_case_2_legacy_account_create )
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::account_create_operation >( packed );
-   BOOST_CHECK( op == unpacked );
+   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), fc::raw::pack( unpacked ).begin(), fc::raw::pack( unpacked ).end() );
 }
 
 // Case 7: PQ public key ML-DSA-87 serialization round-trip
@@ -136,7 +136,7 @@ BOOST_AUTO_TEST_CASE( wire_case_9_account_migrate_pq )
 
    auto packed = fc::raw::pack( op );
    auto unpacked = fc::raw::unpack< graphene::protocol::account_migrate_pq_operation >( packed );
-   BOOST_CHECK( op == unpacked );
+   BOOST_CHECK_EQUAL_COLLECTIONS( packed.begin(), packed.end(), fc::raw::pack( unpacked ).begin(), fc::raw::pack( unpacked ).end() );
    BOOST_CHECK( unpacked.new_memo_key.valid() );
 }
 
@@ -325,3 +325,5 @@ BOOST_AUTO_TEST_CASE( pq_serialization_latch_can_be_set )
    BOOST_CHECK_EQUAL( params.get_pq_serialization_active(), true );
    params.validate();
 }
+
+BOOST_AUTO_TEST_SUITE_END()
