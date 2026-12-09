@@ -23,6 +23,8 @@
  */
 #pragma once
 #include <graphene/protocol/operations.hpp>
+#include <graphene/protocol/pq_signature.hpp>
+#include <fc/io/pq_format.hpp>
 
 namespace graphene { namespace protocol {
    struct predicate_result;
@@ -223,11 +225,14 @@ namespace graphene { namespace protocol {
       /** Signatures */
       vector<signature_type> signatures;
 
+      /** Post-quantum signature envelopes (0 bytes in legacy format). */
+      fc::raw::pq_gated< std::vector< pq_signature_type > > pq_signatures;
+
       /** Removes all operations and signatures */
-      void clear() { operations.clear(); signatures.clear(); }
+      void clear() { operations.clear(); signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); }
 
       /** Removes all signatures */
-      void clear_signatures() { signatures.clear(); }
+      void clear_signatures() { signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); }
    protected:
       /** Public keys extracted from signatures */
       mutable flat_set<public_key_type> _signees;

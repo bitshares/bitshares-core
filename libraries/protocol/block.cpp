@@ -57,22 +57,8 @@ namespace graphene { namespace protocol {
       if( !_signee.valid() )
       {
          auto d = digest();
-         if( witness_signature.which() == 0 )
-         {
-            const auto& compact_sig = witness_signature.get< fc::ecc::compact_signature >();
-            _signee = fc::ecc::public_key( compact_sig, d, true );
-         }
-         else if( witness_signature.which() == 1 )
-         {
-            const auto& hybrid_sig = witness_signature.get< fc::hybrid_signature >();
-            auto classical = hybrid_sig.classical_signature();
-            if( classical.size() == 65 )
-            {
-               fc::ecc::compact_signature compact_sig;
-               memcpy( compact_sig.data(), classical.data(), 65 );
-               _signee = fc::ecc::public_key( compact_sig, d, true );
-            }
-         }
+         const auto& compact_sig = witness_signature;
+         _signee = fc::ecc::public_key( compact_sig, d, true );
       }
       return _signee;
    }

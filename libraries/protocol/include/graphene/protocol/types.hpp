@@ -313,7 +313,7 @@ using block_id_type = fc::ripemd160;
 using checksum_type = fc::ripemd160;
 using transaction_id_type = fc::ripemd160;
 using digest_type = fc::sha256;
-using signature_type = fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature >;
+using signature_type = fc::ecc::compact_signature;
 using share_type = safe<int64_t>;
 using weight_type = uint16_t;
 
