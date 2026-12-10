@@ -189,23 +189,17 @@ std::shared_ptr<boost::program_options::variables_map> database_fixture_base::in
    /**
     * Test specific settings
     */
-   if (fixture.current_test_name == "broadcast_transaction_with_callback_test")
+   if( fixture.current_test_name == "broadcast_transaction_with_callback_test"
+       || fixture.current_test_name == "broadcast_transaction_synchronous_test"
+       || fixture.current_test_name == "broadcast_transaction_duplicate_callback_test"
+       || fixture.current_test_name == "broadcast_transaction_expired_callback_test" )
       fc::set_option( options, "enable-p2p-network", true );
    else if (fixture.current_test_name == "broadcast_transaction_disabled_p2p_test")
       fc::set_option( options, "enable-p2p-network", false );
    else if( rand() % 100 >= 50 ) // Disable P2P network randomly for test cases
       fc::set_option( options, "enable-p2p-network", false );
-   else
-   {
-      if( rand() % 100 >= 50 ) // this should lead to no change
-      {
-         fc::set_option( options, "enable-p2p-network", true );
-      }
-      fc::ip::endpoint ep;
-      ep.set_port( rand() % 20000 + 5000 );
-      idump( (ep)(std::string(ep)) );
-      fc::set_option( options, "p2p-endpoint", std::string( ep ) );
-   }
+   else if( rand() % 100 >= 50 ) // this should lead to no change
+      fc::set_option( options, "enable-p2p-network", true );
 
    if (fixture.current_test_name == "min_blocks_to_keep_test")
    {

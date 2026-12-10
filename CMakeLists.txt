@@ -1,6 +1,6 @@
 # Defines BitShares-Testnet library target.
-project( BitShares-Testnet LANGUAGES CXX C)
 cmake_minimum_required( VERSION 3.2 FATAL_ERROR )
+project( BitShares-Testnet LANGUAGES CXX C)
 
 set( BLOCKCHAIN_NAME "Testnet" )
 
@@ -195,7 +195,6 @@ get_git_head_revision( GIT_REFSPEC GIT_SHA2 )
 
 SET(BOOST_COMPONENTS)
 LIST(APPEND BOOST_COMPONENTS thread
-                             iostreams
                              date_time
                              system
                              filesystem

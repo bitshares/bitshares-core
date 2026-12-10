@@ -24,6 +24,7 @@
 
 #include <graphene/es_objects/es_objects.hpp>
 
+#include <graphene/chain/database.hpp>
 #include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/balance_object.hpp>
 #include <graphene/chain/market_object.hpp>

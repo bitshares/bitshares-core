@@ -146,10 +146,9 @@ jobs:
       uses: actions/cache@v3
       with:
         path: ccache
-        key: testnet-ccache-mingw64-${{ env.OS_VERSION }}-${{ github.ref }}-${{ github.sha }}
+        key: ccache-mingw64-${{ env.OS_VERSION }}-${{ github.ref }}
         restore-keys: |
-          testnet-ccache-mingw64-${{ env.OS_VERSION }}-${{ github.ref }}-
-          testnet-ccache-mingw64-${{ env.OS_VERSION }}-
+          ccache-mingw64-${{ env.OS_VERSION }}-
     - name: Build
       run: |
         export CCACHE_DIR="$GITHUB_WORKSPACE/ccache"

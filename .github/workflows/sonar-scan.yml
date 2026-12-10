@@ -53,7 +53,6 @@ jobs:
                      gcovr \
                      parallel \
                      libboost-thread-dev \
-                     libboost-iostreams-dev \
                      libboost-date-time-dev \
                      libboost-system-dev \
                      libboost-filesystem-dev \
@@ -110,10 +109,9 @@ jobs:
       with:
         path: |
           ccache
-        key: testnet-sonar-${{ env.OS_VERSION }}-${{ github.ref }}-${{ github.sha }}
+        key: sonar-${{ env.OS_VERSION }}-${{ github.ref }}
         restore-keys: |
-          testnet-sonar-${{ env.OS_VERSION }}-${{ github.ref }}-
-          testnet-sonar-${{ env.OS_VERSION }}-
+          sonar-${{ env.OS_VERSION }}-
     - name: Build
       run: |
         export CCACHE_DIR="$GITHUB_WORKSPACE/ccache"

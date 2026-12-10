@@ -34,10 +34,9 @@ jobs:
       uses: actions/cache@v3
       with:
         path: ccache
-        key: testnet-ccache-${{ matrix.os }}-${{ github.ref }}-${{ github.sha }}
+        key: ccache-${{ matrix.os }}-${{ github.ref }}
         restore-keys: |
-          testnet-ccache-${{ matrix.os }}-${{ github.ref }}-
-          testnet-ccache-${{ matrix.os }}-
+          ccache-${{ matrix.os }}-
     - name: Build
       run: |
         export CCACHE_DIR="$GITHUB_WORKSPACE/ccache"

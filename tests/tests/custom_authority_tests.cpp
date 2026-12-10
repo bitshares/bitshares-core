@@ -67,6 +67,17 @@ bool operator==(const restriction& a, const restriction& b) {
 
 BOOST_FIXTURE_TEST_SUITE(custom_authority_tests, database_fixture)
 
+// Regression: out-of-range restriction function types must be
+// rejected before being loaded as an enum value.
+BOOST_AUTO_TEST_CASE( invalid_restriction_function_type_throws )
+{ try {
+   vector<restriction> rs;
+   rs.emplace_back( unsigned_int(0),
+                    static_cast<restriction::function_type>(restriction::FUNCTION_TYPE_COUNT),
+                    restriction::argument_type() );
+   BOOST_CHECK_THROW( get_restriction_predicate( rs, operation::tag_type(0) ), fc::exception );
+} FC_LOG_AND_RETHROW() }
+
 #define FUNC(TYPE) BOOST_PP_CAT(restriction::func_, TYPE)
 
 template<typename Object>

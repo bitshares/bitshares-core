@@ -50,6 +50,8 @@ namespace fc {
 
 namespace graphene { namespace wallet { namespace detail {
 
+using graphene::utilities::key_to_wif;
+
    wallet_api_impl::wallet_api_impl( wallet_api& s, const wallet_data& initial_data, fc::api<login_api> rapi )
       : self(s),
         _chain_id(initial_data.chain_id),
