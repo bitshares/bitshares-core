@@ -17,15 +17,11 @@ RUN \
       cmake \
       git \
       ccache \
-      libbz2-dev \
-      libzstd-dev \
-      liblzma-dev \
       libz-dev \
       libcurl4-openssl-dev \
       libssl-dev \
       libncurses-dev \
       libboost-thread-dev \
-      libboost-iostreams-dev \
       libboost-date-time-dev \
       libboost-system-dev \
       libboost-filesystem-dev \

@@ -23,12 +23,15 @@
  */
 
 #include <graphene/elasticsearch/elasticsearch_plugin.hpp>
+
+#include <graphene/chain/database.hpp>
 #include <graphene/chain/impacted.hpp>
 #include <graphene/chain/account_evaluator.hpp>
 #include <graphene/chain/hardfork.hpp>
 
 #include <boost/algorithm/string.hpp>
 
+#include <graphene/utilities/elasticsearch.hpp>
 #include <graphene/utilities/boost_program_options.hpp>
 
 namespace graphene { namespace elasticsearch {

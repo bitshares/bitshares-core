@@ -28,6 +28,8 @@
 
 namespace graphene { namespace wallet { namespace detail {
 
+using graphene::utilities::wif_to_key;
+
 class htlc_hash_to_string_visitor
 {
 public:
