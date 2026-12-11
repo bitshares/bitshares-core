@@ -53,7 +53,6 @@ jobs:
                      gcovr \
                      parallel \
                      libboost-thread-dev \
-                     libboost-iostreams-dev \
                      libboost-date-time-dev \
                      libboost-system-dev \
                      libboost-filesystem-dev \
@@ -110,9 +109,8 @@ jobs:
       with:
         path: |
           ccache
-        key: sonar-${{ env.OS_VERSION }}-${{ github.ref }}-${{ github.sha }}
+        key: sonar-${{ env.OS_VERSION }}-${{ github.ref }}
         restore-keys: |
-          sonar-${{ env.OS_VERSION }}-${{ github.ref }}-
           sonar-${{ env.OS_VERSION }}-
     - name: Build
       run: |
