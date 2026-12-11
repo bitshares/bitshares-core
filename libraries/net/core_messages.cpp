@@ -24,6 +24,9 @@
 #include <graphene/net/core_messages.hpp>
 
 #include <fc/io/raw.hpp>
+#include <boost/preprocessor/seq.hpp>
+#include <boost/preprocessor/variadic.hpp>
+#include <boost/preprocessor/control/iif.hpp>
 
 namespace graphene { namespace net {
 
@@ -78,9 +81,13 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::hello_message, BOOST_PP_SEQ_NIL,
                                      (node_public_key)
                                      (signed_signature)
                                      (chain_id)
-                                     (user_data) )
+                                     (user_data)
+                                     (pq_transcript_signature) )
 
-FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_accepted_message, BOOST_PP_SEQ_NIL, BOOST_PP_SEQ_NIL )
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_accepted_message, BOOST_PP_SEQ_NIL,
+                                                   (pq_memo_key)
+                                                   (kem_ct_to_initiator)
+                                                   (pq_transcript_signature) )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_rejected_message, BOOST_PP_SEQ_NIL,
                                                    (user_agent)
                                                    (core_protocol_version)

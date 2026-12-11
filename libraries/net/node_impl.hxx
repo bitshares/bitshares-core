@@ -418,6 +418,19 @@ struct node_configuration
     * If set, this node can receive PQ handshake initiations from peers.
     */
    fc::optional<fc::mlkem_encapsulation_key> pq_encapsulation_key;
+   /**
+    * BTS-PQ-1 Task 3.2: PQ P2P handshake
+    * ML-KEM-1024 decapsulation key for completing the bidirectional PQ handshake
+    * as the initiator. Paired with pq_encapsulation_key.
+    */
+   fc::optional<fc::mlkem_decapsulation_key> pq_decapsulation_key;
+   /**
+    * BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
+    * ML-DSA-87 signing key for signing P2P handshake transcripts.
+    * If set, this node signs hello_message and connection_accepted_message
+    * with ML-DSA-87 to prevent downgrade attacks.
+    */
+   fc::optional<fc::mldsa87_private_key> pq_signing_key;
 };
 
 class node_impl : public peer_connection_delegate, public std::enable_shared_from_this<node_impl>
@@ -697,7 +710,7 @@ public:
                              const hello_message& hello_message_received );
 
       void on_connection_accepted_message( peer_connection* originating_peer,
-                                           const connection_accepted_message& ) const;
+                                           const connection_accepted_message& );
 
       void on_connection_rejected_message( peer_connection* originating_peer,
                                            const connection_rejected_message& connection_rejected_message_received );

@@ -69,6 +69,9 @@ public:
    inline const fc::flat_map< chain::witness_id_type, fc::optional<chain::public_key_type> >& get_witness_key_cache()
    { return _witness_key_cache; }
 
+   // PQ private key management
+   void add_pq_private_key(const std::string& key_id_to_wif_pair_string);
+
 private:
    void cleanup() { stop_block_production(); }
 
@@ -86,12 +89,17 @@ private:
    uint32_t _required_witness_participation = 33 * GRAPHENE_1_PERCENT;
    uint32_t _production_skip_flags = graphene::chain::database::skip_nothing;
 
+   // Classical keys
    std::map<chain::public_key_type, fc::ecc::private_key, chain::pubkey_comparator> _private_keys;
    std::set<chain::witness_id_type> _witnesses;
    fc::future<void> _block_production_task;
 
    /// For tracking signing keys of specified witnesses, only update when applied a block
    fc::flat_map< chain::witness_id_type, fc::optional<chain::public_key_type> > _witness_key_cache;
+
+   // PQ keys (BTS-PQ-1)
+   std::map<chain::pq_public_key_type, fc::mldsa87_private_key> _pq_private_keys;
+   fc::flat_map< chain::witness_id_type, fc::optional<chain::pq_public_key_type> > _witness_pq_key_cache;
 
 };
 

@@ -11,144 +11,137 @@ using graphene::protocol::pq_memo_encrypt;
 using graphene::protocol::pq_memo_decrypt;
 using graphene::protocol::pq_memo_envelope;
 
-//------------------------------------------------------------------------------
-// Task 3.1: PQ Memo Format Tests
-//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_SUITE( pq_memo_tests )
 
-BOOST_AUTO_TEST_CASE( encryption_failure_never_falls_back )
+namespace {
+
+std::vector<char> bytes( const std::string& s )
 {
-   // Create a recipient keypair
+   return std::vector<char>( s.begin(), s.end() );
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE( roundtrip_recovers_plaintext )
+{
    auto kp = fc::mlkem1024_keypair();
-   auto pk = kp.first;  // ML-KEM encapsulation key
+   const auto& pk = kp.first;
+   std::vector<char> plaintext = bytes( "secret memo" );
 
-   // Create a sender key (secp256k1 public key as bytes)
-   auto sender_key = fc::ecc::private_key::generate();
-   auto sender_pub = sender_key.get_public_key();
-   const auto sender_pk_data = sender_pub.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
+   auto env = pq_memo_encrypt( pk, plaintext );
 
-   std::vector<char> plaintext( { 's', 'e', 'c', 'r', 'e', 't', ' ', 'm', 'e', 'm', 'o' } );
-
-   // Encrypt should succeed
-   auto env = pq_memo_encrypt( pk, sender_pub, plaintext );
-
-   // Verify envelope structure
    BOOST_CHECK_EQUAL( env.version_byte, pq_memo_envelope::version );
+   BOOST_CHECK_EQUAL( env.sender_ek.size(), fc::ML_KEM_1024_ENCAP_KEY_SIZE );
    BOOST_CHECK_EQUAL( env.kem_ct.size(), fc::ML_KEM_1024_CIPHERTEXT_SIZE );
    BOOST_CHECK_EQUAL( env.nonce.size(), 12 );
-   BOOST_CHECK_GT( env.aead_ct.size(), 16 ); // ciphertext + 16-byte tag
+   BOOST_CHECK_GT( env.aead_ct.size(), 16 );
 
-   // Decrypt should recover plaintext
-   auto decrypted = pq_memo_decrypt( kp.second, env );
+   auto decrypted = pq_memo_decrypt( kp.second, pk, env );
    BOOST_CHECK_EQUAL_COLLECTIONS( decrypted.begin(), decrypted.end(),
                                   plaintext.begin(), plaintext.end() );
 }
 
-BOOST_AUTO_TEST_CASE( wrong_key_fails_closed )
-{
-   // Create two different recipient keypairs
-   auto kp1 = fc::mlkem1024_keypair();
-   auto kp2 = fc::mlkem1024_keypair();
-   auto pk1 = kp1.first;
-   auto pk2 = kp2.first;
-
-   auto sender_key = fc::ecc::private_key::generate();
-   auto sender_pub = sender_key.get_public_key();
-   const auto sender_pk_data = sender_pub.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
-
-   std::vector<char> plaintext( { 's', 'e', 'c', 'r', 'e', 't' } );
-
-   // Encrypt for recipient 1
-   auto env = pq_memo_encrypt( pk1, sender_pub, plaintext );
-
-   // Decrypt with recipient 2's key should fail
-   BOOST_CHECK_THROW( pq_memo_decrypt( kp2.second, env ), fc::exception );
-}
-
-BOOST_AUTO_TEST_CASE( tampered_ciphertext_fails_closed )
+BOOST_AUTO_TEST_CASE( canonical_payload_layout )
 {
    auto kp = fc::mlkem1024_keypair();
-   auto pk = kp.first;
-   auto sender_key = fc::ecc::private_key::generate();
-   auto sender_pub = sender_key.get_public_key();
-   const auto sender_pk_data = sender_pub.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
+   std::vector<char> plaintext = bytes( "layout" );
+   auto env = pq_memo_encrypt( kp.first, plaintext );
 
-   std::vector<char> plaintext( { 't', 'e', 's', 't' } );
-   auto env = pq_memo_encrypt( pk, sender_pub, plaintext );
+   auto payload = env.serialize();
 
-   // Tamper with the AEAD ciphertext
+   // 1 version + 1568 sender ek + 1568 kem ct + 12 nonce + ct||tag
+   BOOST_CHECK_EQUAL( payload[0], static_cast<char>( 1 ) );
+   BOOST_CHECK_EQUAL( payload.size(),
+                      1 + fc::ML_KEM_1024_ENCAP_KEY_SIZE +
+                      fc::ML_KEM_1024_CIPHERTEXT_SIZE + 12 + env.aead_ct.size() );
+
+   auto parsed = pq_memo_envelope::parse( payload );
+   BOOST_CHECK( parsed == env );
+}
+
+BOOST_AUTO_TEST_CASE( wrong_key_fails_closed )
+{
+   auto kp1 = fc::mlkem1024_keypair();
+   auto kp2 = fc::mlkem1024_keypair();
+   std::vector<char> plaintext = bytes( "secret" );
+
+   auto env = pq_memo_encrypt( kp1.first, plaintext );
+
+   BOOST_CHECK_THROW( pq_memo_decrypt( kp2.second, kp2.first, env ), fc::exception );
+}
+
+BOOST_AUTO_TEST_CASE( tampered_aead_ciphertext_fails_closed )
+{
+   auto kp = fc::mlkem1024_keypair();
+   auto env = pq_memo_encrypt( kp.first, bytes( "test" ) );
+
    env.aead_ct[0] ^= 0xff;
 
-   // Decryption should fail (authentication failure)
-   BOOST_CHECK_THROW( pq_memo_decrypt( kp.second, env ), fc::exception );
+   BOOST_CHECK_THROW( pq_memo_decrypt( kp.second, kp.first, env ), fc::exception );
 }
 
 BOOST_AUTO_TEST_CASE( tampered_kem_ciphertext_fails_closed )
 {
    auto kp = fc::mlkem1024_keypair();
-   auto pk = kp.first;
-   auto sender_key = fc::ecc::private_key::generate();
-   auto sender_pub = sender_key.get_public_key();
-   const auto sender_pk_data = sender_pub.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
+   auto env = pq_memo_encrypt( kp.first, bytes( "test" ) );
 
-   std::vector<char> plaintext( { 't', 'e', 's', 't' } );
-   auto env = pq_memo_encrypt( pk, sender_pub, plaintext );
-
-   // Tamper with the KEM ciphertext
    env.kem_ct[0] ^= 0xff;
 
-   // Decryption should fail
-   BOOST_CHECK_THROW( pq_memo_decrypt( kp.second, env ), fc::exception );
+   BOOST_CHECK_THROW( pq_memo_decrypt( kp.second, kp.first, env ), fc::exception );
 }
 
-BOOST_AUTO_TEST_CASE( multiple_memos_different_keys )
+BOOST_AUTO_TEST_CASE( mismatched_recipient_ek_fails_closed )
+{
+   // The recipient EK is bound into the KDF context. Decrypting with a
+   // decapsulation key that does not match the supplied EK must fail.
+   auto kp = fc::mlkem1024_keypair();
+   auto other = fc::mlkem1024_keypair();
+   auto env = pq_memo_encrypt( kp.first, bytes( "binding" ) );
+
+   BOOST_CHECK_THROW( pq_memo_decrypt( kp.second, other.first, env ), fc::exception );
+}
+
+BOOST_AUTO_TEST_CASE( hybrid_context_is_distinct )
 {
    auto kp = fc::mlkem1024_keypair();
-   auto pk = kp.first;
-   auto sender_key = fc::ecc::private_key::generate();
-   auto sender_pub = sender_key.get_public_key();
-   const auto sender_pk_data = sender_pub.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
+   auto env = pq_memo_encrypt( kp.first, bytes( "hybrid" ), /*hybrid=*/true );
 
-   // Encrypt two different memos
-   std::vector<char> msg1( { 'h', 'e', 'l', 'l', 'o' } );
-   std::vector<char> msg2( { 'g', 'o', 'o', 'd', 'b', 'y', 'e' } );
+   BOOST_CHECK_THROW( pq_memo_decrypt( kp.second, kp.first, env, /*hybrid=*/false ),
+                      fc::exception );
 
-   auto env1 = pq_memo_encrypt( pk, sender_pub, msg1 );
-   auto env2 = pq_memo_encrypt( pk, sender_pub, msg2 );
+   auto plain = pq_memo_decrypt( kp.second, kp.first, env, /*hybrid=*/true );
+   auto expected = bytes( "hybrid" );
+   BOOST_CHECK_EQUAL_COLLECTIONS( plain.begin(), plain.end(),
+                                  expected.begin(), expected.end() );
+}
 
-   // Both should decrypt correctly
-   auto dec1 = pq_memo_decrypt( kp.second, env1 );
-   auto dec2 = pq_memo_decrypt( kp.second, env2 );
+BOOST_AUTO_TEST_CASE( ephemeral_keys_are_unique_per_memo )
+{
+   auto kp = fc::mlkem1024_keypair();
+   std::vector<char> msg1 = bytes( "hello" );
+   std::vector<char> msg2 = bytes( "goodbye" );
 
-   BOOST_CHECK_EQUAL_COLLECTIONS( dec1.begin(), dec1.end(), msg1.begin(), msg1.end() );
-   BOOST_CHECK_EQUAL_COLLECTIONS( dec2.begin(), dec2.end(), msg2.begin(), msg2.end() );
+   auto env1 = pq_memo_encrypt( kp.first, msg1 );
+   auto env2 = pq_memo_encrypt( kp.first, msg2 );
 
-   // The KEM ciphertexts should be different (ephemeral key generation is random)
+   BOOST_CHECK( env1.sender_ek != env2.sender_ek );
    BOOST_CHECK( env1.kem_ct != env2.kem_ct );
    BOOST_CHECK( env1.aead_ct != env2.aead_ct );
+
+   auto dec1 = pq_memo_decrypt( kp.second, kp.first, env1 );
+   auto dec2 = pq_memo_decrypt( kp.second, kp.first, env2 );
+   BOOST_CHECK_EQUAL_COLLECTIONS( dec1.begin(), dec1.end(), msg1.begin(), msg1.end() );
+   BOOST_CHECK_EQUAL_COLLECTIONS( dec2.begin(), dec2.end(), msg2.begin(), msg2.end() );
 }
 
-BOOST_AUTO_TEST_CASE( key_id_matches_sender_public_key )
+BOOST_AUTO_TEST_CASE( unsupported_version_is_rejected )
 {
    auto kp = fc::mlkem1024_keypair();
-   auto pk = kp.first;
-   auto sender_key = fc::ecc::private_key::generate();
-   auto sender_pub = sender_key.get_public_key();
-   const auto sender_pk_data = sender_pub.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
+   auto env = pq_memo_encrypt( kp.first, bytes( "x" ) );
+   auto payload = env.serialize();
+   payload[0] = 0x02;
 
-   std::vector<char> plaintext( { 'k', 'e', 'y', '_', 'i', 'd' } );
-   auto env = pq_memo_encrypt( pk, sender_pub, plaintext );
-
-   // Verify sender_key_id matches SHA-256 of sender public key
-   fc::sha256 expected_sender_id = graphene::protocol::pq_key_id( sender_pk_bytes );
-   BOOST_CHECK_EQUAL( env.sender_key_id, expected_sender_id );
-
-   // Verify recipient_key_id matches SHA-256 of recipient encapsulation key
-   fc::sha256 expected_recipient_id = graphene::protocol::pq_key_id( pk.data() );
-   BOOST_CHECK_EQUAL( env.recipient_key_id, expected_recipient_id );
+   BOOST_CHECK_THROW( pq_memo_envelope::parse( payload ), fc::exception );
 }
+
+BOOST_AUTO_TEST_SUITE_END()

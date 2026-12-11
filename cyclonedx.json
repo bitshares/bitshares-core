@@ -3,25 +3,26 @@
   "specVersion": "1.4",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-06T00:00:00Z",
+    "timestamp": "2026-12-11T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
-        "version": "1.0.0"
+        "version": "2.0.0"
       }
     ],
     "component": {
       "type": "application",
       "name": "bitshares-core",
-      "version": "1.0.0"
+      "version": "0.1.0",
+      "description": "BitShares blockchain core (fc crypto + graphene chain/protocol). C++20, Boost 1.83, OpenSSL 3.5."
     }
   },
   "components": [
     {
       "type": "library",
-      "name": "Account authorities (owner/active/memo) public keys",
+      "name": "ML-DSA-87",
       "version": "1.0.0",
-      "description": "33-byte compressed secp256k1 point stored in cleartext on chain.",
+      "description": "FIPS 204 digital signature (CNSA 2.0 primary)",
       "hashes": [],
       "licenses": [
         {
@@ -34,8 +35,24 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "Shor recovers private key from public key; no hash shield; every account, active or dormant, directly exposed."
+          "name": "cbom:algorithm",
+          "value": "ML-DSA-87"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 204"
+        },
+        {
+          "name": "cbom:role",
+          "value": "digital signature (CNSA 2.0 primary)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
@@ -43,15 +60,39 @@
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/mldsa.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_public_key_size",
+          "value": "2592"
+        },
+        {
+          "name": "cbom:size_secret_key_size",
+          "value": "4896"
+        },
+        {
+          "name": "cbom:size_signature_size",
+          "value": "4627"
+        },
+        {
+          "name": "cbom:size_seed_size",
+          "value": "32"
         }
       ]
     },
     {
       "type": "library",
-      "name": "Transaction signatures",
+      "name": "ML-DSA-65",
       "version": "1.0.0",
-      "description": "65-byte compact signature with recovery id.",
+      "description": "FIPS 204 digital signature (non-CNSA cost tier, opt-in)",
       "hashes": [],
       "licenses": [
         {
@@ -64,8 +105,226 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "A CRQC forges any operation: transfers, orders, account_update, proposals, withdrawals, HTLC, witness feeds. In-flight replacement inside TaPoS window."
+          "name": "cbom:algorithm",
+          "value": "ML-DSA-65"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 204"
+        },
+        {
+          "name": "cbom:role",
+          "value": "digital signature (non-CNSA cost tier, opt-in)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "SKIP"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/mldsa.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_public_key_size",
+          "value": "1952"
+        },
+        {
+          "name": "cbom:size_secret_key_size",
+          "value": "4032"
+        },
+        {
+          "name": "cbom:size_signature_size",
+          "value": "3309"
+        },
+        {
+          "name": "cbom:size_seed_size",
+          "value": "32"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "SLH-DSA-128s",
+      "version": "1.0.0",
+      "description": "FIPS 205 signature agility slot / release signing (registry-only)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "SLH-DSA-128s"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 205"
+        },
+        {
+          "name": "cbom:role",
+          "value": "signature agility slot / release signing (registry-only)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "SKIP"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/slhdsa.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_public_key_size",
+          "value": "32"
+        },
+        {
+          "name": "cbom:size_secret_key_size",
+          "value": "64"
+        },
+        {
+          "name": "cbom:size_signature_size",
+          "value": "7856"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "SLH-DSA-256s",
+      "version": "1.0.0",
+      "description": "FIPS 205 signature agility slot / cold owner keys (registry-only)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "SLH-DSA-256s"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 205"
+        },
+        {
+          "name": "cbom:role",
+          "value": "signature agility slot / cold owner keys (registry-only)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "SKIP"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/slhdsa.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_public_key_size",
+          "value": "64"
+        },
+        {
+          "name": "cbom:size_secret_key_size",
+          "value": "128"
+        },
+        {
+          "name": "cbom:size_signature_size",
+          "value": "29792"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "ML-KEM-1024",
+      "version": "1.0.0",
+      "description": "FIPS 203 key establishment (CNSA 2.0 primary)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "ML-KEM-1024"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 203"
+        },
+        {
+          "name": "cbom:role",
+          "value": "key establishment (CNSA 2.0 primary)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
@@ -73,15 +332,43 @@
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/mlkem.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_public_key_size",
+          "value": "1568"
+        },
+        {
+          "name": "cbom:size_secret_key_size",
+          "value": "3168"
+        },
+        {
+          "name": "cbom:size_ciphertext_size",
+          "value": "1568"
+        },
+        {
+          "name": "cbom:size_shared_secret_size",
+          "value": "32"
+        },
+        {
+          "name": "cbom:size_seed_size",
+          "value": "64"
         }
       ]
     },
     {
       "type": "library",
-      "name": "Block / witness signing",
+      "name": "AES-256-GCM",
       "version": "1.0.0",
-      "description": "Witness block_signing_key; signed_block.witness_signature.",
+      "description": "FIPS 197 / SP 800-38D symmetric AEAD (memo encryption)",
       "hashes": [],
       "licenses": [
         {
@@ -94,8 +381,24 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "Forged blocks, double-signing, attacks on DPOS finality and fork choice."
+          "name": "cbom:algorithm",
+          "value": "AES-256-GCM"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 197 / SP 800-38D"
+        },
+        {
+          "name": "cbom:role",
+          "value": "symmetric AEAD (memo encryption)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
@@ -103,15 +406,35 @@
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/aes_gcm.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_key_size",
+          "value": "32"
+        },
+        {
+          "name": "cbom:size_nonce_size",
+          "value": "12"
+        },
+        {
+          "name": "cbom:size_tag_size",
+          "value": "16"
         }
       ]
     },
     {
       "type": "library",
-      "name": "Encrypted memos",
+      "name": "SHA-384",
       "version": "1.0.0",
-      "description": "memo_data with from/to public keys, uint64 nonce, message vector.",
+      "description": "FIPS 180-4 hashing / KDF input",
       "hashes": [],
       "licenses": [
         {
@@ -124,24 +447,52 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "Harvest-now-decrypt-later already happening: every historical memo is public ciphertext. CBC plus checksum is malleable, not AEAD. No forward secrecy on chain."
+          "name": "cbom:algorithm",
+          "value": "SHA-384"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 180-4"
+        },
+        {
+          "name": "cbom:role",
+          "value": "hashing / KDF input"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
-          "value": "P0-Blocking (SNDL)"
+          "value": "P0-Blocking"
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/sha384.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_digest_size",
+          "value": "48"
         }
       ]
     },
     {
       "type": "library",
-      "name": "Confidential / blinded balances",
+      "name": "HKDF-SHA-384",
       "version": "1.0.0",
-      "description": "BSIP-0051: blind_transfer, transfer_to/from_blind.",
+      "description": "RFC 5869 / SP 800-56C key derivation / hybrid combiner",
       "hashes": [],
       "licenses": [
         {
@@ -154,24 +505,52 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "A CRQC breaks commitment binding, enabling undetectable inflation of blinded balances. Range-proof soundness is discrete-log based."
+          "name": "cbom:algorithm",
+          "value": "HKDF-SHA-384"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "RFC 5869 / SP 800-56C"
+        },
+        {
+          "name": "cbom:role",
+          "value": "key derivation / hybrid combiner"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
-          "value": "P0-Blocking (deprecate)"
+          "value": "P0-Blocking"
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/hybrid.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_output_size",
+          "value": "48"
         }
       ]
     },
     {
       "type": "library",
-      "name": "P2P transport",
+      "name": "Argon2id",
       "version": "1.0.0",
-      "description": "Ephemeral secp256k1 ECDH, SHA-512 then SHA-256 key derivation; handshake unauthenticated.",
+      "description": "RFC 9106 password KDF (wallet v2)",
       "hashes": [],
       "licenses": [
         {
@@ -184,128 +563,24 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "SNDL of gossip and pending transactions; active MITM exists today; city_hash is not a cryptographic KDF."
+          "name": "cbom:algorithm",
+          "value": "Argon2id"
         },
         {
-          "name": "cbom:priority",
-          "value": "P1"
+          "name": "cbom:spec",
+          "value": "RFC 9106"
         },
         {
-          "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "HTLC hashlocks",
-      "version": "1.0.0",
-      "description": "htlc_hash = static_variant of ripemd160, sha1, sha256, hash160.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
+          "name": "cbom:role",
+          "value": "password KDF (wallet v2)"
         },
         {
-          "name": "cbom:risk",
-          "value": "SHA-1 classically weak; ripemd160/hash160 preimage ~2^80 under Grover, below 128-bit floor. Quantum preimage recovery steals HTLC funds."
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10 (not native; liboqs/AWS-LC fallback)"
         },
         {
-          "name": "cbom:priority",
-          "value": "P1"
-        },
-        {
-          "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "Identifiers (block_id, transaction_id, checksum, address)",
-      "version": "1.0.0",
-      "description": "Addresses are ripemd160(sha512(pubkey)) with base58check.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
-        },
-        {
-          "name": "cbom:risk",
-          "value": "RIPEMD-160 collision resistance ~2^80 classical, worse under quantum; preimage 2^80 quantum. Affects tx/block id integrity, TaPoS, checksums."
-        },
-        {
-          "name": "cbom:priority",
-          "value": "P1"
-        },
-        {
-          "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "balance_claim (PTS/AGS/BTS 1.0)",
-      "version": "1.0.0",
-      "description": "Legacy secp256k1 and address-based claims on unclaimed genesis balances.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
-        },
-        {
-          "name": "cbom:risk",
-          "value": "A CRQC or classical break can forge claims on unclaimed genesis balances forever."
-        },
-        {
-          "name": "cbom:priority",
-          "value": "P1"
-        },
-        {
-          "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "Brainkey / wallet files",
-      "version": "1.0.0",
-      "description": "16-word brainkey to SHA-256 to secp256k1; weakly-derived password keys.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
-        },
-        {
-          "name": "cbom:risk",
-          "value": "Grover halves password search; weak KDF makes guessing cheap. Brainkey entropy (~250 bits) is fine."
+          "name": "cbom:kat_status",
+          "value": "SKIP"
         },
         {
           "name": "cbom:priority",
@@ -313,15 +588,31 @@
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/argon2id.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_output_size",
+          "value": "32"
+        },
+        {
+          "name": "cbom:size_default_memory_kib",
+          "value": "65536"
         }
       ]
     },
     {
       "type": "library",
-      "name": "TLS RPC / WebSocket",
+      "name": "LMS",
       "version": "1.0.0",
-      "description": "Typically nginx-terminated TLS 1.2/1.3 with classical ECDHE.",
+      "description": "SP 800-208 release / firmware signing (stateful, HSM-backed)",
       "hashes": [],
       "licenses": [
         {
@@ -334,38 +625,24 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "SNDL of wallet queries; quantum-vulnerable certificate authentication."
+          "name": "cbom:algorithm",
+          "value": "LMS"
         },
         {
-          "name": "cbom:priority",
-          "value": "P1"
+          "name": "cbom:spec",
+          "value": "SP 800-208"
         },
         {
-          "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "Release / supply chain",
-      "version": "1.0.0",
-      "description": "Gitian reproducible builds, SHA-256 checksums, PGP-signed tags.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
+          "name": "cbom:role",
+          "value": "release / firmware signing (stateful, HSM-backed)"
         },
         {
-          "name": "cbom:risk",
-          "value": "Forged node or wallet binaries are a mass key-theft path. Long-lived trust roots (some expired PGP keys)."
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "SKIP"
         },
         {
           "name": "cbom:priority",
@@ -373,15 +650,23 @@
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/pq_verifier.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
         }
       ]
     },
     {
       "type": "library",
-      "name": "JS crypto backend",
+      "name": "FIPS 203/204",
       "version": "1.0.0",
-      "description": "Pure JavaScript (not constant-time).",
+      "description": "NIST FIPS 203 / 204 algorithm standard references (ML-KEM / ML-DSA)",
       "hashes": [],
       "licenses": [
         {
@@ -394,78 +679,69 @@
           "value": "true"
         },
         {
-          "name": "cbom:risk",
-          "value": "Side channels, dormant maintenance, no PQ capability. Last meaningful commit January 2022."
+          "name": "cbom:algorithm",
+          "value": "FIPS 203/204"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "NIST FIPS 203 / 204"
+        },
+        {
+          "name": "cbom:role",
+          "value": "algorithm standard references (ML-KEM / ML-DSA)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
-          "value": "P0-Blocking (revive)"
+          "value": "P0-Blocking"
         },
         {
           "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "Python backend",
-      "version": "1.0.0",
-      "description": "python-bitshares re-exports graphenebase.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
+          "value": "algorithm-inventory"
         },
         {
-          "name": "cbom:risk",
-          "value": "Dormant; no PQ; malleable memo encryption. Last release v0.7.1 May 2022."
+          "name": "cbom:file",
+          "value": "BitShares_PQC_Build_Specification.md"
         },
         {
-          "name": "cbom:priority",
-          "value": "P0-Blocking (revive)"
-        },
-        {
-          "name": "cbom:section",
-          "value": "2.2"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "Node toolchain",
-      "version": "1.0.0",
-      "description": "Core 7.0.4 Docker image still Ubuntu 20.04; Ubuntu 22.04+ not supported.",
-      "hashes": [],
-      "licenses": [
-        {
-          "expression": "MIT"
-        }
-      ],
-      "properties": [
-        {
-          "name": "cbom:crypto-asset",
-          "value": "true"
-        },
-        {
-          "name": "cbom:risk",
-          "value": "Ubuntu 20.04's OpenSSL 1.1.1 is EOL and cannot link modern PQC libraries. First engineering blocker; nothing else can proceed."
-        },
-        {
-          "name": "cbom:priority",
-          "value": "P0-Blocking (first)"
-        },
-        {
-          "name": "cbom:section",
-          "value": "2.2"
+          "name": "cbom:repository",
+          "value": "bitshares-core"
         }
       ]
     }
-  ]
+  ],
+  "buildInfo": {
+    "compiler": "g++ 14.2.0 (Debian 14.2.0-19)",
+    "c_compiler": "gcc 14.2.0 (Debian 14.2.0-19)",
+    "cmake": "3.31.6",
+    "boost": "1.83",
+    "openssl": "OpenSSL 3.5.10",
+    "cxx_standard": "C++20",
+    "flags": [
+      "-O2",
+      "-g",
+      "-fstack-protector-strong",
+      "-fPIC",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DOPENSSL_API_COMPAT=0x30500000L"
+    ],
+    "targets": [
+      "witness_node",
+      "cli_wallet",
+      "chain_test"
+    ],
+    "cmake_modules": [
+      "GitVersionGen"
+    ],
+    "pq_impl_switch": "FC_PQ_IMPL"
+  }
 }

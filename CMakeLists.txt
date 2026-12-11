@@ -262,8 +262,17 @@ elseif(FC_PQ_IMPL STREQUAL "aws-lc")
   find_package(AWSLC REQUIRED)
   message(STATUS "AWS-LC backend selected")
 elseif(FC_PQ_IMPL STREQUAL "liboqs")
-  find_package(oqs REQUIRED)
-  message(STATUS "liboqs backend selected (agility/interop only)")
+  # Look for liboqs in local install path
+  set( OQS_ROOT_DIR "/workspace/tooling/liboqs_install" )
+  find_path( OQS_INCLUDE_DIR oqs/oqsconfig.h PATHS ${OQS_ROOT_DIR}/include )
+  find_library( OQS_LIBRARY oqs PATHS ${OQS_ROOT_DIR}/lib )
+  if( OQS_INCLUDE_DIR AND OQS_LIBRARY )
+    message(STATUS "liboqs backend selected (found at ${OQS_ROOT_DIR})")
+  else()
+    # Try system-wide
+    find_package(oqs REQUIRED)
+    message(STATUS "liboqs backend selected (system)")
+  endif()
 endif()
 
 # enforce more strict compiler warnings and errors

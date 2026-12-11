@@ -87,7 +87,8 @@ uint32_t database::update_witness_missed_blocks( const signed_block& b )
    const auto& witnesses = witness_schedule_id_type()(*this).current_shuffled_witnesses;
    if( missed_blocks < witnesses.size() )
       for( uint32_t i = 0; i < missed_blocks; ++i ) {
-         const auto& witness_missed = get_scheduled_witness( i+1 )(*this);
+         auto witness_id = get_scheduled_witness( i+1 );
+         const auto& witness_missed = witness_id(*this);
          modify( witness_missed, []( witness_object& w ) {
             w.total_missed++;
          });

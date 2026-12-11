@@ -211,6 +211,9 @@ namespace graphene { namespace net
       std::array<unsigned char, 32> pq_session_secret;
       bool has_pq_session_secret = false;
       /// @}
+      
+      /// BTS-PQ-1 Task 3.2: Store the hello message for transcript hash computation
+      fc::optional< hello_message > last_hello_message;
 
       using item_to_time_map_type = std::unordered_map<item_id, fc::time_point>;
 

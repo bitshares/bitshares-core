@@ -601,11 +601,25 @@ namespace graphene { namespace chain {
             const fc::ecc::private_key& block_signing_private_key,
             uint32_t skip
             );
+      // Overload for PQ block signing (classical + PQ signatures)
+      signed_block generate_block(
+         const fc::time_point_sec when,
+         witness_id_type witness_id,
+         const fc::ecc::private_key& block_signing_private_key,
+         const fc::mldsa87_private_key& block_signing_pq_private_key,
+         uint32_t skip
+         );
       private:
          signed_block _generate_block(
             const fc::time_point_sec when,
             witness_id_type witness_id,
             const fc::ecc::private_key& block_signing_private_key
+            );
+         signed_block _generate_block(
+            const fc::time_point_sec when,
+            witness_id_type witness_id,
+            const fc::ecc::private_key& block_signing_private_key,
+            const fc::mldsa87_private_key& block_signing_pq_private_key
             );
 
       public:

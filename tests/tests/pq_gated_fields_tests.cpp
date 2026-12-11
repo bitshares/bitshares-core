@@ -120,6 +120,73 @@ BOOST_AUTO_TEST_CASE( legacy_witness_create_pq_signing_key_unchanged )
    }
 }
 
+BOOST_AUTO_TEST_CASE( account_options_pq_memo_key_legacy_unchanged )
+{
+   graphene::protocol::account_options o;
+   o.memo_key = graphene::protocol::public_key_type();
+   o.pq_memo_key.value = graphene::protocol::pq_public_key_type(
+      1, std::vector<char>( 32, 0x42 ) );
+
+   // Legacy format: pq_memo_key emits zero bytes, so the packed output is
+   // byte-for-byte identical to an account with no pq_memo_key set.
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto packed_with = fc::raw::pack( o );
+
+      graphene::protocol::account_options without;
+      without.memo_key = graphene::protocol::public_key_type();
+      auto packed_without = fc::raw::pack( without );
+
+      BOOST_CHECK_EQUAL( packed_with.size(), packed_without.size() );
+      BOOST_CHECK_EQUAL_COLLECTIONS(
+         packed_with.begin(), packed_with.end(),
+         packed_without.begin(), packed_without.end() );
+   }
+
+   // Current format: round-trip preserves pq_memo_key.
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+      auto packed = fc::raw::pack( o );
+      auto unpacked = fc::raw::unpack< graphene::protocol::account_options >( packed );
+      BOOST_CHECK( unpacked.pq_memo_key.value );
+      BOOST_CHECK_EQUAL( unpacked.pq_memo_key.value->which(), o.pq_memo_key.value->which() );
+      BOOST_CHECK_EQUAL_COLLECTIONS(
+         unpacked.pq_memo_key.value->data().begin(), unpacked.pq_memo_key.value->data().end(),
+         o.pq_memo_key.value->data().begin(), o.pq_memo_key.value->data().end() );
+   }
+}
+
+BOOST_AUTO_TEST_CASE( account_options_pq_protected_profile_legacy_unchanged )
+{
+   graphene::protocol::account_options o;
+   o.memo_key = graphene::protocol::public_key_type();
+   o.pq_protected_profile.value = graphene::protocol::protected_profile{};
+
+   // Legacy format: pq_protected_profile emits zero bytes, so the packed output
+   // is byte-for-byte identical to an account with no pq_protected_profile set.
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
+      auto packed_with = fc::raw::pack( o );
+
+      graphene::protocol::account_options without;
+      without.memo_key = graphene::protocol::public_key_type();
+      auto packed_without = fc::raw::pack( without );
+
+      BOOST_CHECK_EQUAL( packed_with.size(), packed_without.size() );
+      BOOST_CHECK_EQUAL_COLLECTIONS(
+         packed_with.begin(), packed_with.end(),
+         packed_without.begin(), packed_without.end() );
+   }
+
+   // Current format: round-trip preserves pq_protected_profile.
+   {
+      fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+      auto packed = fc::raw::pack( o );
+      auto unpacked = fc::raw::unpack< graphene::protocol::account_options >( packed );
+      BOOST_CHECK( unpacked.pq_protected_profile.value );
+   }
+}
+
 //------------------------------------------------------------------------------
 // hello_message_legacy_prefix_is_stable: removing pq_memo_key preserves legacy bytes
 //------------------------------------------------------------------------------

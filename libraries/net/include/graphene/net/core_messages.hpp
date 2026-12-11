@@ -202,6 +202,9 @@ namespace graphene { namespace net {
     fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature > signed_signature;
     fc::sha256                 chain_id;
     fc::variant_object         user_data;
+    // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
+    // ML-DSA-87 signature over the hello message transcript (pre-P2P handshake)
+    fc::optional< std::string > pq_transcript_signature;
 
     hello_message() {}
     hello_message(const std::string& user_agent,
@@ -228,6 +231,15 @@ namespace graphene { namespace net {
   struct connection_accepted_message
   {
     static const core_message_type_enum type;
+
+    // BTS-PQ-1 Task 3.2: P2P bidirectional KEM handshake
+    // Receiver's PQ memo key (ML-KEM-1024 encapsulation key, base58)
+    fc::optional< std::string > pq_memo_key;
+    // Receiver's KEM encapsulation to initiator's key (base64)
+    fc::optional< std::string > kem_ct_to_initiator;
+    // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
+    // ML-DSA-87 signature over connection_accepted transcript
+    fc::optional< std::string > pq_transcript_signature;
 
     connection_accepted_message() {}
   };

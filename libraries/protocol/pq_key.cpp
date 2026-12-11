@@ -1,7 +1,7 @@
 #include <graphene/protocol/pq_key.hpp>
 #include <fc/crypto/base58.hpp>
 #include <fc/crypto/sha256.hpp>
-#include <fc/crypto/sha512.hpp>
+#include <fc/crypto/sha384.hpp>
 #include <fc/exception/exception.hpp>
 #include <fc/string.hpp>
 
@@ -14,7 +14,7 @@ std::string pq_public_key_type::to_string() const
    buf.push_back( _tag );
    buf.insert( buf.end(), _data.begin(), _data.end() );
    // Append SHA-384-truncated checksum
-   fc::sha256 h = fc::sha512::hash( buf.data(), buf.size() );
+   fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
    buf.insert( buf.end(), h.data(), h.data() + 4 );
    return "BTSMLD" + fc::to_base58( buf );
 }
@@ -35,11 +35,20 @@ pq_public_key_type pq_public_key_type::from_string( const std::string& s )
    
    // Verify checksum
    std::vector<char> to_hash( bin.begin(), bin.end() - 4 );
-   fc::sha256 h = fc::sha512::hash( to_hash.data(), to_hash.size() );
+   fc::sha384 h = fc::sha384::hash( to_hash.data(), to_hash.size() );
    std::vector<char> expected_checksum( h.data(), h.data() + 4 );
    FC_ASSERT( std::equal( bin.end() - 4, bin.end(), expected_checksum.begin() ), "Invalid PQ public key checksum" );
 
    return pq_public_key_type( tag, data );
+}
+
+fc::sha256 pq_public_key_type::key_id() const
+{
+   // Spec F.1: key_id = SHA-256(tag || data)
+   std::vector<char> buf;
+   buf.push_back( static_cast<char>( _tag ) );
+   buf.insert( buf.end(), _data.begin(), _data.end() );
+   return fc::sha256::hash( buf.data(), buf.size() );
 }
 
 } } // graphene::protocol

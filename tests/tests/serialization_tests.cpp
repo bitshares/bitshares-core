@@ -142,7 +142,12 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
       BOOST_CHECK( unpacked_mldsa._tag == 1 ); // tag 1
 
       // Test SLH-DSA public key (tag 2) via pq_public_key_type
-      std::vector<char> slhdsa_data( fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x44 );
+      // Wire format: [tag][parameter-set byte][key bytes]
+      //   parameter-set byte 0x00 = SLH-DSA-128s (32-byte key)
+      //   parameter-set byte 0x01 = SLH-DSA-256s (64-byte key)
+      std::vector<char> slhdsa_data;
+      slhdsa_data.push_back( 0x00 );  // parameter-set byte: SLH-DSA-128s
+      slhdsa_data.insert( slhdsa_data.end(), fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x44 );
       pq_public_key_type slhdsa_key( 2, slhdsa_data );
 
       // Raw serialization round-trip
@@ -150,6 +155,28 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
       pq_public_key_type unpacked_slhdsa = fc::raw::unpack<pq_public_key_type>( packed_slhdsa );
       BOOST_CHECK( slhdsa_key == unpacked_slhdsa );
       BOOST_CHECK( unpacked_slhdsa._tag == 2 ); // tag 2
+      BOOST_CHECK_EQUAL( unpacked_slhdsa.data().size(),
+                         1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE );
+
+      // Test SLH-DSA-256s public key (tag 2, parameter-set byte 0x01)
+      std::vector<char> slhdsa_256s_data;
+      slhdsa_256s_data.push_back( 0x01 );  // parameter-set byte: SLH-DSA-256s
+      slhdsa_256s_data.insert( slhdsa_256s_data.end(), fc::SLH_DSA_256S_PUBLIC_KEY_SIZE, 0x45 );
+      pq_public_key_type slhdsa_256s_key( 2, slhdsa_256s_data );
+
+      auto packed_256s = fc::raw::pack( slhdsa_256s_key );
+      pq_public_key_type unpacked_256s = fc::raw::unpack<pq_public_key_type>( packed_256s );
+      BOOST_CHECK( slhdsa_256s_key == unpacked_256s );
+      BOOST_CHECK( unpacked_256s._tag == 2 );
+      BOOST_CHECK_EQUAL( unpacked_256s.data().size(),
+                         1 + fc::SLH_DSA_256S_PUBLIC_KEY_SIZE );
+
+      // Test that an invalid parameter-set byte is rejected
+      std::vector<char> bad_data( 1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x42 );
+      bad_data[0] = 0x02;  // invalid parameter-set byte
+      pq_public_key_type bad_key( 2, bad_data );
+      auto packed_bad = fc::raw::pack( bad_key );
+      BOOST_CHECK_THROW( fc::raw::unpack<pq_public_key_type>( packed_bad ), fc::exception );
    }
    catch ( const fc::exception& e )
    {

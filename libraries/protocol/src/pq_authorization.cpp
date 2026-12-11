@@ -1,5 +1,8 @@
 #include <graphene/protocol/pq_authorization.hpp>
-#include <fc/crypto/sha256.hpp>
+#include <fc/crypto/sha384.hpp>
+#include <openssl/evp.h>
+#include <array>
+#include <cstring>
 
 namespace graphene { namespace protocol {
 
@@ -78,21 +81,27 @@ void pq_signature_store::add( const pq_signature_type& sig )
    _total_bytes += sig_bytes;
 }
 
-fc::sha256 pq_signature_store::hybrid_leg_digest(
-   const fc::sha256& chain_id,
-   const fc::sha256& tx_digest,
+std::array<unsigned char, 48> pq_signature_store::hybrid_leg_digest(
+   const fc::sha384& chain_id,
+   const fc::sha384& tx_digest,
    const std::vector<char>& classical_sig,
-   const fc::sha256& key_ref )
+   const fc::sha384& key_ref )
 {
-   // SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id)
-   fc::sha256::encoder enc;
-   const char* domain = "BTS-PQ-HYBRID/v1";
-   enc.write( domain, 16 );
-   enc.write( (const char*)chain_id.data(), 32 );
-   enc.write( (const char*)tx_digest.data(), 32 );
-   enc.write( classical_sig.data(), classical_sig.size() );
-   enc.write( (const char*)key_ref.data(), 32 );
-   return enc.result();
+   // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id)
+   unsigned char md[ EVP_MAX_MD_SIZE ];
+   unsigned int  md_len = 0;
+   EVP_MD_CTX* ctx = EVP_MD_CTX_new();
+   EVP_DigestInit_ex( ctx, EVP_sha384(), nullptr );
+   EVP_DigestUpdate( ctx, "BTS-PQ-HYBRID/v1", 16 );
+   EVP_DigestUpdate( ctx, chain_id.data(), fc::sha384::data_size() );
+   EVP_DigestUpdate( ctx, tx_digest.data(), fc::sha384::data_size() );
+   EVP_DigestUpdate( ctx, classical_sig.data(), classical_sig.size() );
+   EVP_DigestUpdate( ctx, key_ref.data(), fc::sha384::data_size() );
+   EVP_DigestFinal_ex( ctx, md, &md_len );
+   EVP_MD_CTX_free( ctx );
+   std::array<unsigned char, 48> out{};
+   std::memcpy( out.data(), md, md_len );
+   return out;
 }
 
 } } // graphene::protocol

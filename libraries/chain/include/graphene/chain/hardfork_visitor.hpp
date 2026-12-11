@@ -69,10 +69,9 @@ struct hardfork_visitor {
                                                 protocol::credit_deal_expired_operation >;
    using credit_deal_update_op = fc::typelist::list< protocol::credit_deal_update_operation >;
 
-   /// PQ operations available immediately (not hardfork-gated)
+   /// PQ operations gated by BTS-PQ-1 hardfork
    using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation,
-                                      protocol::unblind_to_pq_account_operation,
-                                      protocol::recovery_commitment_operation >;
+                                      protocol::unblind_to_pq_account_operation >;
 
    fc::time_point_sec now;
 
@@ -110,7 +109,7 @@ struct hardfork_visitor {
    visit() { return HARDFORK_CORE_2604_PASSED(now); }
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<pq_ops, Op>(), bool>
-   visit() { return true; }
+   visit() { return HARDFORK_BTS_PQ_1_PASSED(now); }
    /// @}
 
    /// typelist::runtime::dispatch adaptor

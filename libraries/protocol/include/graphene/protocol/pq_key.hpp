@@ -32,16 +32,34 @@ namespace fc { namespace raw {
       uint8_t tag = 0;
       s.read( (char*)&tag, 1 );
       uint32_t data_size = 0;
+      uint8_t pset = 0;
+      bool pset_prefix = false;
       switch ( tag ) {
          case 0: data_size = ::fc::ML_DSA_87_PUBLIC_KEY_SIZE; break;
          case 1: data_size = 1952; break;  // ML-DSA-65 (reserved)
-         case 2: data_size = v.data().empty() ? 32 : v.data().size(); break;  // SLH-DSA variable
+         case 2:
+            // SLH-DSA: first byte of data is the parameter-set byte
+            //   0x00 = SLH-DSA-128s (32-byte key), 0x01 = SLH-DSA-256s (64-byte key)
+            // Matches fc::raw codec for fc::slhdsa_public_key in pq_codec.hpp.
+            s.read( (char*)&pset, 1 );
+            if ( pset == 0x00 )
+               data_size = 1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE;   // 33 = [pset][32-byte key]
+            else if ( pset == 0x01 )
+               data_size = 1 + fc::SLH_DSA_256S_PUBLIC_KEY_SIZE;   // 65 = [pset][64-byte key]
+            else
+               FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
+            pset_prefix = true;
+            break;
          case 3: data_size = 32; break;  // SHA-256 key commitment
          default: FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
       }
-      FC_ASSERT( s.remaining() >= data_size, "insufficient bytes for pq_public_key_type" );
+      FC_ASSERT( s.remaining() >= data_size - (pset_prefix ? 1u : 0u),
+                 "insufficient bytes for pq_public_key_type" );
       std::vector<char> data( data_size );
-      s.read( data.data(), data_size );
+      size_t offset = 0;
+      if ( pset_prefix )
+         data[offset++] = static_cast<char>( pset );
+      s.read( data.data() + offset, data_size - offset );
       v = graphene::protocol::pq_public_key_type( tag, data );
    }
 

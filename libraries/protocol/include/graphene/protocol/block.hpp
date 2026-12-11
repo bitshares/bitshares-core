@@ -50,13 +50,18 @@ namespace graphene { namespace protocol {
       const block_id_type&       id()const;
       const fc::ecc::public_key& signee()const;
       void                       sign( const fc::ecc::private_key& signer );
-      void                       sign_pq( const fc::ecc::private_key& signer,
+      /** Sign the block with an ML-DSA-87 witness key. The PQ signature covers the
+       *  block header, the classical witness signature, and the witness PQ key id. */
+      void                       sign_pq( const fc::mldsa87_private_key& signer,
                                           const fc::sha256& chain_id,
-                                          const fc::sha256& header_digest );
+                                          const pq_public_key_type& pq_key );
       bool                       validate_signee( const fc::ecc::public_key& expected_signee )const;
+      /** Verify the block's PQ signature against the expected witness PQ key. */
       bool                       validate_pq_signee( const fc::sha256& chain_id,
-                                                    const fc::sha256& header_digest,
-                                                    const pq_signature_type& pq_sig )const;
+                                                    const pq_public_key_type& expected_pq_key )const;
+      /** Recompute the PQ signing digest over this header. */
+      fc::sha256                 pq_signing_digest( const fc::sha256& chain_id,
+                                                   const pq_public_key_type& pq_key )const;
 
       signature_type             witness_signature;
       /** Post-quantum witness signature (gated: zero bytes in legacy format). */

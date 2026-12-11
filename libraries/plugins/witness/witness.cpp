@@ -81,6 +81,12 @@ void witness_plugin::plugin_set_program_options(
           "Path to a file containing tuples of [PublicKey, WIF private key]."
           " The file has to contain exactly one tuple (i.e. private - public key pair) per line."
           " This option may be specified multiple times, thus multiple files can be provided.")
+         ("pq-private-key", bpo::value<vector<string>>()->composing()->multitoken(),
+           "Tuple of [PQ PublicKey, PQ-WIF private key] for PQ block signing (may specify multiple times)")
+         ("pq-private-key-file", bpo::value<vector<boost::filesystem::path>>()->composing()->multitoken(),
+           "Path to a file containing tuples of [PQ PublicKey, PQ-WIF private key]."
+           " The file has to contain exactly one tuple per line."
+           " This option may be specified multiple times.")
          ;
    config_file_options.add(command_line_options);
 }
@@ -113,6 +119,42 @@ void witness_plugin::add_private_key(const std::string& key_id_to_wif_pair_strin
    {
       ilog("Public Key: ${public}", ("public", key_id_to_wif_pair.first));
       _private_keys[key_id_to_wif_pair.first] = *private_key;
+   }
+}
+
+void witness_plugin::add_pq_private_key(const std::string& key_id_to_wif_pair_string)
+{
+   auto key_id_to_wif_pair = graphene::app::dejsonify<std::pair<chain::pq_public_key_type, std::string>>
+         (key_id_to_wif_pair_string, 5);
+   fc::optional<fc::mldsa87_private_key> private_key;
+   
+   // Parse the private key string (supports native FC variant format or PQ-WIF:base58data)
+   std::string key_str = key_id_to_wif_pair.second;
+   if (key_str.rfind("PQ-WIF:", 0) == 0)
+   {
+      key_str = key_str.substr(7);
+   }
+   
+   // Try to decode as variant (native format) using fc::variant
+   try
+   {
+      fc::variant v(key_str);
+      private_key = v.as<fc::mldsa87_private_key>(1);
+   }
+   catch (const fc::exception&)
+   {
+      // Ignore and fall through to error
+   }
+   
+   if (!private_key)
+   {
+      FC_THROW("Invalid PQ private key format. Expected PQ-WIF:base58data format or native FC variant.");
+   }
+
+   if (_pq_private_keys.find(key_id_to_wif_pair.first) == _pq_private_keys.end())
+   {
+      ilog("PQ Public Key: ${public}", ("public", key_id_to_wif_pair.first));
+      _pq_private_keys[key_id_to_wif_pair.first] = *private_key;
    }
 }
 
@@ -151,6 +193,38 @@ void witness_plugin::plugin_initialize(const boost::program_options::variables_m
          else
          {
             FC_THROW("Failed to load private key file from ${path}", ("path", key_id_to_wif_pair_file.string()));
+         }
+      }
+   }
+   if( options.count("pq-private-key") > 0 )
+   {
+      const std::vector<std::string> key_id_to_wif_pair_strings = options["pq-private-key"].as<std::vector<std::string>>();
+      for (const std::string& key_id_to_wif_pair_string : key_id_to_wif_pair_strings)
+      {
+         add_pq_private_key(key_id_to_wif_pair_string);
+      }
+   }
+   if (options.count("pq-private-key-file") > 0)
+   {
+      const std::vector<boost::filesystem::path> key_id_to_wif_pair_files =
+            options["pq-private-key-file"].as<std::vector<boost::filesystem::path>>();
+      for (const boost::filesystem::path& key_id_to_wif_pair_file : key_id_to_wif_pair_files)
+      {
+         if (fc::exists(key_id_to_wif_pair_file))
+         {
+            std::string file_content;
+            fc::read_file_contents(key_id_to_wif_pair_file, file_content);
+            std::istringstream file_content_as_stream(file_content);
+
+            std::string line; // key_id_to_wif_pair_string
+            while (std::getline(file_content_as_stream, line))
+            {
+               add_pq_private_key(line);
+            }
+         }
+         else
+         {
+            FC_THROW("Failed to load PQ private key file from ${path}", ("path", key_id_to_wif_pair_file.string()));
          }
       }
    }
@@ -216,9 +290,15 @@ void witness_plugin::refresh_witness_key_cache()
    {
       const chain::witness_object* wit_obj = db.find( wit_id );
       if( wit_obj )
+      {
          _witness_key_cache[wit_id] = wit_obj->signing_key;
+         _witness_pq_key_cache[wit_id] = wit_obj->pq_signing_key;
+      }
       else
+      {
          _witness_key_cache[wit_id] = fc::optional<chain::public_key_type>();
+         _witness_pq_key_cache[wit_id] = fc::optional<chain::pq_public_key_type>();
+      }
    }
 }
 
@@ -375,12 +455,38 @@ block_production_condition::block_production_condition_enum witness_plugin::mayb
    if( p2p_node() == nullptr )
       return block_production_condition::no_network;
 
-   auto block = db.generate_block(
-      scheduled_time,
-      scheduled_witness,
-      private_key_itr->second,
-      _production_skip_flags
-      );
+   // Check if witness has PQ signing key and we have the corresponding private key
+   auto pq_key_itr = _witness_pq_key_cache.find(scheduled_witness);
+   fc::optional<chain::pq_public_key_type> witness_pq_key = pq_key_itr != _witness_pq_key_cache.end() ? pq_key_itr->second : fc::optional<chain::pq_public_key_type>();
+   
+   auto pq_private_key_itr = _pq_private_keys.end();
+   if( witness_pq_key.valid() )
+   {
+      pq_private_key_itr = _pq_private_keys.find( *witness_pq_key );
+   }
+
+   chain::signed_block block;
+   if( witness_pq_key.valid() && pq_private_key_itr != _pq_private_keys.end() )
+   {
+      // Use PQ block signing (classical + PQ signatures)
+      block = db.generate_block(
+         scheduled_time,
+         scheduled_witness,
+         private_key_itr->second,
+         pq_private_key_itr->second,
+         _production_skip_flags
+         );
+   }
+   else
+   {
+      // Classical block signing only
+      block = db.generate_block(
+         scheduled_time,
+         scheduled_witness,
+         private_key_itr->second,
+         _production_skip_flags
+         );
+   }
    capture("n", block.block_num())("t", block.timestamp)("c", now)("x", block.transactions.size());
    fc::async( [this,block](){ p2p_node()->broadcast(net::block_message(block)); } );
 

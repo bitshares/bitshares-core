@@ -194,6 +194,10 @@ struct wallet_data
    string                    ws_server = "ws://localhost:8090";
    string                    ws_user;
    string                    ws_password;
+    
+   // BTS-PQ-1: Local memo store for sender-read asymmetry mitigation
+   // Maps recipient account_id + key_id to plaintext memo
+   map< pair<account_id_type, fc::sha256>, string > local_memo_store;
 };
 
 struct exported_account_keys
@@ -340,6 +344,7 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (ws_server)
             (ws_user)
             (ws_password)
+            (local_memo_store)
           )
 
 FC_REFLECT( graphene::wallet::brain_key_info,

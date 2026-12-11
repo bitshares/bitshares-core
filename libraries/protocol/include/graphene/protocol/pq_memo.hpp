@@ -10,44 +10,45 @@
 namespace graphene { namespace protocol {
 
 //------------------------------------------------------------------------------
-// BTS-PQ-1 Task 3.1: PQ Memo Format
+// BTS-PQ-1 Task 3.1: PQ Memo Format (BSIP-139, spec §5.2 and Appendix F.4)
 //
-// pq_memo_envelope: fail-closed post-quantum memo encryption envelope.
+// Canonical flat payload, byte-identical to the Python and JS SDKs:
+//   version (1 B, 0x01) ||
+//   sender ephemeral ML-KEM-1024 encapsulation key (1568 B) ||
+//   ML-KEM-1024 ciphertext encapsulated to the recipient (1568 B) ||
+//   AES-256-GCM nonce (12 B) ||
+//   AES-256-GCM ciphertext || 16-byte tag
 //
-// Wire layout:
-//   version (1 byte) || recipient_key_id (32 B) || sender_key_id (32 B) ||
-//   KEM_ct (1568 B) || nonce (12 B) || AEAD_ct (variable)
+// Key derivation:
+//   context = SHA-384("BTS-PQ-memo-v1" [ || "-hybrid" ] ||
+//                     sender_ek || recipient_ek || kem_ct)
+//   key     = HKDF-SHA-384(ikm = shared_secret, salt = "", info = context, L = 32)
 //
-// Encryption:
-//   1. Generate ephemeral ML-KEM-1024 keypair
-//   2. Encapsulate to recipient's ML-KEM encapsulation key -> shared secret
-//   3. Derive AES-256-GCM key: SHA-384(shared_secret || "BTS-PQ-MEMO/v1")[0:32]
-//   4. Encrypt memo with AES-256-GCM (nonce 12 B, tag 16 B)
-//   5. Pack envelope
-//
-// Decryption:
-//   1. Decapsulate KEM_ct with recipient's ML-KEM decapsulation key -> shared secret
-//   2. Derive same AES key, decrypt AEAD_ct -> plaintext
-//   3. Fail-closed: any error throws exception, never falls back to classical
+// The GCM plaintext is SHA-256(message)[0:4] || message. The checksum is
+// authenticated by GCM, not appended as a malleable MAC.
 //------------------------------------------------------------------------------
 struct pq_memo_envelope
 {
    static constexpr uint8_t version = 1;
 
-   uint8_t  version_byte = version;   // always 1
-   fc::sha256 recipient_key_id;       // SHA-256(recipient PQ public key)
-   fc::sha256 sender_key_id;          // SHA-256(sender PQ public key)
-   std::vector<char> kem_ct;          // ML-KEM-1024 ciphertext (1568 B)
-   std::array<unsigned char, 12> nonce; // AES-256-GCM nonce
-   std::vector<char> aead_ct;         // AES-256-GCM ciphertext + tag
+   uint8_t  version_byte = version;      // always 1
+   std::vector<char> sender_ek;          // ephemeral ML-KEM-1024 EK (1568 B)
+   std::vector<char> kem_ct;             // ML-KEM-1024 ciphertext (1568 B)
+   std::array<unsigned char, 12> nonce;  // AES-256-GCM nonce
+   std::vector<char> aead_ct;            // ciphertext + 16-byte tag
 
    pq_memo_envelope() = default;
+
+   /// Serialize to the canonical flat payload shared with the JS/Python SDKs.
+   std::vector<char> serialize() const;
+
+   /// Parse a canonical flat payload. Throws on any size or version error.
+   static pq_memo_envelope parse( const std::vector<char>& payload );
 
    bool operator==( const pq_memo_envelope& o ) const
    {
       return version_byte == o.version_byte &&
-             recipient_key_id == o.recipient_key_id &&
-             sender_key_id == o.sender_key_id &&
+             sender_ek == o.sender_ek &&
              kem_ct == o.kem_ct &&
              nonce == o.nonce &&
              aead_ct == o.aead_ct;
@@ -56,24 +57,25 @@ struct pq_memo_envelope
 };
 
 // Encrypt a memo for a recipient with an ML-KEM encapsulation key.
-// Returns a pq_memo_envelope that only the recipient can decrypt.
+// The sender ephemeral key pair is generated inside this function.
 // Fail-closed: throws fc::exception on any encryption failure.
 pq_memo_envelope pq_memo_encrypt(
    const fc::mlkem_encapsulation_key& recipient_ek,
-   const fc::ecc::public_key& sender_pq_key,
-   const std::vector<char>& plaintext );
+   const std::vector<char>& plaintext,
+   bool hybrid = false );
 
 // Decrypt a PQ memo envelope with an ML-KEM decapsulation key.
-// Returns the plaintext. Fail-closed: throws fc::exception on any failure
-// (wrong key, corrupted ciphertext, etc.). Never falls back to classical.
+// `recipient_ek` is the recipient's own encapsulation key; it is bound into the
+// KDF context. Returns the plaintext. Fail-closed: throws fc::exception on any
+// failure (wrong key, corrupted ciphertext, checksum mismatch). Never falls
+// back to classical encryption.
 std::vector<char> pq_memo_decrypt(
    const fc::mlkem_decapsulation_key& dk,
-   const pq_memo_envelope& envelope );
+   const fc::mlkem_encapsulation_key& recipient_ek,
+   const pq_memo_envelope& envelope,
+   bool hybrid = false );
 
-// Compute key_id = SHA-256(public key bytes)
-fc::sha256 pq_key_id( const std::vector<char>& public_key_bytes );
+// Compute key_id = SHA-256(tag || public key bytes) for a PQ public key.
+fc::sha256 pq_key_id( const pq_public_key_type& key );
 
-} } // graphene::protocol
-
-FC_REFLECT( graphene::protocol::pq_memo_envelope,
-   (version_byte)(recipient_key_id)(sender_key_id)(kem_ct)(nonce)(aead_ct) )
+} } // namespace graphene::protocol

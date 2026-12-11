@@ -245,6 +245,10 @@ namespace graphene { namespace protocol {
       // operation is refused.
       bool migrate_address_auths = false;
 
+      /// Replacement public keys (with preserved weights) that replace
+      /// address_auths when migrate_address_auths is true.
+      std::vector< std::pair< public_key_type, weight_type > > address_keys;
+
       account_id_type fee_payer()const { return account; }
       void       validate()const;
       share_type calculate_fee( const fee_params_t& k )const;
@@ -411,7 +415,7 @@ FC_REFLECT( graphene::protocol::account_update_operation,
           )
 
 FC_REFLECT( graphene::protocol::account_migrate_pq_operation,
-            (fee)(account)(owner)(active)(new_memo_key)(migrate_address_auths)
+            (fee)(account)(owner)(active)(new_memo_key)(migrate_address_auths)(address_keys)
           )
 
 FC_REFLECT( graphene::protocol::account_migrate_pq_operation::fee_params_t, (fee)(price_per_kbyte) )

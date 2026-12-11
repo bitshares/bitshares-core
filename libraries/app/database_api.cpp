@@ -2649,6 +2649,12 @@ bool database_api::verify_account_authority( const string& account_name_or_id,
    return my->verify_account_authority( account_name_or_id, signers );
 }
 
+bool database_api::verify_account_authority_pq( const string& account_name_or_id,
+                                                const flat_set<protocol::pq_public_key_type>& signers )const
+{
+   return my->verify_account_authority_pq( account_name_or_id, signers );
+}
+
 bool database_api_impl::verify_account_authority( const string& account_name_or_id,
       const flat_set<public_key_type>& keys )const
 {
@@ -2673,6 +2679,46 @@ bool database_api_impl::verify_account_authority( const string& account_name_or_
    }
 
    return true;
+}
+
+bool database_api_impl::verify_account_authority_pq( const string& account_name_or_id,
+                                                     const flat_set<protocol::pq_public_key_type>& signers )const
+{
+   // Create a dummy transfer operation from the account
+   transfer_operation op;
+   op.from = get_account_from_string(account_name_or_id)->get_id();
+   std::vector<operation> ops;
+   ops.emplace_back(op);
+
+   // Use the PQ-aware verify_authority with the PQ signatures
+   // We need to construct a pq_signature_store from the signers
+   // For now, we create a minimal verification that checks if the PQ keys
+   // have sufficient weight in the authority
+   const auto* acnt = get_account_from_string(account_name_or_id);
+   const authority* auth = &acnt->active;
+
+   uint32_t total_weight = 0;
+   for( const auto& k : auth->pq_key_auths.value )
+   {
+      if( signers.find( k.first ) != signers.end() )
+      {
+         total_weight += k.second;
+         if( total_weight >= auth->weight_threshold )
+            return true;
+      }
+   }
+   const authority* owner = &acnt->owner;
+   total_weight = 0;
+   for( const auto& k : owner->pq_key_auths.value )
+   {
+      if( signers.find( k.first ) != signers.end() )
+      {
+         total_weight += k.second;
+         if( total_weight >= owner->weight_threshold )
+            return true;
+      }
+   }
+   return false;
 }
 
 processed_transaction database_api::validate_transaction( const signed_transaction& trx )const

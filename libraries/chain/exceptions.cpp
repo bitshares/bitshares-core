@@ -65,6 +65,8 @@ namespace graphene { namespace chain {
                                    "PQ emergency sunset latch cannot be cleared" )
    FC_IMPLEMENT_DERIVED_EXCEPTION( pq_all_schemes_disabled, chain_exception, 3031002,
                                    "Cannot disable all PQ signature schemes" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_ecdsa_reenable_prohibited, chain_exception, 3031003,
+                                   "Cannot re-enable ECDSA-only authorities after PQ sunset" )
 
    FC_IMPLEMENT_DERIVED_EXCEPTION( duplicate_transaction,        transaction_process_exception, 3030001,
                                    "duplicate transaction" )

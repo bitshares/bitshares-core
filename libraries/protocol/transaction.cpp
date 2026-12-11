@@ -32,6 +32,7 @@
 
 #include <cstring>
 #include <fc/crypto/hybrid.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/io/raw.hpp>
 
 namespace graphene { namespace protocol {
@@ -213,14 +214,53 @@ struct sign_state
             }
 
          for( const auto& k : auth.pq_key_auths.value )
-            if( _pq_sigs )
+            if( _pq_sigs && _tx_digest.data()[0] != 0 )
             {
-               fc::sha256 key_ref = fc::sha256::hash( k.first.data().data(), k.first.data().size() );
-               if( _pq_sigs->has_key_ref( key_ref ) )
+               fc::sha256 key_ref = k.first.key_id();
+               const pq_signature_type* pq_sig = _pq_sigs->find_signature( key_ref );
+               if( !pq_sig ) continue;
+
+               uint8_t tag = pq_sig->which();
+               const std::vector<char>& sig = pq_sig->sig();
+
+               switch( tag )
                {
-                  total_weight += k.second;
-                  if( total_weight >= auth.weight_threshold )
-                     return true;
+                  case 0: // ML-DSA-87
+                  {
+                     if( sig.size() != fc::ML_DSA_87_SIGNATURE_SIZE ) break;
+                     fc::mldsa87_public_key pk( k.first.data() );
+                     fc::verify_result result = fc::pq_dual_verify(
+                        pk,
+                        std::vector<char>( _tx_digest.data(), _tx_digest.data() + 32 ),
+                        sig );
+                     if( result.verified() )
+                     {
+                        total_weight += k.second;
+                        if( total_weight >= auth.weight_threshold ) return true;
+                     }
+                     break;
+                  }
+                  case 1: // ML-DSA-65 (reserved, never accept)
+                     break;
+                  case 2: // SLH-DSA (agility slot, not used for account authority keys yet)
+                     break;
+                  case 3: // Hybrid: [65-byte compact sig][4627-byte ML-DSA sig]
+                  {
+                     if( sig.size() != fc::HYBRID_SIGNATURE_SIZE ) break;
+                     fc::hybrid_signature hyb( sig );
+                     fc::mldsa87_public_key pk( k.first.data() );
+                     fc::verify_result result = fc::pq_dual_verify(
+                        pk,
+                        std::vector<char>( _tx_digest.data(), _tx_digest.data() + 32 ),
+                        hyb.mldsa87_signature() );
+                     if( result.verified() )
+                     {
+                        total_weight += k.second;
+                        if( total_weight >= auth.weight_threshold ) return true;
+                     }
+                     break;
+                  }
+                  default: break; // unknown tag
                }
             }
 
@@ -267,13 +307,15 @@ struct sign_state
                   bool allow_owner,
                   uint32_t max_recursion_depth = GRAPHENE_MAX_SIG_CHECK_DEPTH,
                   const flat_set<public_key_type>& keys = empty_keyset,
-                  const pq_signature_store* pq_sigs = nullptr )
+                  const pq_signature_store* pq_sigs = nullptr,
+                  const fc::sha256& tx_digest = fc::sha256() )
       :  get_active(active),
          get_owner(owner),
          allow_non_immediate_owner(allow_owner),
          max_recursion(max_recursion_depth),
          available_keys(keys),
-         _pq_sigs(pq_sigs)
+         _pq_sigs(pq_sigs),
+         _tx_digest(tx_digest)
       {
          for( const auto& key : sigs )
             provided_signatures[ key ] = false;
@@ -287,6 +329,7 @@ struct sign_state
       const uint32_t                   max_recursion;
       const flat_set<public_key_type>& available_keys;
       const pq_signature_store*        _pq_sigs;
+      const fc::sha256&                  _tx_digest;
 
       flat_map<public_key_type,bool>   provided_signatures;
       flat_set<account_id_type>        approved_by;
@@ -303,7 +346,8 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
                        bool  allow_committee,
                        const flat_set<account_id_type>& active_aprovals,
                        const flat_set<account_id_type>& owner_approvals,
-                       const pq_signature_store* pq_sigs )
+                       const pq_signature_store* pq_sigs,
+                       const fc::sha256& tx_digest )
 {
    rejected_predicate_map rejected_custom_auths;
    try {
@@ -311,7 +355,7 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
    flat_set<account_id_type> required_owner;
    vector<authority> other;
 
-   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs );
+   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs, tx_digest );
    for( auto& id : active_aprovals )
       s.approved_by.insert( id );
    for( auto& id : owner_approvals )
@@ -509,10 +553,15 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
                                            uint32_t max_recursion,
                                            const pq_signature_store* pq_sigs )const
 { try {
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, chain_id );
+   fc::raw::pack( enc, *this );
+   fc::sha256 tx_digest = enc.result();
+
    graphene::protocol::verify_authority( operations, get_signature_keys( chain_id ), get_active, get_owner,
                                          get_custom, allow_non_immediate_owner,
                                          ignore_custom_operation_required_auths, max_recursion, false,
-                                         flat_set<account_id_type>(), flat_set<account_id_type>(), pq_sigs );
+                                         flat_set<account_id_type>(), flat_set<account_id_type>(), pq_sigs, tx_digest );
 } FC_CAPTURE_AND_RETHROW( (*this) ) }
 
 } } // graphene::protocol

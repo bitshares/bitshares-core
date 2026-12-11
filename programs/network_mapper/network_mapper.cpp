@@ -46,7 +46,7 @@ public:
     graphene::net::hello_message hello("network_mapper",
                                   GRAPHENE_NET_PROTOCOL_VERSION,
                                   fc::ip::address(), 0, 0,
-                                  my_node_id,
+                                  my_node_id.serialize(),
                                   signature,
                                   chain_id,
                                   fc::variant_object());
@@ -215,6 +215,7 @@ int main(int argc, char** argv)
 
   fc::ecc::private_key my_node_key = fc::ecc::private_key::generate();
   auto my_node_id = my_node_key.get_public_key();
+  const auto my_node_id_data = my_node_id.serialize();
   std::map<graphene::net::node_id_t, graphene::net::address_info> address_info_by_node_id;
   std::map<graphene::net::node_id_t, std::vector<graphene::net::address_info> > connections_by_node_id;
   std::map<fc::ip::endpoint, graphene::net::node_id_t> node_id_by_endpoint;
@@ -238,10 +239,10 @@ int main(int argc, char** argv)
           node_id_by_endpoint[probe->_remote] = probe->_node_id;
   };
 
-  const auto& update_info_by_address_info = [ &address_info_by_node_id, &my_node_id, &nodes_already_visited,
+  const auto& update_info_by_address_info = [ &address_info_by_node_id, &my_node_id, &my_node_id_data, &nodes_already_visited,
                  &nodes_to_visit_set, &nodes_to_visit ] ( const graphene::net::address_info& info )
   {
-             if( info.node_id == graphene::net::node_id_t(my_node_id) ) // We should not be in the list, be defensive
+             if( info.node_id == graphene::net::node_id_t(my_node_id_data) ) // We should not be in the list, be defensive
                 return;
              if (nodes_already_visited.find(info.remote_endpoint) == nodes_already_visited.end() &&
                  nodes_to_visit_set.find(info.remote_endpoint) == nodes_to_visit_set.end())
@@ -372,7 +373,7 @@ int main(int argc, char** argv)
   constexpr uint16_t pair_depth = 2;
   for (auto& node_and_connections : connections_by_node_id)
     for (const graphene::net::address_info& this_connection : node_and_connections.second)
-      if( this_connection.node_id != graphene::net::node_id_t(my_node_id) ) // We should not be in the list,
+      if( this_connection.node_id != graphene::net::node_id_t(my_node_id_data) ) // We should not be in the list,
                                                                             // just be defensive here
         dot_stream << "  \"" << fc::variant( node_and_connections.first, pair_depth ).as_string()
                    << "\" -- \"" << fc::variant( this_connection.node_id, 1 ).as_string() << "\";\n";

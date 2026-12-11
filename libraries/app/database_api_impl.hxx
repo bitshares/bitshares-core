@@ -192,6 +192,8 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       bool verify_authority( const signed_transaction& trx )const;
       bool verify_account_authority( const string& account_name_or_id,
                                      const flat_set<public_key_type>& signers )const;
+      bool verify_account_authority_pq( const string& account_name_or_id,
+                                        const flat_set<protocol::pq_public_key_type>& signers )const;
       processed_transaction validate_transaction( const signed_transaction& trx )const;
       vector< fc::variant > get_required_fees( const vector<operation>& ops,
                                                const std::string& asset_id_or_symbol )const;

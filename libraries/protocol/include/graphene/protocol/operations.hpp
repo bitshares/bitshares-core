@@ -132,8 +132,7 @@ namespace graphene { namespace protocol {
             /* 76 */ credit_deal_update_operation,
             /* 77 */ limit_order_update_operation,
             /* 78 */ unblind_to_pq_account_operation,
-            /* 79 */ account_migrate_pq_operation,
-            /* 80 */ recovery_commitment_operation
+            /* 79 */ account_migrate_pq_operation
          >;
 
    /**

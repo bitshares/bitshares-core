@@ -1,76 +1,149 @@
 #include <graphene/protocol/pq_memo.hpp>
+#include <fc/crypto/hybrid.hpp>
+#include <fc/crypto/mlkem.hpp>
+#include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/sha384.hpp>
 #include <fc/exception/exception.hpp>
-#include <fc/io/raw.hpp>
 #include <openssl/evp.h>
-#include <openssl/rand.h>
 #include <cstring>
-#include <sstream>
+#include <algorithm>
 
 namespace graphene { namespace protocol {
+
+namespace {
+
+constexpr size_t SENDER_EK_LEN = fc::ML_KEM_1024_ENCAP_KEY_SIZE;      // 1568
+constexpr size_t KEM_CT_LEN    = fc::ML_KEM_1024_CIPHERTEXT_SIZE;     // 1568
+constexpr size_t NONCE_LEN     = 12;
+constexpr size_t TAG_LEN       = 16;
+constexpr size_t CHECKSUM_LEN  = 4;
+
+// Domain-separated context: SHA-384("BTS-PQ-memo-v1"[||"-hybrid"] ||
+// sender_ek || recipient_ek || kem_ct). Matches the Python and JS SDKs.
+std::vector<char> memo_context( const std::vector<char>& sender_ek,
+                                const std::vector<char>& recipient_ek,
+                                const std::vector<char>& kem_ct,
+                                bool hybrid )
+{
+   static const char base[] = "BTS-PQ-memo-v1";
+   static const char hyb[]  = "BTS-PQ-memo-v1-hybrid";
+   static const char pq[]   = "BTS-PQ-memo-v1-pq";
+   const char* ctx = hybrid ? hyb : pq;
+   const size_t ctx_len = hybrid ? sizeof(hyb) - 1 : sizeof(pq) - 1;
+
+   EVP_MD_CTX* md = EVP_MD_CTX_new();
+   if( !md )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo: cannot create context digest" );
+   unsigned char out[48];
+   unsigned int out_len = 0;
+   bool ok = EVP_DigestInit_ex( md, EVP_sha384(), nullptr ) == 1;
+   ok = ok && EVP_DigestUpdate( md, ctx, ctx_len ) == 1;
+   ok = ok && EVP_DigestUpdate( md, sender_ek.data(), sender_ek.size() ) == 1;
+   ok = ok && EVP_DigestUpdate( md, recipient_ek.data(), recipient_ek.size() ) == 1;
+   ok = ok && EVP_DigestUpdate( md, kem_ct.data(), kem_ct.size() ) == 1;
+   ok = ok && EVP_DigestFinal_ex( md, out, &out_len ) == 1;
+   EVP_MD_CTX_free( md );
+   if( !ok || out_len != sizeof(out) )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo: context digest failed" );
+   return std::vector<char>( reinterpret_cast<char*>( out ),
+                             reinterpret_cast<char*>( out ) + out_len );
+}
+
+std::array<unsigned char, 32> derive_memo_key( const std::array<unsigned char, 32>& ss,
+                                               const std::vector<char>& context )
+{
+   std::vector<char> ikm( ss.begin(), ss.end() );
+   // HKDF-SHA-384 with empty salt and the domain-separated context as info.
+   auto key = fc::hybrid_sp800_56c_combine( /*classical=*/{}, ikm, context, 32 );
+   if( key.size() != 32 )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo: unexpected derived key length" );
+   std::array<unsigned char, 32> out;
+   std::memcpy( out.data(), key.data(), 32 );
+   return out;
+}
+
+} // namespace
+
+//------------------------------------------------------------------------------
+// pq_memo_envelope: canonical flat serialization
+//------------------------------------------------------------------------------
+std::vector<char> pq_memo_envelope::serialize() const
+{
+   std::vector<char> out;
+   out.reserve( 1 + sender_ek.size() + kem_ct.size() + NONCE_LEN + aead_ct.size() );
+   out.push_back( static_cast<char>( version_byte ) );
+   out.insert( out.end(), sender_ek.begin(), sender_ek.end() );
+   out.insert( out.end(), kem_ct.begin(), kem_ct.end() );
+   out.insert( out.end(), nonce.begin(), nonce.end() );
+   out.insert( out.end(), aead_ct.begin(), aead_ct.end() );
+   return out;
+}
+
+pq_memo_envelope pq_memo_envelope::parse( const std::vector<char>& payload )
+{
+   const size_t minimum = 1 + SENDER_EK_LEN + KEM_CT_LEN + NONCE_LEN + TAG_LEN;
+   if( payload.size() < minimum )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo: payload too short" );
+
+   pq_memo_envelope env;
+   size_t pos = 0;
+   env.version_byte = static_cast<uint8_t>( payload[pos++] );
+   if( env.version_byte != version )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo: unsupported envelope version" );
+
+   env.sender_ek.assign( payload.begin() + pos, payload.begin() + pos + SENDER_EK_LEN );
+   pos += SENDER_EK_LEN;
+   env.kem_ct.assign( payload.begin() + pos, payload.begin() + pos + KEM_CT_LEN );
+   pos += KEM_CT_LEN;
+   std::memcpy( env.nonce.data(), payload.data() + pos, NONCE_LEN );
+   pos += NONCE_LEN;
+   env.aead_ct.assign( payload.begin() + pos, payload.end() );
+   return env;
+}
 
 //------------------------------------------------------------------------------
 // pq_memo_encrypt
 //------------------------------------------------------------------------------
 pq_memo_envelope pq_memo_encrypt(
    const fc::mlkem_encapsulation_key& recipient_ek,
-   const fc::ecc::public_key& sender_pq_key,
-   const std::vector<char>& plaintext )
+   const std::vector<char>& plaintext,
+   bool hybrid )
 {
-   // 1. Generate ephemeral ML-KEM-1024 keypair
+   // 1. Generate the sender ephemeral ML-KEM-1024 key pair.
    auto kp = fc::mlkem1024_keypair();
+   const auto& sender_ek = kp.first.data();
+   if( sender_ek.size() != SENDER_EK_LEN )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: invalid sender encapsulation key size" );
 
-   // 2. Encapsulate to recipient's ML-KEM encapsulation key -> shared secret
+   // 2. Encapsulate to the recipient -> shared secret + ciphertext.
    auto encaps = fc::mlkem1024_encaps( recipient_ek );
-   if( encaps.ciphertext.size() != fc::ML_KEM_1024_CIPHERTEXT_SIZE )
+   if( encaps.ciphertext.size() != KEM_CT_LEN )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: invalid KEM ciphertext size" );
    if( encaps.shared_secret.size() != fc::ML_KEM_1024_SHARED_SECRET_SIZE )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: invalid shared secret size" );
 
-   // 3. Derive AES-256-GCM key: SHA-384(shared_secret || "BTS-PQ-MEMO/v1")[0:32]
-   unsigned char kdf_input[ fc::ML_KEM_1024_SHARED_SECRET_SIZE + 16 ];
-   std::memcpy( kdf_input, encaps.shared_secret.data(), fc::ML_KEM_1024_SHARED_SECRET_SIZE );
-   std::memcpy( kdf_input + fc::ML_KEM_1024_SHARED_SECRET_SIZE, "BTS-PQ-MEMO/v1", 16 );
+   // 3. Derive the AES-256-GCM key with HKDF-SHA-384 and a bound context.
+   auto context = memo_context( sender_ek, recipient_ek.data(), encaps.ciphertext, hybrid );
+   auto aes_key = derive_memo_key( encaps.shared_secret, context );
 
-   unsigned char derived_key[ 48 ];   // SHA-384 output; AES key is the first 32 bytes
-   unsigned int derived_key_len = 0;
-   EVP_MD_CTX* kdf_ctx = EVP_MD_CTX_new();
-   if( !kdf_ctx )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: cannot create KDF context" );
-   if( EVP_DigestInit_ex( kdf_ctx, EVP_sha384(), nullptr ) != 1 )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: KDF init failed" );
-   if( EVP_DigestUpdate( kdf_ctx, kdf_input, sizeof(kdf_input) ) != 1 )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: KDF update failed" );
-   if( EVP_DigestFinal_ex( kdf_ctx, derived_key, &derived_key_len ) != 1 )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: KDF final failed" );
-   EVP_MD_CTX_free( kdf_ctx );
-   if( derived_key_len != sizeof( derived_key ) )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: unexpected KDF output length" );
+   // 4. Plaintext = SHA-256(message)[0:4] || message.
+   fc::sha256 checksum = fc::sha256::hash( plaintext.data(), plaintext.size() );
+   std::vector<char> gcm_plain( checksum.data(), checksum.data() + CHECKSUM_LEN );
+   gcm_plain.insert( gcm_plain.end(), plaintext.begin(), plaintext.end() );
 
-   std::array<unsigned char, 32> aes_key;
-   std::memcpy( aes_key.data(), derived_key, aes_key.size() );
-
-   // 4. Encrypt memo with AES-256-GCM
-   fc::aes_gcm_sealed_box box = fc::aes_256_gcm_seal( aes_key, plaintext );
-   if( box.nonce.size() != 12 || box.tag.size() != 16 )
+   // 5. Encrypt with AES-256-GCM.
+   fc::aes_gcm_sealed_box box = fc::aes_256_gcm_seal( aes_key, gcm_plain );
+   if( box.nonce.size() != NONCE_LEN || box.tag.size() != TAG_LEN )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_encrypt: invalid AES-GCM output" );
-
-   // 5. Compute key IDs
-   const auto& sender_pk_data = sender_pq_key.serialize();
-   std::vector<char> sender_pk_bytes( sender_pk_data.begin(), sender_pk_data.end() );
-   fc::sha256 sender_id = pq_key_id( sender_pk_bytes );
-   // Recipient key ID = SHA-256 of encapsulation key bytes
-   fc::sha256 recipient_id = pq_key_id( recipient_ek.data() );
 
    pq_memo_envelope env;
    env.version_byte = pq_memo_envelope::version;
-   env.recipient_key_id = recipient_id;
-   env.sender_key_id = sender_id;
+   env.sender_ek = sender_ek;
    env.kem_ct = std::move( encaps.ciphertext );
-   std::memcpy( env.nonce.data(), box.nonce.data(), 12 );
-   env.aead_ct = box.ciphertext;
+   std::memcpy( env.nonce.data(), box.nonce.data(), NONCE_LEN );
+   env.aead_ct = std::move( box.ciphertext );
    env.aead_ct.insert( env.aead_ct.end(), box.tag.begin(), box.tag.end() );
-
    return env;
 }
 
@@ -79,64 +152,52 @@ pq_memo_envelope pq_memo_encrypt(
 //------------------------------------------------------------------------------
 std::vector<char> pq_memo_decrypt(
    const fc::mlkem_decapsulation_key& dk,
-   const pq_memo_envelope& envelope )
+   const fc::mlkem_encapsulation_key& recipient_ek,
+   const pq_memo_envelope& envelope,
+   bool hybrid )
 {
-   // Verify version
    if( envelope.version_byte != pq_memo_envelope::version )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: unsupported envelope version" );
-
-   // Verify KEM ciphertext size
-   if( envelope.kem_ct.size() != fc::ML_KEM_1024_CIPHERTEXT_SIZE )
+   if( envelope.kem_ct.size() != KEM_CT_LEN )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: invalid KEM ciphertext size" );
-
-   // 1. Decapsulate KEM ciphertext -> shared secret
-   std::array<unsigned char, 32> shared_secret = fc::mlkem1024_decaps( dk, envelope.kem_ct );
-
-   // 2. Derive same AES key: SHA-384(shared_secret || "BTS-PQ-MEMO/v1")[0:32]
-   unsigned char kdf_input[ fc::ML_KEM_1024_SHARED_SECRET_SIZE + 16 ];
-   std::memcpy( kdf_input, shared_secret.data(), fc::ML_KEM_1024_SHARED_SECRET_SIZE );
-   std::memcpy( kdf_input + fc::ML_KEM_1024_SHARED_SECRET_SIZE, "BTS-PQ-MEMO/v1", 16 );
-
-   unsigned char derived_key[ 48 ];   // SHA-384 output; AES key is the first 32 bytes
-   unsigned int derived_key_len = 0;
-   EVP_MD_CTX* kdf_ctx = EVP_MD_CTX_new();
-   if( !kdf_ctx )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: cannot create KDF context" );
-   if( EVP_DigestInit_ex( kdf_ctx, EVP_sha384(), nullptr ) != 1 )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: KDF init failed" );
-   if( EVP_DigestUpdate( kdf_ctx, kdf_input, sizeof(kdf_input) ) != 1 )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: KDF update failed" );
-   if( EVP_DigestFinal_ex( kdf_ctx, derived_key, &derived_key_len ) != 1 )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: KDF final failed" );
-   EVP_MD_CTX_free( kdf_ctx );
-   if( derived_key_len != sizeof( derived_key ) )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: unexpected KDF output length" );
-
-   std::array<unsigned char, 32> aes_key;
-   std::memcpy( aes_key.data(), derived_key, aes_key.size() );
-
-   // 3. Split AEAD ciphertext into ciphertext + tag
-   if( envelope.aead_ct.size() < 16 )
+   if( envelope.sender_ek.size() != SENDER_EK_LEN )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: invalid sender key size" );
+   if( envelope.aead_ct.size() < TAG_LEN )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: AEAD ciphertext too short" );
-   std::vector<char> ct( envelope.aead_ct.begin(),
-                         envelope.aead_ct.end() - 16 );
-   std::vector<char> tag( envelope.aead_ct.end() - 16, envelope.aead_ct.end() );
 
-   // 4. Decrypt with AES-256-GCM (fail-closed: throws on authentication failure)
+   // 1. Decapsulate -> shared secret.
+   auto shared_secret = fc::mlkem1024_decaps( dk, envelope.kem_ct );
+
+   // 2. Derive the same AES key from the bound context.
+   auto context = memo_context( envelope.sender_ek, recipient_ek.data(),
+                                envelope.kem_ct, hybrid );
+   auto aes_key = derive_memo_key( shared_secret, context );
+
+   // 3. Split ciphertext and tag, then decrypt (throws on authentication failure).
    fc::aes_gcm_sealed_box box;
    box.nonce.assign( envelope.nonce.begin(), envelope.nonce.end() );
-   box.ciphertext = std::move( ct );
-   box.tag = std::move( tag );
+   box.ciphertext.assign( envelope.aead_ct.begin(), envelope.aead_ct.end() - TAG_LEN );
+   box.tag.assign( envelope.aead_ct.end() - TAG_LEN, envelope.aead_ct.end() );
 
-   return fc::aes_256_gcm_open( aes_key, box );
+   std::vector<char> gcm_plain = fc::aes_256_gcm_open( aes_key, box );
+   if( gcm_plain.size() < CHECKSUM_LEN )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: plaintext too short" );
+
+   // 4. Verify the authenticated checksum.
+   std::vector<char> message( gcm_plain.begin() + CHECKSUM_LEN, gcm_plain.end() );
+   fc::sha256 expected = fc::sha256::hash( message.data(), message.size() );
+   if( !std::equal( gcm_plain.begin(), gcm_plain.begin() + CHECKSUM_LEN, expected.data() ) )
+      FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: checksum verification failure" );
+
+   return message;
 }
 
 //------------------------------------------------------------------------------
 // pq_key_id
 //------------------------------------------------------------------------------
-fc::sha256 pq_key_id( const std::vector<char>& public_key_bytes )
+fc::sha256 pq_key_id( const pq_public_key_type& key )
 {
-   return fc::sha256::hash( public_key_bytes.data(), public_key_bytes.size() );
+   return key.key_id();
 }
 
-} } // graphene::protocol
+} } // namespace graphene::protocol

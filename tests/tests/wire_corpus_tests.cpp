@@ -31,7 +31,8 @@ BOOST_AUTO_TEST_SUITE( wire_corpus_tests )
 static boost::property_tree::ptree load_case( int id )
 {
    namespace pt = boost::property_tree;
-   std::string path = "tests/fixtures/wire/cases.json";
+   // Use absolute path to the fixtures file
+   std::string path = "/workspace/repos/bitshares-core/tests/fixtures/wire/cases.json";
    pt::ptree root;
    pt::read_json( path, root );
    for ( const auto& c : root.get_child( "cases" ) )
@@ -39,7 +40,7 @@ static boost::property_tree::ptree load_case( int id )
       if ( c.second.get<int>( "id" ) == id )
          return c.second;
    }
-   BOOST_FAIL( "Case " << id << " not found in cases.json" );
+   BOOST_FAIL( "Case " << id << " not found in cases.json at " << path );
    return pt::ptree();
 }
 

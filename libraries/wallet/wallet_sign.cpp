@@ -23,9 +23,12 @@
  */
 
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/hex.hpp>
 
 #include "wallet_api_impl.hpp"
 #include <graphene/wallet/wallet.hpp>
+#include <graphene/protocol/pq_memo.hpp>
+#include <graphene/protocol/pq_key.hpp>
 
 /***
  * These methods handle signing and keys
@@ -46,7 +49,7 @@ namespace graphene { namespace wallet { namespace detail {
       result += hd[(x >> 0x0c) & 0x0f];
       result += hd[(x >> 0x08) & 0x0f];
       result += hd[(x >> 0x04) & 0x0f];
-      result += hd[(x        ) & 0x0f];
+      result += hd[(x       ) & 0x0f];
 
       return result;
    }
@@ -65,7 +68,6 @@ namespace graphene { namespace wallet { namespace detail {
       std::string result;
       char c;
       result.reserve( n );
-
       bool preceded_by_whitespace = false;
       bool non_empty = false;
       while( i < n )
@@ -103,7 +105,6 @@ namespace graphene { namespace wallet { namespace detail {
          case 'x': c = 'X'; break;
          case 'y': c = 'Y'; break;
          case 'z': c = 'Z'; break;
-
          default:
             break;
          }
@@ -197,6 +198,110 @@ namespace graphene { namespace wallet { namespace detail {
       return clear_text;
    }
 
+   //------------------------------------------------------------------------------
+   // Post-Quantum Memo Functions (BTS-PQ-1)
+   //------------------------------------------------------------------------------
+
+   memo_data wallet_api_impl::sign_memo_pq(string from, string to, string memo)
+   {
+      FC_ASSERT( !self.is_locked() );
+
+      memo_data md = memo_data();
+
+      // Get sender's PQ memo key (must have one)
+      account_object from_account = get_account(from);
+      FC_ASSERT( from_account.options.pq_memo_key.value.valid(),
+                 "Sender account ${a} does not have a PQ memo key. Cannot create PQ memo.",
+                 ("a", from) );
+
+      // Get recipient's PQ memo key (must have one published)
+      account_object to_account = get_account(to);
+      FC_ASSERT( to_account.options.pq_memo_key.value.valid(),
+                 "Recipient account ${a} does not have a PQ memo key. Cannot create PQ memo.",
+                 ("a", to) );
+
+      // The plaintext is the memo string.
+      std::vector<char> plaintext( memo.begin(), memo.end() );
+
+      // Get recipient's ML-KEM encapsulation key from their PQ memo key.
+      const auto& recipient_pq_key = *to_account.options.pq_memo_key.value;
+      FC_ASSERT( recipient_pq_key.data().size() == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+                 "Recipient's PQ memo key must be an ML-KEM-1024 encapsulation key (1568 bytes)" );
+      fc::mlkem_encapsulation_key recipient_ek( recipient_pq_key.data() );
+
+      // Encrypt using the canonical PQ memo format (ML-KEM-1024 + AES-256-GCM).
+      // Fail-closed: any failure throws.
+      graphene::protocol::pq_memo_envelope env =
+         graphene::protocol::pq_memo_encrypt( recipient_ek, plaintext );
+
+      // Store the canonical flat payload shared with the JS/Python SDKs.
+      md.pq_ciphertext.value = env.serialize();
+
+      // Classical fields are left empty/zero for PQ-only memos.
+      md.nonce = 0;
+      md.message.clear();
+
+      // Store sender local plaintext copy (sender-read asymmetry mitigation),
+      // keyed by the unique KEM ciphertext of this memo.
+      fc::sha256 memo_key = fc::sha256::hash( env.kem_ct.data(), env.kem_ct.size() );
+      self.my->_wallet.local_memo_store[ std::make_pair( to_account.get_id(), memo_key ) ] = memo;
+
+      return md;
+   }
+
+   string wallet_api_impl::read_memo_pq( const memo_data& md )
+   {
+      FC_ASSERT(!is_locked());
+
+      // Check if PQ ciphertext is present
+      FC_ASSERT( !md.pq_ciphertext.value.empty(),
+                 "Memo does not contain PQ ciphertext. Use read_memo() for classical memos." );
+
+      // Parse the canonical flat PQ memo payload.
+      graphene::protocol::pq_memo_envelope env =
+         graphene::protocol::pq_memo_envelope::parse( md.pq_ciphertext.value );
+
+      // Sender-read asymmetry mitigation: the sender keeps a local plaintext copy
+      // keyed by the memo's unique KEM ciphertext.
+      fc::sha256 memo_key = fc::sha256::hash( env.kem_ct.data(), env.kem_ct.size() );
+      for( const auto& [key, plaintext] : _wallet.local_memo_store )
+      {
+         if( key.second == memo_key )
+            return plaintext;
+      }
+
+      // Try each imported PQ memo decapsulation key. A wrong key yields a GCM
+      // authentication failure; only a key whose derived plaintext authenticates wins.
+      for( const auto& [memo_pub, dk_hex] : _pq_memo_keys )
+      {
+         try
+         {
+            std::vector<char> dk_buf( fc::ML_KEM_1024_DECAP_KEY_SIZE, 0 );
+            size_t dk_len = fc::from_hex( dk_hex, dk_buf.data(), dk_buf.size() );
+            if( dk_len != fc::ML_KEM_1024_DECAP_KEY_SIZE )
+               continue;
+            std::vector<char> dk_data( reinterpret_cast<char*>( dk_buf.data() ),
+                                       reinterpret_cast<char*>( dk_buf.data() ) + dk_len );
+            fc::mlkem_decapsulation_key dk = fc::mlkem_decapsulation_key::from_data( dk_data );
+            fc::mlkem_encapsulation_key ek = dk.public_key();
+            std::vector<char> plaintext =
+               graphene::protocol::pq_memo_decrypt( dk, ek, env );
+            return std::string( plaintext.begin(), plaintext.end() );
+         }
+         catch( const fc::exception& )
+         {
+            // Wrong key or corrupted ciphertext; try the next key.
+         }
+      }
+
+      FC_THROW_EXCEPTION( fc::exception,
+                         "PQ memo decryption failed: no wallet PQ memo key authenticates "
+                         "this memo. Import the recipient ML-KEM-1024 decapsulation key "
+                         "with import_pq_memo_key()." );
+
+      return "";
+   }
+
    signed_message wallet_api_impl::sign_message(string signer, string message)
    {
       FC_ASSERT( !self.is_locked() );
@@ -215,7 +320,7 @@ namespace graphene { namespace wallet { namespace detail {
    }
 
    bool wallet_api_impl::verify_message( const string& message, const string& account, int32_t block,
-                                         const string& msg_time, const fc::ecc::compact_signature& sig )
+                                          const string& msg_time, const fc::ecc::compact_signature& sig )
    {
       const account_object from_account = get_account( account );
 
@@ -239,7 +344,7 @@ namespace graphene { namespace wallet { namespace detail {
       const fc::ecc::public_key signer( *message.signature, message.digest() );
       if( !( message.meta.memo_key == public_key_type(signer) ) ) return false;
       FC_ASSERT( from_account.options.memo_key == public_key_type(signer),
-                 "Message was signed by contained key, but it doesn't belong to the contained account!" );
+                  "Message was signed by contained key, but it doesn't belong to the contained account!" );
 
       return true;
    }
@@ -293,7 +398,7 @@ namespace graphene { namespace wallet { namespace detail {
    }
 
    signed_transaction wallet_api_impl::add_transaction_signature( signed_transaction tx, 
-         bool broadcast )
+          bool broadcast )
    {
       set<public_key_type> approving_key_set = get_owned_required_keys(tx, false);
 
@@ -319,7 +424,7 @@ namespace graphene { namespace wallet { namespace detail {
          catch ( const fc::exception &e )
          {
             elog( "Caught exception while broadcasting tx ${id}:  ${e}",
-                  ( "id", tx.id().str() )( "e", e.to_detail_string() ) );
+                  ("id", tx.id().str())("e", e.to_detail_string()) );
             FC_THROW( "Caught exception while broadcasting tx" );
          }
       }
@@ -333,7 +438,7 @@ namespace graphene { namespace wallet { namespace detail {
    }
 
    signed_transaction wallet_api_impl::sign_transaction2( signed_transaction tx,
-                                                         const vector<public_key_type>& signing_keys, bool broadcast)
+                                                          const vector<public_key_type>& signing_keys, bool broadcast)
    {
       set<public_key_type> approving_key_set = get_owned_required_keys(tx);
 
@@ -344,53 +449,23 @@ namespace graphene { namespace wallet { namespace detail {
 
       auto dyn_props = get_dynamic_global_properties();
       tx.set_reference_block( dyn_props.head_block_id );
-
-      // first, some bookkeeping, expire old items from _recently_generated_transactions
-      // since transactions include the head block id, we just need the index for keeping transactions unique
-      // when there are multiple transactions in the same block.  choose a time period that should be at
-      // least one block long, even in the worst case.  2 minutes ought to be plenty.
-      fc::time_point_sec oldest_transaction_ids_to_track(dyn_props.time - fc::minutes(2));
-      auto oldest_transaction_record_iter =
-            _recently_generated_transactions.get<timestamp_index>().lower_bound(oldest_transaction_ids_to_track);
-      auto begin_iter = _recently_generated_transactions.get<timestamp_index>().begin();
-      _recently_generated_transactions.get<timestamp_index>().erase(begin_iter, oldest_transaction_record_iter);
-
       uint32_t expiration_time_offset = 0;
-      for (;;)
-      {
-         tx.set_expiration( dyn_props.time + fc::seconds(30 + expiration_time_offset) );
-         tx.clear_signatures();
+      tx.set_expiration( dyn_props.time + fc::seconds(30 + expiration_time_offset) );
 
-         for( const public_key_type& key : approving_key_set )
-            tx.sign( get_private_key(key), _chain_id );
+      for( const public_key_type& key : approving_key_set )
+         tx.sign( get_private_key(key), _chain_id );
 
-         graphene::chain::transaction_id_type this_transaction_id = tx.id();
-         auto iter = _recently_generated_transactions.find(this_transaction_id);
-         if (iter == _recently_generated_transactions.end())
-         {
-            // we haven't generated this transaction before, the usual case
-            recently_generated_transaction_record this_transaction_record;
-            this_transaction_record.generation_time = dyn_props.time;
-            this_transaction_record.transaction_id = this_transaction_id;
-            _recently_generated_transactions.insert(this_transaction_record);
-            break;
-         }
-
-         // else we've generated a dupe, increment expiration time and re-sign it
-         ++expiration_time_offset;
-      }
-
-      if( broadcast )
+      if ( broadcast )
       {
          try
          {
             _remote_net_broadcast->broadcast_transaction( tx );
          }
-         catch (const fc::exception& e)
+         catch ( const fc::exception &e )
          {
-            elog("Caught exception while broadcasting tx ${id}:  ${e}",
-                 ("id", tx.id().str())("e", e.to_detail_string()) );
-            throw;
+            elog( "Caught exception while broadcasting tx ${id}:  ${e}",
+                  ("id", tx.id().str())("e", e.to_detail_string()) );
+            FC_THROW( "Caught exception while broadcasting tx" );
          }
       }
 
@@ -415,10 +490,13 @@ namespace graphene { namespace wallet { namespace detail {
       return get_private_key(active_keys.front());
    }
 
-   // imports the private key into the wallet, and associate it in some way (?) with the
-   // given account name.
-   // @returns true if the key matches a current active/owner/memo key for the named
-   //          account, false otherwise (but it is stored either way)
+   /**
+    * Import the private key into the wallet, and associate it in some way (?) with the
+    * given account name.
+    *
+    * @returns true if the key matches a current active/owner/memo key for the named
+    *          account, false otherwise (but it is stored either way)
+    */
    bool wallet_api_impl::import_key(string account_name_or_id, string wif_key)
    {
       fc::optional<fc::ecc::private_key> optional_private_key = wif_to_key(wif_key);
@@ -433,15 +511,14 @@ namespace graphene { namespace wallet { namespace detail {
       std::vector<public_key_type> active_keys = account.active.get_keys();
       std::vector<public_key_type> owner_keys = account.owner.get_keys();
       std::copy(active_keys.begin(), active_keys.end(),
-            std::inserter(all_keys_for_account, all_keys_for_account.end()));
+            std::inserter( all_keys_for_account, all_keys_for_account.end()));
       std::copy(owner_keys.begin(), owner_keys.end(),
-            std::inserter(all_keys_for_account, all_keys_for_account.end()));
+            std::inserter( all_keys_for_account, all_keys_for_account.end()));
       all_keys_for_account.insert(account.options.memo_key);
 
       _keys[wif_pub_key] = wif_key;
 
       _wallet.update_account(account);
-
       _wallet.extra_keys[account.get_id()].insert(wif_pub_key);
 
       return all_keys_for_account.find(wif_pub_key) != all_keys_for_account.end();
@@ -461,9 +538,9 @@ namespace graphene { namespace wallet { namespace detail {
     *        signatures won't be returned.
     *        If set to true, the existing signatures will be erased and
     *        all required keys returned.
-   */
+    */
    set<public_key_type> wallet_api_impl::get_owned_required_keys( signed_transaction &tx,
-         bool erase_existing_sigs )
+          bool erase_existing_sigs )
    {
       set<public_key_type> pks = _remote_db->get_potential_signatures( tx );
       flat_set<public_key_type> owned_keys;
@@ -472,7 +549,7 @@ namespace graphene { namespace wallet { namespace detail {
                     std::inserter( owned_keys, owned_keys.end() ),
                     [this]( const public_key_type &pk ) {
                        return _keys.find( pk ) != _keys.end();
-                    } );
+                     } );
 
       if ( erase_existing_sigs )
          tx.signatures.clear();
@@ -486,7 +563,7 @@ namespace graphene { namespace wallet { namespace detail {
    }
 
    signed_transaction wallet_api_impl::approve_proposal( const string& fee_paying_account, const string& proposal_id,
-         const approval_delta& delta, bool broadcast )
+          const approval_delta& delta, bool broadcast )
    {
       proposal_update_operation update_op;
 
@@ -503,10 +580,10 @@ namespace graphene { namespace wallet { namespace detail {
          update_op.owner_approvals_to_add.insert( get_account( name ).get_id() );
       for( const std::string& name : delta.owner_approvals_to_remove )
          update_op.owner_approvals_to_remove.insert( get_account( name ).get_id() );
-      for( const std::string& k : delta.key_approvals_to_add )
-         update_op.key_approvals_to_add.insert( public_key_type( k ) );
-      for( const std::string& k : delta.key_approvals_to_remove )
-         update_op.key_approvals_to_remove.insert( public_key_type( k ) );
+      for( const std::string& name : delta.key_approvals_to_add )
+         update_op.key_approvals_to_add.insert( public_key_type( name ) );
+      for( const std::string& name : delta.key_approvals_to_remove )
+         update_op.key_approvals_to_remove.insert( public_key_type( name ) );
 
       signed_transaction tx;
       tx.operations.push_back(update_op);
@@ -515,4 +592,64 @@ namespace graphene { namespace wallet { namespace detail {
       return sign_transaction(tx, broadcast);
    }
 
-}}} // namespace graphene::wallet::detail
+// BTS-PQ-1: Get PQ private key for decryption
+fc::mldsa87_private_key wallet_api_impl::get_pq_private_key( const chain::pq_public_key_type& id )const
+{
+   auto it = _pq_keys.find(id);
+   FC_ASSERT( it != _pq_keys.end(), "PQ private key not found in wallet for key_id: ${id}", ("id", id) );
+   
+   // Parse the PQ private key (WIF-like format: "PQ-WIF:base58data")
+   std::string key_str = it->second;
+   if (key_str.rfind("PQ-WIF:", 0) == 0)
+   {
+      key_str = key_str.substr(7);
+   }
+   
+   fc::variant v(key_str);
+   return v.as<fc::mldsa87_private_key>(1);
+}
+
+/**
+ * Import a PQ private key into the wallet (BTS-PQ-1)
+ *
+ * @param account_name_or_id - account name or ID to associate with the key
+ * @param pq_wif_key - PQ private key in WIF-like format (PQ-WIF:base58data)
+ * @returns true if successful
+ */
+bool wallet_api_impl::import_pq_key( string account_name_or_id, string pq_wif_key )
+{
+   // Parse the PQ private key to get the public key
+   std::string key_str = pq_wif_key;
+   if (key_str.rfind("PQ-WIF:", 0) == 0)
+   {
+      key_str = key_str.substr(7);
+   }
+   
+   fc::mldsa87_private_key priv_key;
+   fc::variant v(key_str);
+   priv_key = v.as<fc::mldsa87_private_key>(1);
+   
+   fc::mldsa87_public_key pub_key = priv_key.public_key();
+   chain::pq_public_key_type pq_pub_key( 0, pub_key.data() ); // tag 0 = ML-DSA-87
+   
+   _pq_keys[pq_pub_key] = pq_wif_key;
+   return true;
+}
+
+bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_hex )
+{
+   std::vector<char> dk_data( fc::ML_KEM_1024_DECAP_KEY_SIZE, 0 );
+   size_t dk_len = fc::from_hex( dk_hex, dk_data.data(), dk_data.size() );
+   dk_data.resize( dk_len );
+   FC_ASSERT( dk_len == fc::ML_KEM_1024_DECAP_KEY_SIZE,
+              "PQ memo decapsulation key must be ${n} bytes, got ${a}",
+              ("n", fc::ML_KEM_1024_DECAP_KEY_SIZE)("a", dk_len) );
+
+   fc::mlkem_decapsulation_key dk = fc::mlkem_decapsulation_key::from_data( dk_data );
+   fc::mlkem_encapsulation_key ek = dk.public_key();
+   chain::pq_public_key_type pq_ek( 0, ek.data() );
+   _pq_memo_keys[pq_ek] = dk_hex;
+   return true;
+}
+
+} } } // namespace graphene::wallet::detail

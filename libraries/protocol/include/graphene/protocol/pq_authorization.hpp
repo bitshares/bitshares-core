@@ -2,11 +2,13 @@
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/types.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/sha384.hpp>
 #include <fc/exception/exception.hpp>
 #include <cstdint>
 #include <vector>
 #include <set>
 #include <string>
+#include <array>
 
 namespace graphene { namespace protocol {
 
@@ -17,7 +19,7 @@ namespace graphene { namespace protocol {
 // expensive signature verification. Enforces count cap, byte cap, tag
 // validity, exact length, and duplicate key_ref detection.
 //
-// Hybrid PQ-leg digest: SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
+// Hybrid PQ-leg digest: SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest ||
 // classical_sig || key_id)
 //------------------------------------------------------------------------------
 
@@ -69,16 +71,19 @@ class pq_signature_store
       // All signatures in the store.
       const std::vector<pq_signature_type>& signatures() const;
 
-      // Compute hybrid PQ-leg digest: SHA-256("BTS-PQ-HYBRID/v1" ||
+      // Compute hybrid PQ-leg digest: SHA-384("BTS-PQ-HYBRID/v1" ||
       // chain_id || tx_digest || classical_sig || key_id)
-      static fc::sha256 hybrid_leg_digest(
-         const fc::sha256& chain_id,
-         const fc::sha256& tx_digest,
+      static std::array<unsigned char, 48> hybrid_leg_digest(
+         const fc::sha384& chain_id,
+         const fc::sha384& tx_digest,
          const std::vector<char>& classical_sig,
-         const fc::sha256& key_ref );
+         const fc::sha384& key_ref );
 
       // Check if a key_ref is already in the store.
       bool has_key_ref( const fc::sha256& key_ref ) const;
+
+      // Find a signature by key_ref. Returns nullptr if not found.
+      const pq_signature_type* find_signature( const fc::sha256& key_ref ) const;
 
    private:
       uint32_t _max_count;
@@ -118,6 +123,16 @@ inline const std::vector<pq_signature_type>& pq_signature_store::signatures() co
 inline bool pq_signature_store::has_key_ref( const fc::sha256& key_ref ) const
 {
    return _key_refs.find( key_ref ) != _key_refs.end();
+}
+
+inline const pq_signature_type* pq_signature_store::find_signature( const fc::sha256& key_ref ) const
+{
+   for( const auto& sig : _sigs )
+   {
+      if( sig.key_ref() == key_ref )
+         return &sig;
+   }
+   return nullptr;
 }
 
 } } // graphene::protocol

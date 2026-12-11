@@ -465,14 +465,36 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    {
       FC_ASSERT( o.owner->num_auths() != 0, "Owner authority cannot be empty" );
       if( !o.migrate_address_auths )
-         FC_ASSERT( o.owner->address_auths.size() == 0, "Address auths not allowed unless migrate_address_auths is true" );
+         FC_ASSERT( o.owner->address_auths.size() == 0, "pq_migration_address_auths_present" );
+      else
+      {
+         FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
+         share_type address_weight_sum = 0;
+         for( const auto& a : o.owner->address_auths )
+            address_weight_sum += a.second;
+         share_type key_weight_sum = 0;
+         for( const auto& k : o.address_keys )
+            key_weight_sum += k.second;
+         FC_ASSERT( address_weight_sum == key_weight_sum, "address_keys weights must match address_auths weights" );
+      }
       FC_ASSERT( !o.owner->is_impossible(), "Owner authority threshold impossible to reach" );
    }
    if( o.active )
    {
       FC_ASSERT( o.active->num_auths() != 0, "Active authority cannot be empty" );
       if( !o.migrate_address_auths )
-         FC_ASSERT( o.active->address_auths.size() == 0, "Address auths not allowed unless migrate_address_auths is true" );
+         FC_ASSERT( o.active->address_auths.size() == 0, "pq_migration_address_auths_present" );
+      else
+      {
+         FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
+         share_type address_weight_sum = 0;
+         for( const auto& a : o.active->address_auths )
+            address_weight_sum += a.second;
+         share_type key_weight_sum = 0;
+         for( const auto& k : o.address_keys )
+            key_weight_sum += k.second;
+         FC_ASSERT( address_weight_sum == key_weight_sum, "address_keys weights must match address_auths weights" );
+      }
       FC_ASSERT( !o.active->is_impossible(), "Active authority threshold impossible to reach" );
    }
    if( o.new_memo_key )
@@ -491,24 +513,22 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
       if( o.owner )
       {
          authority new_owner = *o.owner;
-         if( o.migrate_address_auths && !new_owner.key_auths.empty() )
+         if( o.migrate_address_auths )
          {
-            auto first_key = new_owner.key_auths.begin()->first;
-            for( const auto& addr_auth : new_owner.address_auths )
-               new_owner.key_auths[ first_key ] = addr_auth.second;
             new_owner.address_auths.clear();
+            for( const auto& k : o.address_keys )
+               new_owner.key_auths[ k.first ] = k.second;
          }
          a.owner = new_owner;
       }
       if( o.active )
       {
          authority new_active = *o.active;
-         if( o.migrate_address_auths && !new_active.key_auths.empty() )
+         if( o.migrate_address_auths )
          {
-            auto first_key = new_active.key_auths.begin()->first;
-            for( const auto& addr_auth : new_active.address_auths )
-               new_active.key_auths[ first_key ] = addr_auth.second;
             new_active.address_auths.clear();
+            for( const auto& k : o.address_keys )
+               new_active.key_auths[ k.first ] = k.second;
          }
          a.active = new_active;
       }
@@ -559,49 +579,4 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
 
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
-
-void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitment_operation& o )
-{ try {
-   database& d = db();
-
-   // BTS-PQ-1: Protected Profile recovery commitment (BSIP-150, Fork 2).
-   // Gated behind pq_protected_profile_active chain parameter.
-   if( !d.get_global_properties().parameters.get_pq_protected_profile_active() )
-      FC_THROW_EXCEPTION( fc::exception, "Protected Profile is not active; recovery commitments are disabled" );
-
-   acnt = &o.account(d);
-
-   // Account must have a protected profile
-   if( !acnt->options.pq_protected_profile.value.valid() )
-      FC_THROW_EXCEPTION( fc::exception, "Account '${a}' does not have a protected profile", ("a", acnt->name) );
-
-   // Recovery key or guardian approvals required
-   if( !o.recovery_key && o.guardian_approvals.empty() )
-      FC_THROW_EXCEPTION( fc::exception, "Recovery commitment requires a recovery key or guardian approvals" );
-
-   // Commitment must not be empty
-   FC_ASSERT( o.commitment != fc::sha256(), "Recovery commitment must not be empty" );
-
-   return void_result();
-} FC_CAPTURE_AND_RETHROW( (o) ) }
-
-void_result recovery_commitment_evaluator::do_apply( const recovery_commitment_operation& o )
-{ try {
-   database& d = db();
-
-   // Store the recovery commitment as a pending entry.
-   // In a full implementation, this would create a pending_recovery_commitment
-   // object that enters a contest period (recovery_contest_period_sec).
-   // During the contest period, the current owner or any guardian can contest.
-   // If uncontested, the new owner authority (revealed by the commitment)
-   // takes effect. Recovery MUST NOT rest on classical proof of possession.
-
-   // For now, record the commitment hash against the account for audit.
-   d.modify( *acnt, [&]( account_object& a ) {
-      // The commitment is recorded; execution happens after the contest period
-   } );
-
-   return void_result();
-} FC_CAPTURE_AND_RETHROW( (o) ) }
-
 } } // graphene::chain

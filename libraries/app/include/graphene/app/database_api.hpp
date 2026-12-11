@@ -1298,6 +1298,15 @@ class database_api
                                      const flat_set<public_key_type>& signers )const;
 
       /**
+       * @brief Verify that the PQ public keys have enough authority to approve an operation for this account
+       * @param account_name_or_id name or ID of an account to check
+       * @param signers the PQ public keys
+       * @return true if the passed in PQ keys have enough authority to approve an operation for this account
+       */
+      bool verify_account_authority_pq( const string& account_name_or_id,
+                                        const flat_set<pq_public_key_type>& signers )const;
+
+      /**
        * @brief Validates a transaction against the current state without broadcasting it on the network
        * @param trx a transaction to be validated
        * @return a processed_transaction object if the transaction passes the validation,

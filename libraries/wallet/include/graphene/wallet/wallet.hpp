@@ -824,6 +824,41 @@ class wallet_api
        */
       string read_memo( const memo_data& memo )const;
 
+      /** Sign a memo message using post-quantum encryption (ML-KEM-1024 + AES-256-GCM).
+       *
+       * Uses the PQ memo format (pq_memo_envelope) with ML-KEM-1024 encapsulation
+       * to the recipient's PQ memo key and AES-256-GCM for the message.
+       *
+       * Fail-closed: if PQ encryption fails, throws exception. Does NOT fall back to classical.
+       * Sender-read asymmetry: sender cannot decrypt from chain; keeps local plaintext copy.
+       *
+       * @param from the name or id of signing account (must have PQ memo key)
+       * @param to the name or id of receiving account (must have PQ memo key published)
+       * @param memo text to sign
+       * @return memo_data with pq_ciphertext populated (classical fields zero/empty)
+       */
+      memo_data sign_memo_pq( const string& from, const string& to, const string& memo )const;
+
+      /** Read a post-quantum memo message.
+       *
+       * Decrypts a PQ memo envelope (pq_memo_envelope) using the wallet's PQ decapsulation key.
+       * Fail-closed: throws on any decryption failure. Never falls back to classical.
+       *
+       * @param memo memo_data containing pq_ciphertext with pq_memo_envelope
+       * @returns decrypted plaintext message
+       * @throws fc::exception on any decryption failure (wrong key, corrupted data, etc.)
+       */
+      string read_memo_pq( const memo_data& memo )const;
+
+      /** Import an ML-KEM-1024 memo decapsulation key (hex) so the wallet can read
+       *  PQ memos addressed to this account (BTS-PQ-1, BSIP-139).
+       *
+       * @param account_name_or_id account the key belongs to
+       * @param dk_hex 3168-byte ML-KEM-1024 decapsulation key, hex encoded
+       * @returns true on success
+       */
+      bool import_pq_memo_key( const string& account_name_or_id, const string& dk_hex );
+
 
       /** Sign a message using an account's memo key. The signature is generated as in
        *    https://github.com/xeroc/python-graphenelib/blob/d9634d74/graphenecommon/message.py#L64 .

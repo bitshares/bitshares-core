@@ -13,8 +13,10 @@ namespace graphene { namespace protocol {
 // pq_signature_type: post-quantum signature envelope.
 //   _tag:    0 = ML-DSA-87, 1 = ML-DSA-65(reserved), 2 = SLH-DSA, 3 = Hybrid
 //   _key_ref: SHA-256 of the authority public key that verifies this signature
-//   _sig:    exact-size signature bytes (4627 for tag 0, 3309 for tag 1, per
-//            parameter set for tag 2, 4692 for tag 3 hybrid)
+//   _sig:    exact-size signature bytes (4627 for tag 0, 3309 for tag 1,
+//            parameter-set byte || signature for tag 2, 4692 for tag 3 hybrid)
+//            tag 2 wire format: parameter-set byte (1) || signature bytes;
+//            0x03 = SHA-256-128s (total 7856 B), 0x07 = SHA-256-256s (total 29792 B)
 // pack writes: tag(1) || key_ref(32) || sig(N) with no length prefix.
 //------------------------------------------------------------------------------
 struct pq_signature_type
@@ -72,7 +74,28 @@ namespace fc { namespace raw {
       switch ( tag ) {
          case 0: sig_size = 4627; break;  // ML-DSA-87
          case 1: sig_size = 3309; break;  // ML-DSA-65 (reserved)
-         case 2: sig_size = 7856; break;  // SLH-DSA 128s
+         case 2: {
+            // SLH-DSA wire format: parameter-set byte (1) || signature bytes.
+            // _sig[0] is the parameter set; it selects the exact total size.
+            // 0x03 = SHA-256-128s (total 7856 B), 0x07 = SHA-256-256s (total 29792 B).
+            if ( s.remaining() < 1 )
+               FC_THROW_EXCEPTION( ::fc::exception, "insufficient bytes for slhdsa parameter set" );
+            char param_byte = 0;
+            s.read( &param_byte, 1 );
+            switch ( static_cast<unsigned char>( param_byte ) ) {
+               case 0x03: sig_size = 7856; break;  // SLH-DSA 128s
+               case 0x07: sig_size = 29792; break; // SLH-DSA 256s
+               default: FC_THROW_EXCEPTION( ::fc::exception, "unsupported_slhdsa_parameter_set" );
+            }
+            FC_ASSERT( s.remaining() >= sig_size - 1,
+                       "insufficient bytes for slhdsa signature" );
+            // parameter-set byte already consumed; it is _sig[0], read the rest
+            std::vector<char> sig( sig_size );
+            sig[0] = param_byte;
+            s.read( sig.data() + 1, sig_size - 1 );
+            v = graphene::protocol::pq_signature_type( tag, key_ref, sig );
+            return;
+         }
          case 3: sig_size = 4692; break;  // Hybrid
          default: FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
       }

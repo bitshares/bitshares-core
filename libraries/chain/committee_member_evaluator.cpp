@@ -99,14 +99,39 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
       }
    }
 
-   // BTS-PQ-1: Cannot disable all PQ signature schemes - at least one must remain enabled
+   // BTS-PQ-1: Cannot disable all PQ signature schemes - at least one must remain enabled.
+   // Evaluate the cumulative state, not just the proposed value: a proposal that
+   // disables the last remaining family after earlier votes must be rejected too.
    if( o.new_parameters.extensions.value.disabled_pq_schemes.valid() )
    {
-      uint32_t disabled = *o.new_parameters.extensions.value.disabled_pq_schemes;
+      uint32_t proposed = *o.new_parameters.extensions.value.disabled_pq_schemes;
+      uint32_t cumulative = current_params.get_disabled_pq_schemes() | proposed;
       uint32_t all_pq_schemes = 0x0F;
-      if( (disabled & all_pq_schemes) == all_pq_schemes )
+      if( (cumulative & all_pq_schemes) == all_pq_schemes )
       {
          FC_THROW_EXCEPTION( pq_all_schemes_disabled, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
+      }
+   }
+
+   // BTS-PQ-1 Spec 10.3 item 2: after sunset T, no parameter change may re-enable
+   // an authority satisfiable by ECDSA alone. Extending or clearing the authority
+   // deadline after sunset is the parameter path that would re-enable it.
+   {
+      const uint32_t current_deadline = current_params.get_pq_authority_deadline();
+      const bool sunset_reached =
+         current_params.get_pq_emergency_sunset() ||
+         ( current_deadline != 0 &&
+           db().head_block_time().sec_since_epoch() >= current_deadline );
+
+      if( sunset_reached &&
+          o.new_parameters.extensions.value.pq_authority_deadline.valid() )
+      {
+         const uint32_t proposed_deadline =
+            *o.new_parameters.extensions.value.pq_authority_deadline;
+         if( proposed_deadline == 0 || proposed_deadline > current_deadline )
+            FC_THROW_EXCEPTION( pq_ecdsa_reenable_prohibited,
+               "Cannot extend or clear the PQ authority deadline after sunset; "
+               "ECDSA-only authorities must not be re-enabled" );
       }
    }
 

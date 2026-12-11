@@ -75,20 +75,20 @@ BOOST_AUTO_TEST_CASE(elasticsearch_account_history) {
          es.query = query;
 
          string res;
-         variant j;
+         fc::variant jn;
          string total;
 
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::simpleQuery(es);
-            j = fc::json::from_string(res);
-            total = j["count"].as_string();
+            jn = fc::json::from_string(res);
+            total = jn["count"].as_string();
             return (total == "5");
          });
 
          es.endpoint = es.index_prefix + "*/_search";
          res = graphene::utilities::simpleQuery(es);
-         j = fc::json::from_string(res);
-         auto first_id = j["hits"]["hits"][size_t(0)]["_id"].as_string();
+         jn = fc::json::from_string(res);
+         auto first_id = jn["hits"]["hits"][size_t(0)]["_id"].as_string();
          BOOST_CHECK_EQUAL(first_id, "2.9.0");
 
          generate_block();
@@ -99,8 +99,8 @@ BOOST_AUTO_TEST_CASE(elasticsearch_account_history) {
 
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::simpleQuery(es);
-            j = fc::json::from_string(res);
-            total = j["count"].as_string();
+            jn = fc::json::from_string(res);
+            total = jn["count"].as_string();
             return (total == "7");
          });
 
@@ -113,8 +113,8 @@ BOOST_AUTO_TEST_CASE(elasticsearch_account_history) {
 
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::simpleQuery(es);
-            j = fc::json::from_string(res);
-            total = j["count"].as_string();
+            jn = fc::json::from_string(res);
+            total = jn["count"].as_string();
             return (total == "13");
          });
 
@@ -124,12 +124,12 @@ BOOST_AUTO_TEST_CASE(elasticsearch_account_history) {
 
          es.endpoint = index_name + "/_doc/2.9.12"; // we know last op is a transfer of amount 300
          res = graphene::utilities::getEndPoint(es);
-         j = fc::json::from_string(res);
-         auto last_transfer_amount = j["_source"]["operation_history"]["op_object"]["amount_"]["amount"].as_string();
+         jn = fc::json::from_string(res);
+         auto last_transfer_amount = jn["_source"]["operation_history"]["op_object"]["amount_"]["amount"].as_string();
          BOOST_CHECK_EQUAL(last_transfer_amount, "300");
-         auto last_transfer_payer = j["_source"]["operation_history"]["fee_payer"].as_string();
+         auto last_transfer_payer = jn["_source"]["operation_history"]["fee_payer"].as_string();
          BOOST_CHECK_EQUAL(last_transfer_payer, "1.2.0");
-         auto is_virtual = j["_source"]["operation_history"]["is_virtual"].as_bool();
+         auto is_virtual = jn["_source"]["operation_history"]["is_virtual"].as_bool();
          BOOST_CHECK( !is_virtual );
 
          // To test credit offers
@@ -202,8 +202,8 @@ BOOST_AUTO_TEST_CASE(elasticsearch_account_history) {
          es.endpoint = es.index_prefix + "*/_count";
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::simpleQuery(es);
-            j = fc::json::from_string(res);
-            total = j["count"].as_string();
+            jn = fc::json::from_string(res);
+            total = jn["count"].as_string();
             return (std::stoi(total) > 13);
          });
 
@@ -251,29 +251,29 @@ BOOST_AUTO_TEST_CASE(elasticsearch_objects) {
          es.query = query;
 
          string res;
-         variant j;
+         fc::variant jn;
          string total;
 
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::simpleQuery(es);
-            j = fc::json::from_string(res);
-            total = j["count"].as_string();
+            jn = fc::json::from_string(res);
+            total = jn["count"].as_string();
             return (total == "2");
          });
 
          es.endpoint = es.index_prefix + "asset/_search";
          res = graphene::utilities::simpleQuery(es);
-         j = fc::json::from_string(res);
-         auto first_id = j["hits"]["hits"][size_t(0)]["_source"]["symbol"].as_string();
+         jn = fc::json::from_string(res);
+         auto first_id = jn["hits"]["hits"][size_t(0)]["_source"]["symbol"].as_string();
          BOOST_CHECK_EQUAL(first_id, "USD");
 
-         auto bitasset_data_id = j["hits"]["hits"][size_t(0)]["_source"]["bitasset_data_id"].as_string();
+         auto bitasset_data_id = jn["hits"]["hits"][size_t(0)]["_source"]["bitasset_data_id"].as_string();
          es.endpoint = es.index_prefix + "bitasset/_search";
          es.query = "{ \"query\" : { \"bool\": { \"must\" : [{ \"term\": { \"object_id\": \""
                   + bitasset_data_id + "\"}}] } } }";
          res = graphene::utilities::simpleQuery(es);
-         j = fc::json::from_string(res);
-         auto bitasset_object_id = j["hits"]["hits"][size_t(0)]["_source"]["object_id"].as_string();
+         jn = fc::json::from_string(res);
+         auto bitasset_object_id = jn["hits"]["hits"][size_t(0)]["_source"]["object_id"].as_string();
          BOOST_CHECK_EQUAL(bitasset_object_id, bitasset_data_id);
 
          //                                           fee_asset, spread,  size,   expiration, repeat
@@ -289,13 +289,13 @@ BOOST_AUTO_TEST_CASE(elasticsearch_objects) {
          es.query = "";
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::getEndPoint(es);
-            j = fc::json::from_string(res);
-            if( !j.is_object() )
+            jn = fc::json::from_string(res);
+            if( !jn.is_object() )
                return false;
-            const auto& obj = j.get_object();
+            const auto& obj = jn.get_object();
             if( obj.find("count") == obj.end() )
                return false;
-            total = obj["count"].as_string();
+            total = jn["count"].as_string();
             return (total == "1");
          });
 
@@ -307,13 +307,13 @@ BOOST_AUTO_TEST_CASE(elasticsearch_objects) {
          es.query = "";
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::getEndPoint(es);
-            j = fc::json::from_string(res);
-            if( !j.is_object() )
+            jn = fc::json::from_string(res);
+            if( !jn.is_object() )
                return false;
-            const auto& obj = j.get_object();
+            const auto& obj = jn.get_object();
             if( obj.find("count") == obj.end() )
                return false;
-            total = obj["count"].as_string();
+            total = jn["count"].as_string();
             return (total == "1"); // new record inserted at the first maintenance block
          });
 
@@ -321,13 +321,13 @@ BOOST_AUTO_TEST_CASE(elasticsearch_objects) {
          es.query = "";
          fc::wait_for( ES_WAIT_TIME,  [&]() {
             res = graphene::utilities::getEndPoint(es);
-            j = fc::json::from_string(res);
-            if( !j.is_object() )
+            jn = fc::json::from_string(res);
+            if( !jn.is_object() )
                return false;
-            const auto& obj = j.get_object();
+            const auto& obj = jn.get_object();
             if( obj.find("count") == obj.end() )
                return false;
-            total = obj["count"].as_string();
+            total = jn["count"].as_string();
             return (total == "0"); // the limit order expired, so the object is removed
          });
 

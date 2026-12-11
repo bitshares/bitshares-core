@@ -2,6 +2,6 @@
 // Defines the gate time for the PQ hard fork activation.
 // This is a dummy date until a hardfork date is scheduled via governance.
 #ifndef HARDFORK_BTS_PQ_1_TIME
-#define HARDFORK_BTS_PQ_1_TIME (fc::time_point_sec( 1893456000 )) // Jan 1 2030, midnight
+#define HARDFORK_BTS_PQ_1_TIME (fc::time_point_sec( 1924992000 )) // Jan 1 2031, midnight
 #define HARDFORK_BTS_PQ_1_PASSED(head_block_time) (head_block_time >= HARDFORK_BTS_PQ_1_TIME)
 #endif

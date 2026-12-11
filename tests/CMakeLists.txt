@@ -19,6 +19,16 @@ file(GLOB UNIT_TESTS "tests/*.cpp")
 add_executable( chain_test ${UNIT_TESTS} )
 target_link_libraries( chain_test database_fixture
                        graphene_witness graphene_wallet graphene_app ${PLATFORM_SPECIFIC_LIBS} )
+# Set working directory for tests to find fixtures
+set_target_properties( chain_test PROPERTIES
+    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    XCODE_ATTRIBUTE_DEFAULT_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+)
+
+# Add test with working directory
+add_test( NAME chain_test COMMAND chain_test
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+)
 if(MSVC)
   set_source_files_properties( tests/serialization_tests.cpp PROPERTIES COMPILE_FLAGS "/bigobj" )
   set_source_files_properties( tests/common/database_fixture.cpp PROPERTIES COMPILE_FLAGS "/bigobj" )

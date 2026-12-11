@@ -177,11 +177,21 @@ public:
 
    fc::ecc::private_key get_private_key_for_account(const account_object& account)const;
 
+   // BTS-PQ-1: Get PQ private key for decryption
+   fc::mldsa87_private_key get_pq_private_key( const chain::pq_public_key_type& id )const;
+
    // imports the private key into the wallet, and associate it in some way (?) with the
    // given account name.
    // @returns true if the key matches a current active/owner/memo key for the named
    //          account, false otherwise (but it is stored either way)
    bool import_key(string account_name_or_id, string wif_key);
+
+   // imports a PQ private key into the wallet (BTS-PQ-1)
+   bool import_pq_key( string account_name_or_id, string pq_wif_key );
+
+   // imports an ML-KEM-1024 memo decapsulation key (hex) into the wallet for
+   // reading PQ memos addressed to the account (BTS-PQ-1, BSIP-139).
+   bool import_pq_memo_key( string account_name_or_id, string dk_hex );
 
    vector< signed_transaction > import_balance( string name_or_id, const vector<string>& wif_keys, bool broadcast );
 
@@ -342,6 +352,10 @@ public:
 
    string read_memo(const memo_data& md);
 
+   memo_data sign_memo_pq(string from, string to, string memo);
+
+   string read_memo_pq(const memo_data& md);
+
    signed_message sign_message(string signer, string message);
 
    bool verify_message( const string& message, const string& account, int32_t block, const string& msg_time,
@@ -407,6 +421,10 @@ public:
    wallet_data             _wallet;
 
    map<public_key_type,string> _keys;
+   // PQ private keys (BTS-PQ-1): maps PQ public key -> serialized private key (WIF-like format)
+   map<chain::pq_public_key_type, string> _pq_keys;
+   // ML-KEM-1024 memo decapsulation keys, keyed by their encapsulation key (hex dk value).
+   map<chain::pq_public_key_type, string> _pq_memo_keys;
    fc::sha512                  _checksum;
 
    chain_id_type           _chain_id;
