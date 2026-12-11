@@ -27,7 +27,7 @@
 #include <fc/crypto/argon2id.hpp>
 #include <fc/crypto/hex.hpp>
 #include <cstring>
-#include <fc/crypto/hex.hpp>
+#include <array>
 #include <fc/crypto/hex.hpp>
 
 #include "wallet_api_impl.hpp"
@@ -644,18 +644,46 @@ bool wallet_api_impl::import_pq_key( string account_name_or_id, string pq_wif_ke
    std::string key_str = pq_wif_key;
    if (key_str.rfind("PQ-WIF:", 0) == 0)
    {
+      // PQ-WIF format: "PQ-WIF:" + base58-encoded 32-byte ML-DSA-87 seed
       key_str = key_str.substr(7);
+      try
+      {
+         std::vector<char> seed_bytes = fc::from_base58(key_str);
+         if (seed_bytes.size() == 32)
+         {
+            std::array<unsigned char, 32> seed_arr{};
+            std::memcpy(seed_arr.data(), seed_bytes.data(), 32);
+            fc::mldsa87_private_key priv_key = fc::mldsa87_private_key::from_seed(seed_arr);
+            fc::mldsa87_public_key pub_key = priv_key.public_key();
+            chain::pq_public_key_type pq_pub_key( 0, pub_key.data() ); // tag 0 = ML-DSA-87
+            _pq_keys[pq_pub_key] = pq_wif_key;
+            return true;
+         }
+      }
+      catch (const fc::exception&)
+      {
+         // Ignore and fall through to error
+      }
+   }
+   else
+   {
+      // Try to decode as variant (native format) using fc::variant
+      try
+      {
+         fc::variant v(key_str);
+         fc::mldsa87_private_key priv_key = v.as<fc::mldsa87_private_key>(1);
+         fc::mldsa87_public_key pub_key = priv_key.public_key();
+         chain::pq_public_key_type pq_pub_key( 0, pub_key.data() ); // tag 0 = ML-DSA-87
+         _pq_keys[pq_pub_key] = pq_wif_key;
+         return true;
+      }
+      catch (const fc::exception&)
+      {
+         // Ignore and fall through to error
+      }
    }
    
-   fc::mldsa87_private_key priv_key;
-   fc::variant v(key_str);
-   priv_key = v.as<fc::mldsa87_private_key>(1);
-   
-   fc::mldsa87_public_key pub_key = priv_key.public_key();
-   chain::pq_public_key_type pq_pub_key( 0, pub_key.data() ); // tag 0 = ML-DSA-87
-   
-   _pq_keys[pq_pub_key] = pq_wif_key;
-   return true;
+   return false;
 }
 
 bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_hex )

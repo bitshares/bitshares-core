@@ -932,9 +932,11 @@ committee_member_object wallet_api::get_committee_member( const string& owner_ac
 
 signed_transaction wallet_api::create_witness( const string& owner_account,
                                                const string& url,
+                                               const string& block_signing_key,
+                                               const string& pq_signing_key,
                                                bool broadcast /* = false */ )const
 {
-   return my->create_witness(owner_account, url, broadcast);
+   return my->create_witness(owner_account, url, block_signing_key, pq_signing_key, broadcast);
 }
 
 signed_transaction wallet_api::create_worker(
@@ -963,9 +965,10 @@ signed_transaction wallet_api::update_witness(
    const string& witness_name,
    const string& url,
    const string& block_signing_key,
+   const string& pq_signing_key,
    bool broadcast /* = false */ )const
 {
-   return my->update_witness(witness_name, url, block_signing_key, broadcast);
+   return my->update_witness(witness_name, url, block_signing_key, pq_signing_key, broadcast);
 }
 
 vector< vesting_balance_object_with_info > wallet_api::get_vesting_balances( const string& account_name )const
@@ -1260,9 +1263,18 @@ void wallet_api::lock()const
 { try {
    FC_ASSERT( !is_locked() );
    encrypt_keys();
-   for( auto key : my->_keys )
-      key.second = key_to_wif(fc::ecc::private_key());
+   // Zeroize classical key material before clearing
+   for( auto& key : my->_keys )
+      key.second.assign( key.second.size(), '\0' );
    my->_keys.clear();
+   // Zeroize PQ key material before clearing
+   for( auto& key : my->_pq_keys )
+      key.second.assign( key.second.size(), '\0' );
+   my->_pq_keys.clear();
+   // Zeroize PQ memo decapsulation keys before clearing
+   for( auto& key : my->_pq_memo_keys )
+      key.second.assign( key.second.size(), '\0' );
+   my->_pq_memo_keys.clear();
    my->_checksum = fc::sha256();
    my->self.lock_changed(true);
 } FC_CAPTURE_AND_RETHROW() }

@@ -355,7 +355,6 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (ws_server)
             (ws_user)
             (ws_password)
-            (local_memo_store)
             (pq_private_keys)
           )
 

@@ -28,6 +28,11 @@
 
 #include <graphene/utilities/key_conversion.hpp>
 
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/base58.hpp>
+#include <cstring>
+#include <array>
+
 #include <fc/thread/thread.hpp>
 #include <fc/io/fstream.hpp>
 
@@ -132,18 +137,35 @@ void witness_plugin::add_pq_private_key(const std::string& key_id_to_wif_pair_st
    std::string key_str = key_id_to_wif_pair.second;
    if (key_str.rfind("PQ-WIF:", 0) == 0)
    {
+      // PQ-WIF format: "PQ-WIF:" + base58-encoded 32-byte ML-DSA-87 seed
       key_str = key_str.substr(7);
+      try
+      {
+         std::vector<char> seed_bytes = fc::from_base58(key_str);
+         if (seed_bytes.size() == 32)
+         {
+            std::array<unsigned char, 32> seed_arr{};
+            std::memcpy(seed_arr.data(), seed_bytes.data(), 32);
+            private_key = fc::mldsa87_private_key::from_seed(seed_arr);
+         }
+      }
+      catch (const fc::exception&)
+      {
+         // Ignore and fall through to error
+      }
    }
-   
-   // Try to decode as variant (native format) using fc::variant
-   try
+   else
    {
-      fc::variant v(key_str);
-      private_key = v.as<fc::mldsa87_private_key>(1);
-   }
-   catch (const fc::exception&)
-   {
-      // Ignore and fall through to error
+      // Try to decode as variant (native format) using fc::variant
+      try
+      {
+         fc::variant v(key_str);
+         private_key = v.as<fc::mldsa87_private_key>(1);
+      }
+      catch (const fc::exception&)
+      {
+         // Ignore and fall through to error
+      }
    }
    
    if (!private_key)

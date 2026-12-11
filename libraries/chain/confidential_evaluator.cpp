@@ -35,9 +35,9 @@ void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_op
 { try {
    const auto& d = db();
 
-   // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
-   if ( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
-      FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
+   // BTS-PQ-1: Hard-fork-disable new blind/CA operations after PQ serialization active
+   if ( d.is_pq_serialization_active() )
+      FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after PQ serialization active" );
 
    const auto& atype = o.amount.asset_id(db()); 
    FC_ASSERT( atype.allow_confidential() );
@@ -86,7 +86,7 @@ void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blin
    const auto& d = db();
 
    // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
-   if ( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
+   if ( d.is_pq_serialization_active() )
       FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
    o.fee.asset_id(d);  // verify fee is a legit asset 
    const auto& bbi = d.get_index_type<blinded_balance_index>();
@@ -134,7 +134,7 @@ void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operatio
    const auto& d = db();
 
    // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
-   if ( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
+   if ( d.is_pq_serialization_active() )
       FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
    o.fee.asset_id(db());  // verify fee is a legit asset 
    const auto& bbi = db().get_index_type<blinded_balance_index>();

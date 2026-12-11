@@ -1457,6 +1457,8 @@ class wallet_api
        */
       signed_transaction create_witness( const string& owner_account,
                                          const string& url,
+                                         const string& block_signing_key,
+                                         const string& pq_signing_key,
                                          bool broadcast = false )const;
 
       /**
@@ -1466,12 +1468,14 @@ class wallet_api
        *                     Also accepts the ID of the owner account or the ID of the witness.
        * @param url Same as for create_witness.  The empty string makes it remain the same.
        * @param block_signing_key The new block signing public key.  The empty string makes it remain the same.
+       * @param pq_signing_key The new PQ signing public key (base58).  The empty string makes it remain the same.
        * @param broadcast true if you wish to broadcast the transaction.
        * @return the signed transaction
        */
       signed_transaction update_witness( const string& witness_name,
                                          const string& url,
                                          const string& block_signing_key,
+                                         const string& pq_signing_key,
                                          bool broadcast = false )const;
 
 

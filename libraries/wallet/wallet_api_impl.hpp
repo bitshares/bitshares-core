@@ -296,10 +296,11 @@ public:
 
    committee_member_object get_committee_member( string owner_account );
 
-   signed_transaction create_witness(string owner_account, string url, bool broadcast );
+   signed_transaction create_witness(string owner_account, string url, string block_signing_key,
+         string pq_signing_key, bool broadcast );
 
    signed_transaction update_witness(string witness_name, string url, string block_signing_key,
-         bool broadcast );
+         string pq_signing_key, bool broadcast );
 
    signed_transaction create_worker( string owner_account, time_point_sec work_begin_date,
          time_point_sec work_end_date, share_type daily_pay, string name, string url,

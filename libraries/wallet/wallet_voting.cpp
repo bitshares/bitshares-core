@@ -194,7 +194,8 @@ namespace graphene { namespace wallet { namespace detail {
    }
 
    signed_transaction wallet_api_impl::create_witness(string owner_account,
-         string url, bool broadcast /* = false */)
+         string url, string block_signing_key, string pq_signing_key,
+         bool broadcast /* = false */)
    { try {
       account_object witness_account = get_account(owner_account);
       fc::ecc::private_key active_private_key = get_private_key_for_account(witness_account);
@@ -208,6 +209,23 @@ namespace graphene { namespace wallet { namespace detail {
       witness_create_op.block_signing_key = witness_public_key;
       witness_create_op.url = url;
 
+      // Set PQ signing key if provided
+      if( !pq_signing_key.empty() )
+      {
+         // Parse PQ signing key: base58-encoded public key
+         // PQ-WIF format: "PQ-WIF:" + base58-encoded key data
+         std::string pq_key_str = pq_signing_key;
+         if (pq_key_str.rfind("PQ-WIF:", 0) == 0)
+            pq_key_str = pq_key_str.substr(7);
+         std::vector<char> pq_key_bytes = fc::from_base58(pq_key_str);
+         if (pq_key_bytes.size() >= 1)
+         {
+            uint8_t tag = static_cast<uint8_t>(pq_key_bytes[0]);
+            std::vector<char> pq_key_data(pq_key_bytes.begin() + 1, pq_key_bytes.end());
+            witness_create_op.new_pq_signing_key.value = chain::pq_public_key_type(tag, pq_key_data);
+         }
+      }
+
       if (_remote_db->get_witness_by_account(std::string(witness_create_op.witness_account)))
          FC_THROW("Account ${owner_account} is already a witness", ("owner_account", owner_account));
 
@@ -219,10 +237,10 @@ namespace graphene { namespace wallet { namespace detail {
       _wallet.pending_witness_registrations[owner_account] = key_to_wif(witness_private_key);
 
       return sign_transaction( tx, broadcast );
-   } FC_CAPTURE_AND_RETHROW( (owner_account)(broadcast) ) }
+   } FC_CAPTURE_AND_RETHROW( (owner_account)(url)(block_signing_key)(pq_signing_key)(broadcast) ) }
 
    signed_transaction wallet_api_impl::update_witness(string witness_name, string url,
-         string block_signing_key, bool broadcast )
+         string block_signing_key, string pq_signing_key, bool broadcast )
    { try {
       witness_object witness = get_witness(witness_name);
       account_object witness_account = get_account( witness.witness_account );
@@ -234,6 +252,20 @@ namespace graphene { namespace wallet { namespace detail {
          witness_update_op.new_url = url;
       if( block_signing_key != "" )
          witness_update_op.new_signing_key = public_key_type( block_signing_key );
+      if( !pq_signing_key.empty() )
+      {
+         // Parse PQ signing key: base58-encoded public key
+         std::string pq_key_str = pq_signing_key;
+         if (pq_key_str.rfind("PQ-WIF:", 0) == 0)
+            pq_key_str = pq_key_str.substr(7);
+         std::vector<char> pq_key_bytes = fc::from_base58(pq_key_str);
+         if (pq_key_bytes.size() >= 1)
+         {
+            uint8_t tag = static_cast<uint8_t>(pq_key_bytes[0]);
+            std::vector<char> pq_key_data(pq_key_bytes.begin() + 1, pq_key_bytes.end());
+            witness_update_op.new_pq_signing_key.value = chain::pq_public_key_type(tag, pq_key_data);
+         }
+      }
 
       signed_transaction tx;
       tx.operations.push_back( witness_update_op );
@@ -241,7 +273,7 @@ namespace graphene { namespace wallet { namespace detail {
       tx.validate();
 
       return sign_transaction( tx, broadcast );
-   } FC_CAPTURE_AND_RETHROW( (witness_name)(url)(block_signing_key)(broadcast) ) }
+   } FC_CAPTURE_AND_RETHROW( (witness_name)(url)(block_signing_key)(pq_signing_key)(broadcast) ) }
 
    signed_transaction wallet_api_impl::create_worker( string owner_account, time_point_sec work_begin_date,
          time_point_sec work_end_date, share_type daily_pay, string name, string url,
