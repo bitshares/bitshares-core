@@ -502,6 +502,15 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
       // Memo key change requires active authority (checked at verify_authority)
    }
 
+   // BTS-PQ-1: After fork or emergency sunset, migration authority must include PQ keys
+   if( d.is_pq_serialization_active() )
+   {
+      if( o.owner && o.owner->pq_key_auths.value.empty() )
+         FC_ASSERT( false, "Post-sunset migration requires PQ keys in owner authority" );
+      if( o.active && o.active->pq_key_auths.value.empty() )
+         FC_ASSERT( false, "Post-sunset migration requires PQ keys in active authority" );
+   }
+
     return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
 

@@ -115,6 +115,9 @@ bool database::is_pq_serialization_active()const
    // BTS-PQ-1: Two-phase activation latch
    // The latch is one-way: once set, it cannot be cleared.
    // Falls back to time floor (HARDFORK_BTS_PQ_1_TIME) if not yet latched.
+   // PQ emergency sunset also forces PQ serialization active.
+   if( get_global_properties().parameters.get_pq_emergency_sunset() )
+      return true;
    if( get_global_properties().parameters.get_pq_serialization_active() )
       return true;
    return head_block_time() >= HARDFORK_BTS_PQ_1_TIME;
@@ -942,17 +945,19 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
                            MUST_IGNORE_CUSTOM_OP_REQD_AUTHS(head_block_time()),
                            get_global_properties().parameters.max_authority_depth,
                            &pq_sigs);
+   }
 
-      // Fork-gated sunset guard: reject legacy-only signature transactions after
-      // HARDFORK_BTS_PQ_1_TIME activates. Transactions must include at least one
-      // PQ signature (ML-DSA-87 or hybrid) to be valid after the fork.
-      if( head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
-      {
-         if( trx.has_only_legacy_signatures() )
-            FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
-                                "Legacy-only secp256k1 signatures rejected after PQ hard fork activation. "
-                                "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
-      }
+   // Fork-gated sunset guard: reject legacy-only signature transactions after
+   // HARDFORK_BTS_PQ_1_TIME activates or when PQ emergency sunset is set.
+   // Transactions must include at least one PQ signature (ML-DSA-87 or hybrid)
+   // to be valid once PQ serialization is active. This check runs regardless of
+   // skip flags to ensure consensus enforcement.
+   if( is_pq_serialization_active() )
+   {
+      if( trx.has_only_legacy_signatures() )
+         FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
+                             "Legacy-only secp256k1 signatures rejected after PQ hard fork activation. "
+                             "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
    }
 
    //Skip all manner of expiration and TaPoS checking if we're on block 1; It's impossible that the transaction is
