@@ -64,6 +64,7 @@
 #include <fc/crypto/rand.hpp>
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/sha384.hpp>
 #include <fc/crypto/hybrid.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/network/resolve.hpp>
@@ -1500,6 +1501,15 @@ namespace graphene { namespace net { namespace detail {
       {
          user_data["pq_memo_key"] = _node_configuration.pq_encapsulation_key->to_base58();
       }
+
+      // BTS-PQ-1 Task 3.2: Include PQ identity key (ML-DSA-87 public key) in hello user_data
+      // for transcript signature verification. Separate from pq_memo_key (ML-KEM encapsulation key).
+      if( _node_configuration.pq_signing_key.valid() )
+      {
+         fc::mldsa87_public_key identity_pub = _node_configuration.pq_signing_key->public_key();
+         user_data["pq_identity_key"] = fc::to_base58(
+            std::vector<char>( identity_pub.data().begin(), identity_pub.data().end() ) );
+      }
       if( _node_configuration.pq_required )
       {
          user_data["pq_required"] = true;
@@ -1637,24 +1647,23 @@ namespace graphene { namespace net { namespace detail {
 
       // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
       // Verify the peer's ML-DSA-87 transcript signature if present.
-      // The peer must have sent their PQ memo key in user_data for us to verify.
+      // The peer must have sent their PQ identity key in user_data for us to verify.
       if( hello_message_received.pq_transcript_signature.valid() )
       {
-         if( hello_message_received.user_data.contains( "pq_memo_key" ) )
+         if( hello_message_received.user_data.contains( "pq_identity_key" ) )
          {
             try
             {
-               // Parse peer's PQ memo key (ML-DSA-87 public key)
-               const std::string& peer_pq_key_b58 = hello_message_received.user_data["pq_memo_key"].as_string();
+               // Parse peer's PQ identity key (ML-DSA-87 public key)
+               const std::string& peer_pq_key_b58 = hello_message_received.user_data["pq_identity_key"].as_string();
                std::vector<char> peer_pq_key_bytes = fc::from_base58( peer_pq_key_b58 );
-               // Expecting ML-DSA-87 public key (tag 0 + 2592 bytes = 2593 bytes)
-               if( peer_pq_key_bytes.size() >= 1 + fc::ML_DSA_87_PUBLIC_KEY_SIZE )
+               // Expecting ML-DSA-87 public key (2592 bytes, no tag prefix)
+               if( peer_pq_key_bytes.size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE )
                {
-                  fc::mldsa87_public_key peer_pq_pub_key(
-                     std::vector<char>( peer_pq_key_bytes.begin() + 1, peer_pq_key_bytes.end() ) );
+                  fc::mldsa87_public_key peer_pq_pub_key( peer_pq_key_bytes );
 
-                  // Reconstruct the transcript hash (same as sender)
-                  fc::sha256::encoder transcript_encoder;
+                  // Reconstruct the transcript hash (same as sender). Uses SHA-384 per Spec §7.1 / CNSA 2.0.
+                  fc::sha384::encoder transcript_encoder;
                   fc::raw::pack( transcript_encoder, hello_message_received.user_agent );
                   fc::raw::pack( transcript_encoder, hello_message_received.core_protocol_version );
                   fc::raw::pack( transcript_encoder, hello_message_received.inbound_address );
@@ -1664,13 +1673,13 @@ namespace graphene { namespace net { namespace detail {
                   fc::raw::pack( transcript_encoder, hello_message_received.signed_signature );
                   fc::raw::pack( transcript_encoder, hello_message_received.chain_id );
                   fc::raw::pack( transcript_encoder, hello_message_received.user_data );
-                  fc::sha256 transcript_hash = transcript_encoder.result();
+                  fc::sha384 transcript_hash = transcript_encoder.result();
 
-                  // Verify ML-DSA-87 signature
+                  // Verify ML-DSA-87 signature. SHA-384 produces 48-byte digest.
                   std::vector<char> pq_sig_bytes = fc::from_base58( *hello_message_received.pq_transcript_signature );
                   fc::verify_result result = fc::pq_dual_verify(
                      peer_pq_pub_key,
-                     std::vector<char>( transcript_hash.data(), transcript_hash.data() + 32 ),
+                     std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
                      pq_sig_bytes );
                   if( !result.verified() )
                   {
@@ -1696,7 +1705,7 @@ namespace graphene { namespace net { namespace detail {
          }
          else
          {
-            wlog( "Peer ${peer} sent PQ transcript signature but no PQ memo key in user_data",
+            wlog( "Peer ${peer} sent PQ transcript signature but no PQ identity key in user_data",
                   ("peer", remote_endpoint) );
          }
       }
@@ -2083,7 +2092,7 @@ namespace graphene { namespace net { namespace detail {
             // The transcript includes hello_message || connection_accepted (without pq_transcript_signature).
             if( _node_configuration.pq_signing_key.valid() )
             {
-               fc::sha256::encoder transcript_encoder;
+               fc::sha384::encoder transcript_encoder;
                // Pack hello_message fields (same as initiator's view)
                fc::raw::pack( transcript_encoder, hello_message_received.user_agent );
                fc::raw::pack( transcript_encoder, hello_message_received.core_protocol_version );
@@ -2097,10 +2106,10 @@ namespace graphene { namespace net { namespace detail {
                // Pack connection_accepted fields except pq_transcript_signature
                fc::raw::pack( transcript_encoder, conn_accepted.pq_memo_key );
                fc::raw::pack( transcript_encoder, conn_accepted.kem_ct_to_initiator );
-               fc::sha256 transcript_hash = transcript_encoder.result();
+               fc::sha384 transcript_hash = transcript_encoder.result();
 
                auto pq_sig = _node_configuration.pq_signing_key->sign(
-                  std::vector<char>( transcript_hash.data(), transcript_hash.data() + 32 ) );
+                  std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ) );
                conn_accepted.pq_transcript_signature = fc::to_base58( pq_sig );
             }
 
@@ -2134,27 +2143,42 @@ namespace graphene { namespace net { namespace detail {
          {
             try
             {
-               // Parse responder's PQ memo key (ML-DSA-87 public key)
-               const std::string& responder_pq_key_b58 = *conn_accepted.pq_memo_key;
-               std::vector<char> responder_pq_key_bytes = fc::from_base58( responder_pq_key_b58 );
-               if( responder_pq_key_bytes.size() >= 1 + fc::ML_DSA_87_PUBLIC_KEY_SIZE )
+               // Parse responder's PQ identity key (ML-DSA-87 public key) from user_data
+               if( !originating_peer->last_hello_message->user_data.contains( "pq_identity_key" ) )
                {
-                  fc::mldsa87_public_key responder_pq_pub_key(
-                     std::vector<char>( responder_pq_key_bytes.begin() + 1, responder_pq_key_bytes.end() ) );
+                  wlog( "Peer ${peer} sent PQ transcript signature but no PQ identity key in hello user_data",
+                        ("peer", originating_peer->get_remote_endpoint()) );
+                  disconnect_from_peer( originating_peer, "Missing PQ identity key in hello" );
+                  return;
+               }
+               const std::string& responder_pq_key_b58 = originating_peer->last_hello_message->user_data["pq_identity_key"].as_string();
+               std::vector<char> responder_pq_key_bytes = fc::from_base58( responder_pq_key_b58 );
+               if( responder_pq_key_bytes.size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE )
+               {
+                  fc::mldsa87_public_key responder_pq_pub_key( responder_pq_key_bytes );
 
                   // Reconstruct the transcript hash (same as responder: hello || connection_accepted)
-                  fc::sha256::encoder transcript_encoder;
-                  fc::raw::pack( transcript_encoder, *originating_peer->last_hello_message );
-                  // Pack connection_accepted fields except pq_transcript_signature
+                  // Uses SHA-384 per Spec §7.1 / CNSA 2.0.
+                  // Must use identical field-by-field serialization as the signing side.
+                  fc::sha384::encoder transcript_encoder;
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->user_agent );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->core_protocol_version );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->inbound_address );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->inbound_port );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->outbound_port );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->node_public_key );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->signed_signature );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->chain_id );
+                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->user_data );
                   fc::raw::pack( transcript_encoder, conn_accepted.pq_memo_key );
                   fc::raw::pack( transcript_encoder, conn_accepted.kem_ct_to_initiator );
-                  fc::sha256 transcript_hash = transcript_encoder.result();
+                  fc::sha384 transcript_hash = transcript_encoder.result();
 
-                  // Verify ML-DSA-87 signature
+                  // Verify ML-DSA-87 signature. SHA-384 produces 48-byte digest.
                   std::vector<char> pq_sig_bytes = fc::from_base58( *conn_accepted.pq_transcript_signature );
                   fc::verify_result result = fc::pq_dual_verify(
                      responder_pq_pub_key,
-                     std::vector<char>( transcript_hash.data(), transcript_hash.data() + 32 ),
+                     std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
                      pq_sig_bytes );
                   if( !result.verified() )
                   {
@@ -4461,7 +4485,7 @@ namespace graphene { namespace net { namespace detail {
       // The transcript is the hello message WITHOUT the pq_transcript_signature field.
       if( _node_configuration.pq_signing_key.valid() )
       {
-         fc::sha256::encoder transcript_encoder;
+         fc::sha384::encoder transcript_encoder;
          // Pack all fields except pq_transcript_signature
          fc::raw::pack( transcript_encoder, _user_agent_string );
          fc::raw::pack( transcript_encoder, core_protocol_version );
@@ -4472,10 +4496,10 @@ namespace graphene { namespace net { namespace detail {
          fc::raw::pack( transcript_encoder, signature );
          fc::raw::pack( transcript_encoder, _chain_id );
          fc::raw::pack( transcript_encoder, generate_hello_user_data() );
-         fc::sha256 transcript_hash = transcript_encoder.result();
+         fc::sha384 transcript_hash = transcript_encoder.result();
 
          auto pq_sig = _node_configuration.pq_signing_key->sign(
-            std::vector<char>( transcript_hash.data(), transcript_hash.data() + 32 ) );
+            std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ) );
          hello.pq_transcript_signature = fc::to_base58( pq_sig );
       }
 
