@@ -31,6 +31,10 @@ pq_public_key_type pq_public_key_type::from_string( const std::string& s )
    FC_ASSERT( bin.size() >= 5, "Invalid PQ public key: too short" );
 
    uint8_t tag = bin[0];
+   // Validate tag per Spec Appendix F.3: tag 1 (ML-DSA-65) is reserved,
+   // tags > 3 are unsupported.
+   FC_ASSERT( tag != 1, "PQ public key tag 1 (ML-DSA-65) is reserved" );
+   FC_ASSERT( tag <= 3, "PQ public key tag ${t} is not supported", ("t", tag) );
    std::vector<char> data( bin.begin() + 1, bin.end() - 4 );  // exclude tag and checksum
    
    // Verify checksum

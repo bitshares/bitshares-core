@@ -197,11 +197,15 @@ struct sign_state
          const authority& auth = *au;
 
          uint32_t total_weight = 0;
+         uint32_t total_pq_weight = 0;
+         uint32_t verified_pq_weight = 0;
+         bool has_pq_keys = !auth.pq_key_auths.value.empty();
+
          for( const auto& k : auth.key_auths )
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold )
+               if( total_weight >= auth.weight_threshold && !has_pq_keys )
                   return true;
             }
 
@@ -209,11 +213,13 @@ struct sign_state
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold )
+               if( total_weight >= auth.weight_threshold && !has_pq_keys )
                   return true;
             }
 
          for( const auto& k : auth.pq_key_auths.value )
+         {
+            total_pq_weight += k.second;
             if( _pq_sigs && _tx_digest.data()[0] != 0 )
             {
                fc::sha256 key_ref = k.first.key_id();
@@ -235,8 +241,7 @@ struct sign_state
                         sig );
                      if( result.verified() )
                      {
-                        total_weight += k.second;
-                        if( total_weight >= auth.weight_threshold ) return true;
+                        verified_pq_weight += k.second;
                      }
                      break;
                   }
@@ -255,14 +260,22 @@ struct sign_state
                         hyb.mldsa87_signature() );
                      if( result.verified() )
                      {
-                        total_weight += k.second;
-                        if( total_weight >= auth.weight_threshold ) return true;
+                        verified_pq_weight += k.second;
                      }
                      break;
                   }
                   default: break; // unknown tag
                }
             }
+         }
+
+         // All PQ key_auths must have verified signatures (no partial PQ weight).
+         if( has_pq_keys && verified_pq_weight < total_pq_weight )
+            return false;
+
+         total_weight += verified_pq_weight;
+         if( total_weight >= auth.weight_threshold )
+            return true;
 
          for( const auto& a : auth.account_auths )
          {

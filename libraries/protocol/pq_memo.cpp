@@ -55,7 +55,7 @@ std::array<unsigned char, 32> derive_memo_key( const std::array<unsigned char, 3
 {
    std::vector<char> ikm( ss.begin(), ss.end() );
    // HKDF-SHA-384 with empty salt and the domain-separated context as info.
-   auto key = fc::hybrid_sp800_56c_combine( /*classical=*/{}, ikm, context, 32 );
+   auto key = fc::hybrid_sp800_56c_combine( /*classical=*/{}, ikm, context, {}, {}, 32 );
    if( key.size() != 32 )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo: unexpected derived key length" );
    std::array<unsigned char, 32> out;

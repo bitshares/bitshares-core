@@ -39,7 +39,7 @@ uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
    {
       case 0: return 4627;  // ML-DSA-87
       case 1: return 3309;  // ML-DSA-65 (reserved)
-      case 2: return 7856;  // SLH-DSA 128s
+      case 2: return 0;     // SLH-DSA: variable (7856 for 128s, 29792 for 256s)
       case 3: return 4692;  // Hybrid [65][4627]
       default: return 0;    // invalid tag
    }
@@ -49,15 +49,35 @@ void pq_signature_store::add( const pq_signature_type& sig )
 {
    // Tag validity check.
    uint32_t expected_size = expected_sig_size( sig.which() );
-   if ( expected_size == 0 )
+   if ( expected_size == 0 && sig.which() > 3 )
       FC_THROW_EXCEPTION( pq_signature_invalid_tag,
                           "PQ signature tag ${t} is not supported", ("t", sig.which()) );
 
    // Exact length check.
-   if ( sig.sig().size() != expected_size )
+   bool size_ok = false;
+   if ( sig.which() == 2 )
+   {
+      // SLH-DSA: parameter-set byte || signature bytes
+      if ( sig.sig().size() >= 1 )
+      {
+         unsigned char param_byte = static_cast<unsigned char>( sig.sig()[0] );
+         switch ( param_byte )
+         {
+            case 0x03: size_ok = ( sig.sig().size() == 7856 ); break;  // SLH-DSA 128s
+            case 0x07: size_ok = ( sig.sig().size() == 29792 ); break; // SLH-DSA 256s
+            default: break;
+         }
+      }
+   }
+   else if ( expected_size != 0 )
+   {
+      size_ok = ( sig.sig().size() == expected_size );
+   }
+
+   if ( !size_ok )
       FC_THROW_EXCEPTION( pq_signature_over_length,
-                          "PQ signature tag ${t} expects ${e} bytes, got ${a}",
-                          ("t", sig.which())("e", expected_size)("a", sig.sig().size()) );
+                          "PQ signature tag ${t} has invalid size ${a}",
+                          ("t", sig.which())("a", sig.sig().size()) );
 
    // Duplicate key_ref check.
    if ( _key_refs.find( sig.key_ref() ) != _key_refs.end() )
