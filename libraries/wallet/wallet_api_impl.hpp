@@ -425,7 +425,7 @@ public:
    map<chain::pq_public_key_type, string> _pq_keys;
    // ML-KEM-1024 memo decapsulation keys, keyed by their encapsulation key (hex dk value).
    map<chain::pq_public_key_type, string> _pq_memo_keys;
-   fc::sha512                  _checksum;
+   fc::sha256                  _checksum;
 
    chain_id_type           _chain_id;
    fc::api<login_api>      _remote_api;

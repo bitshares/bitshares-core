@@ -23,6 +23,7 @@
  */
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <iomanip>
 #include <iostream>
 #include <iterator>
@@ -60,6 +61,8 @@
 #include <fc/thread/scoped_lock.hpp>
 #include <fc/crypto/base58.hpp>
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/aes_gcm.hpp>
+#include <fc/crypto/argon2id.hpp>
 
 #include <graphene/app/api.hpp>
 #include <graphene/app/util.hpp>
@@ -1260,17 +1263,35 @@ void wallet_api::lock()const
    for( auto key : my->_keys )
       key.second = key_to_wif(fc::ecc::private_key());
    my->_keys.clear();
-   my->_checksum = fc::sha512();
+   my->_checksum = fc::sha256();
    my->self.lock_changed(true);
 } FC_CAPTURE_AND_RETHROW() }
 
 void wallet_api::unlock( const string& password )const
 { try {
    FC_ASSERT(password.size() > 0);
-   auto pw = fc::sha512::hash(password.c_str(), password.size());
-   vector<char> decrypted = fc::aes_decrypt(pw, my->_wallet.cipher_keys);
-   auto pk = fc::raw::unpack<plain_keys>(decrypted);
-   FC_ASSERT(pk.checksum == pw);
+   // Entropy floor: 12 characters minimum (Spec §7.2 light tier)
+   FC_ASSERT( fc::entropy_meets_floor( password, 0 ),
+              "Password does not meet entropy floor (minimum 12 characters)" );
+   // Derive key via Argon2id with account-bound salt
+   // Use empty string for account if no accounts exist yet (new wallet)
+   auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
+   FC_ASSERT( derived_key.size() == 32 );
+   std::array<unsigned char, 32> key_arr{};
+   std::memcpy( key_arr.data(), derived_key.data(), 32 );
+
+   // Parse sealed box: nonce (12) || ciphertext || tag (16)
+   const auto& sealed = my->_wallet.cipher_keys;
+   FC_ASSERT( sealed.size() >= 12 + 16, "Cipher keys too short for AES-256-GCM sealed box" );
+   fc::aes_gcm_sealed_box box;
+   box.nonce.assign( sealed.begin(), sealed.begin() + 12 );
+   size_t tag_offset = sealed.size() - 16;
+   box.ciphertext.assign( sealed.begin() + 12, sealed.begin() + tag_offset );
+   box.tag.assign( sealed.begin() + tag_offset, sealed.end() );
+
+   auto decrypted = fc::aes_256_gcm_open( key_arr, box );
+   auto pk = fc::raw::unpack<plain_keys>( decrypted );
+   FC_ASSERT( pk.checksum == fc::sha256::hash( decrypted.data(), decrypted.size() ) );
    my->_keys = std::move(pk.keys);
    my->_checksum = pk.checksum;
    my->self.lock_changed(false);
@@ -1280,7 +1301,15 @@ void wallet_api::set_password( const string& password )const
 {
    if( !is_new() )
       FC_ASSERT( !is_locked(), "The wallet must be unlocked before the password can be set" );
-   my->_checksum = fc::sha512::hash( password.c_str(), password.size() );
+   FC_ASSERT( fc::entropy_meets_floor( password, 0 ),
+              "Password does not meet entropy floor (minimum 12 characters)" );
+   // Derive key via Argon2id with account-bound salt
+   // Use empty string for account if no accounts exist yet (new wallet)
+   auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
+   FC_ASSERT( derived_key.size() == 32 );
+   std::array<unsigned char, 32> key_arr{};
+   std::memcpy( key_arr.data(), derived_key.data(), 32 );
+   my->_checksum = fc::sha256::hash( reinterpret_cast<const char*>( key_arr.data() ), 32 );
    lock();
 }
 

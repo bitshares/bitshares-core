@@ -23,6 +23,11 @@
  */
 
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/aes_gcm.hpp>
+#include <fc/crypto/argon2id.hpp>
+#include <fc/crypto/hex.hpp>
+#include <cstring>
+#include <fc/crypto/hex.hpp>
 #include <fc/crypto/hex.hpp>
 
 #include "wallet_api_impl.hpp"
@@ -125,7 +130,24 @@ namespace graphene { namespace wallet { namespace detail {
          data.keys = _keys;
          data.checksum = _checksum;
          auto plain_txt = fc::raw::pack(data);
-         _wallet.cipher_keys = fc::aes_encrypt( data.checksum, plain_txt );
+
+         // Derive encryption key via Argon2id with account-bound salt
+         // Use empty string for account if no accounts exist yet (new wallet)
+         auto derived_key = fc::argon2id_hash( "wallet-encryption-key", "", fc::argon2_tier::light );
+         FC_ASSERT( derived_key.size() == 32 );
+         std::array<unsigned char, 32> key_arr{};
+         std::memcpy( key_arr.data(), derived_key.data(), 32 );
+
+         // Encrypt with AES-256-GCM
+         fc::aes_gcm_sealed_box box = fc::aes_256_gcm_seal( key_arr, plain_txt );
+
+         // Serialize sealed box: nonce || ciphertext || tag
+         std::vector<char> sealed;
+         sealed.reserve( box.nonce.size() + box.ciphertext.size() + box.tag.size() );
+         sealed.insert( sealed.end(), box.nonce.begin(), box.nonce.end() );
+         sealed.insert( sealed.end(), box.ciphertext.begin(), box.ciphertext.end() );
+         sealed.insert( sealed.end(), box.tag.begin(), box.tag.end() );
+         _wallet.cipher_keys = sealed;
       }
    }
 

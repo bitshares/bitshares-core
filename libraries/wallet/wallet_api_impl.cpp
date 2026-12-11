@@ -297,7 +297,7 @@ namespace graphene { namespace wallet { namespace detail {
     */
    bool wallet_api_impl::is_locked()const
    {
-      return _checksum == fc::sha512();
+      return _checksum == fc::sha256();
    }
 
    void wallet_api_impl::resync()

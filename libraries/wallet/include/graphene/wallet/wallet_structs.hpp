@@ -39,7 +39,7 @@ using transaction_handle_type = uint32_t;
 struct plain_keys
 {
    map<public_key_type, string>  keys;
-   fc::sha512                    checksum;
+   fc::sha256                    checksum;
 };
 
 struct brain_key_info
@@ -177,6 +177,12 @@ struct wallet_data
       }
    }
 
+   /** Wallet format version (2 = Argon2id + AES-256-GCM) */
+   uint32_t version = 2;
+
+   /** KDF identifier: 0 = legacy (SHA-512 + AES-CBC), 1 = Argon2id + AES-256-GCM */
+   uint32_t kdf_identifier = 1;
+
    /** encrypted keys */
    vector<char>              cipher_keys;
 
@@ -198,6 +204,9 @@ struct wallet_data
    // BTS-PQ-1: Local memo store for sender-read asymmetry mitigation
    // Maps recipient account_id + key_id to plaintext memo
    map< pair<account_id_type, fc::sha256>, string > local_memo_store;
+
+   // BTS-PQ-1: PQ private keys (ML-DSA-87) persisted to wallet file
+   map<public_key_type, string> pq_private_keys;
 };
 
 struct exported_account_keys
@@ -336,6 +345,8 @@ FC_REFLECT( graphene::wallet::plain_keys, (keys)(checksum) )
 FC_REFLECT( graphene::wallet::wallet_data,
             (chain_id)
             (my_accounts)
+            (version)
+            (kdf_identifier)
             (cipher_keys)
             (extra_keys)
             (pending_account_registrations)(pending_witness_registrations)
@@ -345,6 +356,7 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (ws_user)
             (ws_password)
             (local_memo_store)
+            (pq_private_keys)
           )
 
 FC_REFLECT( graphene::wallet::brain_key_info,
