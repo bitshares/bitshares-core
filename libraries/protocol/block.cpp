@@ -85,13 +85,14 @@ namespace graphene { namespace protocol {
    fc::sha256 signed_block_header::pq_signing_digest( const fc::sha256& chain_id,
                                                       const pq_public_key_type& pq_key )const
    {
-      // Digest the header with the PQ fields cleared so signing and validation
-      // agree regardless of whether the PQ signature is already attached. Use an
-      // explicitly current format so the digest does not depend on the caller's
-      // thread-local serialization state.
+      // Digest the header with the PQ signature cleared so signing and validation
+      // agree regardless of whether the PQ signature is already attached. The
+      // state_anchor is intentionally NOT cleared: per Spec M.6, the state anchor
+      // must be bound into the PQ signature so it cannot be tampered with after
+      // signing. Use an explicitly current format so the digest does not depend
+      // on the caller's thread-local serialization state.
       signed_block_header copy = *this;
       copy.witness_pq_signature.value = pq_signature_type();
-      copy.state_anchor.value = fc::sha256();
 
       fc::raw::scoped_pq_format scope( fc::raw::pq_format::current );
       fc::sha256 header_digest = copy.digest();

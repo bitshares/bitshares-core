@@ -698,16 +698,17 @@ signed_block database::_generate_block(
       const auto& witness_obj = witness_id(*this);
       if( witness_obj.pq_signing_key.valid() )
       {
+         // Set state_anchor BEFORE PQ signing so the ML-DSA-87 signature binds
+         // to the state anchor value (Spec M.6).
+         if( is_pq_serialization_active() )
+            pending_block.state_anchor.value = compute_state_hash();
+
          // Sign the block with the witness ML-DSA-87 key. The signature binds the
          // block header, the classical witness signature, and the PQ key id.
          pending_block.sign_pq( block_signing_pq_private_key, get_chain_id(),
                                 *witness_obj.pq_signing_key );
       }
    }
-
-   // Set state_anchor when PQ serialization is active
-   if( is_pq_serialization_active() )
-      pending_block.state_anchor.value = compute_state_hash();
 
    push_block( pending_block, skip | skip_transaction_signatures );
 
