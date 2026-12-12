@@ -25,6 +25,7 @@
 #include <fc/crypto/aes.hpp>
 #include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/argon2id.hpp>
+#include <fc/crypto/hybrid.hpp>
 #include <fc/crypto/hex.hpp>
 #include <cstring>
 #include <array>
@@ -700,6 +701,41 @@ bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_h
    chain::pq_public_key_type pq_ek( 0, ek.data() );
    _pq_memo_keys[pq_ek] = dk_hex;
    return true;
+}
+
+vector<pq_brain_key_info> wallet_api_impl::derive_pq_keys_from_brain_key(
+      const string& brain_key, uint32_t account_index )const
+{
+   return graphene::wallet::utility::derive_pq_keys_from_brain_key( brain_key, account_index, _chain_id );
+}
+
+string wallet_api_impl::import_pq_key_from_brain_key( const string& brain_key, uint32_t account_index,
+                                                      const string& role )
+{
+   vector<pq_brain_key_info> derived = derive_pq_keys_from_brain_key( brain_key, account_index );
+   for( const pq_brain_key_info& info : derived )
+   {
+      if( info.role != role )
+         continue;
+
+      if( role == "memo" )
+      {
+         FC_ASSERT( import_pq_memo_key( "", info.mlkem_decapsulation_key_hex ),
+                    "failed to register derived PQ memo key" );
+      }
+
+      // Register the ML-DSA key for signing.
+      std::vector<char> seed_bytes = fc::from_base58( info.wif_priv_key.substr( 7 ) );
+      FC_ASSERT( seed_bytes.size() == 32, "derived PQ-WIF seed has unexpected size" );
+      std::array<unsigned char, 32> seed_arr{};
+      std::memcpy( seed_arr.data(), seed_bytes.data(), 32 );
+      fc::mldsa87_private_key priv_key = fc::mldsa87_private_key::from_seed( seed_arr );
+      chain::pq_public_key_type pq_pub_key( 0, priv_key.public_key().data() );
+      _pq_keys[pq_pub_key] = info.wif_priv_key;
+      return info.mldsa_pub_key;
+   }
+
+   FC_ASSERT( false, "role must be owner, active or memo" );
 }
 
 } } } // namespace graphene::wallet::detail

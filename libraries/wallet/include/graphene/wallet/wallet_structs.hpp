@@ -49,6 +49,24 @@ struct brain_key_info
    public_key_type pub_key;
 };
 
+/**
+ * BSIP-138: deterministic post-quantum keys derived from a brainkey.
+ * The ML-DSA seed is 32 bytes (FIPS 204 seed-based KeyGen); the ML-KEM seed
+ * is 64 bytes (FIPS 203). Roles are owner, active, memo.
+ */
+struct pq_brain_key_info
+{
+   string   role;
+   uint32_t account_index = 0;
+   string   brain_priv_key;
+   string   wif_priv_key;              // "PQ-WIF:" + base58(32-byte ML-DSA seed)
+   string   mldsa_seed_hex;
+   string   mlkem_seed_hex;
+   string   mldsa_pub_key;             // BTSMLD base58
+   string   mlkem_encapsulation_key;   // BTSKEM base58
+   string   mlkem_decapsulation_key_hex;
+};
+
 
 /**
  *  Contains the confirmation receipt the sender must give the receiver and
@@ -303,6 +321,21 @@ class utility {
       static vector<brain_key_info> derive_owner_keys_from_brain_key( const string& brain_key,
                                                                       uint32_t number_of_desired_keys = 1 );
 
+      /** BSIP-138: derive ML-DSA-87 / ML-KEM-1024 seeds and public keys for the
+       *  owner, active and memo roles from a brainkey.
+       *
+       *  role_info = 'BTS-PQ-v1' || varuint(account_index) || role
+       *  mldsa_seed = HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=32)
+       *  mlkem_seed = HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=64)
+       */
+      static vector<pq_brain_key_info> derive_pq_keys_from_brain_key(
+            const string& brain_key, uint32_t account_index, const chain_id_type& chain_id );
+
+      /** Suggest a brain key that mixes OS entropy with caller-supplied entropy
+       *  (HKDF-SHA-384). Use when the caller has a password or hardware
+       *  entropy source to add. */
+      static brain_key_info suggest_brain_key_with_entropy( const string& user_entropy );
+
       /** Suggests a safe brain key to use for creating your account.
        * \c create_account_with_brain_key() requires you to specify a 'brain key',
        * a long passphrase that provides enough entropy to generate cyrptographic
@@ -362,6 +395,18 @@ FC_REFLECT( graphene::wallet::brain_key_info,
             (brain_priv_key)
             (wif_priv_key)
             (pub_key)
+          )
+
+FC_REFLECT( graphene::wallet::pq_brain_key_info,
+            (role)
+            (account_index)
+            (brain_priv_key)
+            (wif_priv_key)
+            (mldsa_seed_hex)
+            (mlkem_seed_hex)
+            (mldsa_pub_key)
+            (mlkem_encapsulation_key)
+            (mlkem_decapsulation_key_hex)
           )
 
 FC_REFLECT( graphene::wallet::exported_account_keys, (account_name)(encrypted_private_keys)(public_keys) )

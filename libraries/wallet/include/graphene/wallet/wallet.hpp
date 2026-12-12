@@ -616,6 +616,36 @@ class wallet_api
      vector<brain_key_info> derive_owner_keys_from_brain_key( const string& brain_key,
                                                               uint32_t number_of_desired_keys = 1 ) const;
 
+     /** Suggest a brain key that mixes OS entropy with caller-supplied entropy
+      *  (HKDF-SHA-384). Use when a password or hardware entropy source exists.
+      *
+      * @param user_entropy caller entropy, at least 8 characters
+      * @return suggested brain_key_info
+      */
+     brain_key_info suggest_brain_key_with_entropy( const string& user_entropy )const;
+
+     /** BSIP-138: derive ML-DSA-87 and ML-KEM-1024 keys for the owner, active
+      *  and memo roles from a brainkey. Deterministic and chain-bound.
+      *
+      * @param brain_key existing 16-word brainkey
+      * @param account_index account index for multiple accounts per brainkey
+      * @return one entry per role with seeds, PQ-WIF, and public keys
+      */
+     vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
+                                                              uint32_t account_index = 0 )const;
+
+     /** BSIP-138: derive a role key from a brainkey and register it in the
+      *  wallet. For role "memo" the ML-KEM decapsulation key is registered for
+      *  PQ memo reading.
+      *
+      * @param brain_key existing 16-word brainkey
+      * @param account_index account index
+      * @param role "owner", "active" or "memo"
+      * @return the ML-DSA-87 public key (base58)
+      */
+     string import_pq_key_from_brain_key( const string& brain_key, uint32_t account_index,
+                                          const string& role = "active" );
+
      /**
       * Determine whether a textual representation of a public key
       * (in Base-58 format) is *currently* linked
@@ -1899,6 +1929,9 @@ FC_API( graphene::wallet::wallet_api,
         (import_balance)
         (suggest_brain_key)
         (derive_owner_keys_from_brain_key)
+        (suggest_brain_key_with_entropy)
+        (derive_pq_keys_from_brain_key)
+        (import_pq_key_from_brain_key)
         (register_account)
         (upgrade_account)
         (create_account_with_brain_key)

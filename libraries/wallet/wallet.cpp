@@ -61,6 +61,10 @@
 #include <fc/thread/scoped_lock.hpp>
 #include <fc/crypto/base58.hpp>
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/hybrid.hpp>
+#include <fc/crypto/rand.hpp>
+#include <fc/crypto/hex.hpp>
+#include <array>
 #include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/argon2id.hpp>
 
@@ -99,6 +103,31 @@ namespace graphene { namespace wallet {
 
       return fc::sha256::hash( to_sign.str() );
    }
+   // Build a 16-word brainkey from 64 bytes of entropy.
+   static brain_key_info brain_key_info_from_entropy( const std::vector<char>& entropy_bytes )
+   {
+      brain_key_info result;
+      FC_ASSERT( entropy_bytes.size() >= 32, "insufficient entropy for brainkey" );
+      fc::bigint entropy( entropy_bytes.data(), entropy_bytes.size() );
+      string brain_key;
+
+      for( uint32_t i = 0; i < BRAIN_KEY_WORD_COUNT; ++i )
+      {
+         fc::bigint choice = entropy % graphene::words::word_list_size;
+         entropy /= graphene::words::word_list_size;
+         if (i > 0)
+            brain_key += " ";
+         brain_key += graphene::words::word_list[choice.to_int64()];
+      }
+
+      brain_key = detail::normalize_brain_key(brain_key);
+      fc::ecc::private_key priv_key = detail::derive_private_key(brain_key, 0);
+      result.brain_priv_key = brain_key;
+      result.wif_priv_key = key_to_wif(priv_key);
+      result.pub_key = priv_key.get_public_key();
+      return result;
+   }
+
    vector<brain_key_info> utility::derive_owner_keys_from_brain_key( const string& brain_key,
                                                                      uint32_t number_of_desired_keys )
    {
@@ -124,32 +153,72 @@ namespace graphene { namespace wallet {
 
    brain_key_info utility::suggest_brain_key()
    {
-      brain_key_info result;
       // create a private key for secure entropy
       fc::sha256 sha_entropy1 = fc::ecc::private_key::generate().get_secret();
       fc::sha256 sha_entropy2 = fc::ecc::private_key::generate().get_secret();
-      fc::bigint entropy1(sha_entropy1.data(), sha_entropy1.data_size());
-      fc::bigint entropy2(sha_entropy2.data(), sha_entropy2.data_size());
-      fc::bigint entropy(entropy1);
-      entropy <<= 8 * sha_entropy1.data_size();
-      entropy += entropy2;
-      string brain_key = "";
+      std::vector<char> entropy;
+      entropy.reserve( 64 );
+      entropy.insert( entropy.end(), sha_entropy1.data(), sha_entropy1.data() + sha_entropy1.data_size() );
+      entropy.insert( entropy.end(), sha_entropy2.data(), sha_entropy2.data() + sha_entropy2.data_size() );
+      return brain_key_info_from_entropy( entropy );
+   }
 
-      for( uint32_t i = 0; i < BRAIN_KEY_WORD_COUNT; ++i )
+   brain_key_info utility::suggest_brain_key_with_entropy( const string& user_entropy )
+   {
+      FC_ASSERT( user_entropy.size() >= 8,
+                 "user entropy must be at least 8 characters" );
+
+      // OS entropy: 64 bytes from the platform CSPRNG.
+      std::vector<char> os_entropy( 64 );
+      fc::rand_bytes( os_entropy.data(), static_cast<int>( os_entropy.size() ) );
+
+      // Mix OS entropy with caller entropy through HKDF-SHA-384 so neither
+      // source alone determines the brainkey.
+      const std::string salt_str = "BTS-PQ-brainkey-v1";
+      std::vector<char> salt( salt_str.begin(), salt_str.end() );
+      std::vector<char> info( user_entropy.begin(), user_entropy.end() );
+      std::vector<char> mixed = fc::hkdf_sha384( os_entropy, salt, info, 64 );
+      return brain_key_info_from_entropy( mixed );
+   }
+
+   vector<pq_brain_key_info> utility::derive_pq_keys_from_brain_key(
+         const string& brain_key, uint32_t account_index, const chain_id_type& chain_id )
+   {
+      vector<pq_brain_key_info> results;
+      const string normalized = detail::normalize_brain_key( brain_key );
+      std::vector<char> brainkey_bytes( normalized.begin(), normalized.end() );
+      std::vector<char> chain_bytes( chain_id.data(), chain_id.data() + chain_id.data_size() );
+
+      for( const char* role : { "owner", "active", "memo" } )
       {
-         fc::bigint choice = entropy % graphene::words::word_list_size;
-         entropy /= graphene::words::word_list_size;
-         if (i > 0)
-            brain_key += " ";
-         brain_key += graphene::words::word_list[choice.to_int64()];
-      }
+         std::vector<char> mldsa_seed, mlkem_seed;
+         fc::derive_pq_keys_from_brainkey( brainkey_bytes, chain_bytes, account_index, role,
+                                           mldsa_seed, mlkem_seed );
+         FC_ASSERT( mldsa_seed.size() == 32 && mlkem_seed.size() == 64,
+                    "brainkey PQ derivation returned unexpected seed sizes" );
 
-      brain_key = detail::normalize_brain_key(brain_key);
-      fc::ecc::private_key priv_key = detail::derive_private_key(brain_key, 0);
-      result.brain_priv_key = brain_key;
-      result.wif_priv_key = key_to_wif(priv_key);
-      result.pub_key = priv_key.get_public_key();
-      return result;
+         std::array<unsigned char, 32> mldsa_arr{};
+         std::memcpy( mldsa_arr.data(), mldsa_seed.data(), 32 );
+         fc::mldsa87_private_key mldsa_sk = fc::mldsa87_private_key::from_seed( mldsa_arr );
+
+         std::array<unsigned char, 64> mlkem_arr{};
+         std::memcpy( mlkem_arr.data(), mlkem_seed.data(), 64 );
+         auto mlkem_kp = fc::mlkem1024_keypair_from_seed( mlkem_arr );
+
+         pq_brain_key_info info;
+         info.role = role;
+         info.account_index = account_index;
+         info.brain_priv_key = normalized;
+         info.wif_priv_key = "PQ-WIF:" + fc::to_base58( mldsa_seed );
+         info.mldsa_seed_hex = fc::to_hex( mldsa_seed.data(), mldsa_seed.size() );
+         info.mlkem_seed_hex = fc::to_hex( mlkem_seed.data(), mlkem_seed.size() );
+         info.mldsa_pub_key = mldsa_sk.public_key().to_base58();
+         info.mlkem_encapsulation_key = mlkem_kp.first.to_base58();
+         info.mlkem_decapsulation_key_hex =
+            fc::to_hex( mlkem_kp.second.data().data(), mlkem_kp.second.data().size() );
+         results.push_back( info );
+      }
+      return results;
    }
 }}
 
@@ -483,6 +552,23 @@ vector<brain_key_info> wallet_api::derive_owner_keys_from_brain_key(
       uint32_t number_of_desired_keys ) const
 {
    return graphene::wallet::utility::derive_owner_keys_from_brain_key(brain_key, number_of_desired_keys);
+}
+
+brain_key_info wallet_api::suggest_brain_key_with_entropy( const string& user_entropy )const
+{
+   return graphene::wallet::utility::suggest_brain_key_with_entropy( user_entropy );
+}
+
+vector<pq_brain_key_info> wallet_api::derive_pq_keys_from_brain_key(
+      const string& brain_key, uint32_t account_index )const
+{
+   return my->derive_pq_keys_from_brain_key( brain_key, account_index );
+}
+
+string wallet_api::import_pq_key_from_brain_key(
+      const string& brain_key, uint32_t account_index, const string& role )
+{
+   return my->import_pq_key_from_brain_key( brain_key, account_index, role );
 }
 
 bool wallet_api::is_public_key_registered( const string& public_key ) const

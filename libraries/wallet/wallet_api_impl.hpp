@@ -193,6 +193,15 @@ public:
    // reading PQ memos addressed to the account (BTS-PQ-1, BSIP-139).
    bool import_pq_memo_key( string account_name_or_id, string dk_hex );
 
+   // BSIP-138: derive the three PQ roles from a brainkey.
+   vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
+                                                            uint32_t account_index )const;
+
+   // BSIP-138: derive a role key from a brainkey and register it for signing
+   // (ML-DSA) or memo decryption (ML-KEM). Returns the ML-DSA public key (base58).
+   string import_pq_key_from_brain_key( const string& brain_key, uint32_t account_index,
+                                        const string& role );
+
    vector< signed_transaction > import_balance( string name_or_id, const vector<string>& wif_keys, bool broadcast );
 
    bool load_wallet_file(string wallet_filename = "");
