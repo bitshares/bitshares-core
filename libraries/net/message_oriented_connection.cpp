@@ -162,8 +162,11 @@ namespace graphene { namespace net {
     void message_oriented_connection_impl::read_loop()
     {
       VERIFY_CORRECT_THREAD();
+      // The legacy header is 8 bytes (size + msg_type). PQ nodes add a 1-byte
+      // version field (with 3 bytes padding), making the header 12 bytes.
+      // We read the legacy 8 bytes first, then the optional version byte.
+      const int LEGACY_HEADER_SIZE = 8;
       const int BUFFER_SIZE = 16;
-      const int LEFTOVER = BUFFER_SIZE - sizeof(message_header);
       static_assert(BUFFER_SIZE >= sizeof(message_header), "insufficient buffer");
 
       no_parallel_execution_guard guard( &_read_loop_in_progress );
@@ -181,22 +184,66 @@ namespace graphene { namespace net {
         while( true )
         {
           try {
-            _sock.read(buffer, BUFFER_SIZE);
+            // Read the legacy 8-byte header (size + msg_type)
+            _sock.read(buffer, LEGACY_HEADER_SIZE);
           } catch ( const fc::canceled_exception& ) {
             io_error = true;
             throw;
           }
-          _bytes_received += BUFFER_SIZE;
-          memcpy((char*)&m, buffer, sizeof(message_header));
+          _bytes_received += LEGACY_HEADER_SIZE;
+
+          // Copy legacy header fields
+          memcpy((char*)&m, buffer, LEGACY_HEADER_SIZE);
+          m.version = P2P_PROTOCOL_VERSION_LEGACY;  // default for legacy peers
+
+          // PQ nodes send a version byte after the legacy header
+          if (sizeof(message_header) > LEGACY_HEADER_SIZE)
+          {
+            try {
+              _sock.read(buffer, sizeof(message_header) - LEGACY_HEADER_SIZE);
+            } catch ( const fc::canceled_exception& ) {
+              io_error = true;
+              throw;
+            }
+            _bytes_received += sizeof(message_header) - LEGACY_HEADER_SIZE;
+            memcpy(((char*)&m) + LEGACY_HEADER_SIZE, buffer, sizeof(message_header) - LEGACY_HEADER_SIZE);
+          }
+
           FC_ASSERT( m.size.value() <= MAX_MESSAGE_SIZE, "", ("m.size",m.size.value())("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
 
-          size_t remaining_bytes_with_padding = 16 * ((m.size.value() - LEFTOVER + 15) / 16);
-          m.data.resize(LEFTOVER + remaining_bytes_with_padding); //give extra 16 bytes to allow for padding added in send call
-          std::copy(buffer + sizeof(message_header), buffer + sizeof(buffer), m.data.begin());
+          // Calculate how much of the message data we already have in buffer
+          // (only for PQ headers where we read extra bytes)
+          size_t header_data_in_buffer = 0;
+          if (sizeof(message_header) > LEGACY_HEADER_SIZE)
+          {
+            // The version byte read (4 bytes total: 1 version + 3 padding)
+            // contains no message data, so header_data_in_buffer = 0
+            header_data_in_buffer = 0;
+          }
+
+          size_t leftover = BUFFER_SIZE - sizeof(message_header);
+          size_t remaining_bytes_with_padding = 16 * ((m.size.value() - leftover + 15) / 16);
+          m.data.resize(leftover + remaining_bytes_with_padding); //give extra 16 bytes to allow for padding added in send call
+
+          // If we read extra bytes with the PQ header, they don't contain message data
+          // (they're just version + padding), so we start reading message data fresh
+          size_t data_offset = 0;
+          if (sizeof(message_header) > LEGACY_HEADER_SIZE)
+          {
+            // No message data was in the version/padding bytes
+            data_offset = 0;
+          }
+          else
+          {
+            // Legacy: buffer contained LEFTOVER bytes of message data after the 8-byte header
+            std::copy(buffer + LEGACY_HEADER_SIZE, buffer + sizeof(buffer), m.data.begin());
+            data_offset = leftover;
+          }
+
           if (remaining_bytes_with_padding)
           {
             try {
-              _sock.read(&m.data[LEFTOVER], remaining_bytes_with_padding);
+              _sock.read(&m.data[data_offset], remaining_bytes_with_padding);
             } catch ( const fc::canceled_exception& ) {
               io_error = true;
               throw;
