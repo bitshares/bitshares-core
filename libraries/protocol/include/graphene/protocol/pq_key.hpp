@@ -51,6 +51,8 @@ namespace fc { namespace raw {
             pset_prefix = true;
             break;
          case 3: data_size = 32; break;  // SHA-256 key commitment
+         case 4: FC_THROW_EXCEPTION( ::fc::exception, "reserved_pq_algorithm: tag 4 HQC not yet implemented" );  // HQC (FIPS 207) - crypto-agility reserve
+         case 5: FC_THROW_EXCEPTION( ::fc::exception, "reserved_pq_algorithm: tag 5 FN-DSA not yet implemented" );  // FN-DSA (FIPS 206) - crypto-agility reserve
          default: FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
       }
       FC_ASSERT( s.remaining() >= data_size - (pset_prefix ? 1u : 0u),
