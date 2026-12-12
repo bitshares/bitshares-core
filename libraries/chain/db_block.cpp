@@ -897,6 +897,13 @@ processed_transaction database::apply_transaction(const signed_transaction& trx,
    return result;
 }
 
+// Visitor to sum up all operation fees for PQ signature data fee calculation
+struct operation_fee_summing_visitor
+{
+   using result_type = share_type;
+   share_type operator()( const auto& op ) const { return op.fee.amount; }
+};
+
 processed_transaction database::_apply_transaction(const signed_transaction& trx)
 { try {
    uint32_t skip = get_node_properties().skip_flags;
@@ -945,6 +952,35 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
                            MUST_IGNORE_CUSTOM_OP_REQD_AUTHS(head_block_time()),
                            get_global_properties().parameters.max_authority_depth,
                            &pq_sigs);
+
+      // BTS-PQ-1: PQ signature data fee per byte of PQ signature data beyond classical 65 bytes.
+      // The pq_signature_data_fee chain parameter specifies the additional fee per byte of PQ
+      // signature data. Only bytes beyond the classical 65-byte signature are billable.
+      if( !trx.pq_signatures.value.empty() )
+      {
+         uint32_t pq_fee_per_byte = chain_params.get_pq_signature_data_fee();
+         if( pq_fee_per_byte > 0 )
+         {
+            size_t pq_sig_bytes = 0;
+            for( const auto& pq_sig : trx.pq_signatures.value )
+            {
+               pq_sig_bytes += pq_sig.sig().size();
+            }
+            size_t billable_bytes = pq_sig_bytes > 65 ? pq_sig_bytes - 65 : 0;
+            if( billable_bytes > 0 )
+            {
+               share_type total_fees_paid = 0;
+               for( const auto& op : trx.operations )
+               {
+                  total_fees_paid += op.visit( operation_fee_summing_visitor{} );
+               }
+               share_type required_pq_fee = static_cast<share_type>( pq_fee_per_byte ) * static_cast<share_type>( billable_bytes );
+               FC_ASSERT( total_fees_paid >= required_pq_fee,
+                          "Insufficient fee for PQ signature data",
+                          ("total_fees_paid", total_fees_paid)("required_pq_fee", required_pq_fee) );
+            }
+         }
+      }
    }
 
    // Fork-gated sunset guard: reject legacy-only signature transactions after
