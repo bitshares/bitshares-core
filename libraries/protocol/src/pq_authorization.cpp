@@ -1,6 +1,5 @@
 #include <graphene/protocol/pq_authorization.hpp>
 #include <fc/crypto/sha384.hpp>
-#include <openssl/evp.h>
 #include <array>
 #include <cstring>
 
@@ -108,19 +107,15 @@ std::array<unsigned char, 48> pq_signature_store::hybrid_leg_digest(
    const fc::sha384& key_ref )
 {
    // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id)
-   unsigned char md[ EVP_MAX_MD_SIZE ];
-   unsigned int  md_len = 0;
-   EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-   EVP_DigestInit_ex( ctx, EVP_sha384(), nullptr );
-   EVP_DigestUpdate( ctx, "BTS-PQ-HYBRID/v1", 16 );
-   EVP_DigestUpdate( ctx, chain_id.data(), fc::sha384::data_size() );
-   EVP_DigestUpdate( ctx, tx_digest.data(), fc::sha384::data_size() );
-   EVP_DigestUpdate( ctx, classical_sig.data(), classical_sig.size() );
-   EVP_DigestUpdate( ctx, key_ref.data(), fc::sha384::data_size() );
-   EVP_DigestFinal_ex( ctx, md, &md_len );
-   EVP_MD_CTX_free( ctx );
+   fc::sha384::encoder e;
+   e.write( "BTS-PQ-HYBRID/v1", 16 );
+   e.write( chain_id.data(), fc::sha384::data_size() );
+   e.write( tx_digest.data(), fc::sha384::data_size() );
+   e.write( classical_sig.data(), classical_sig.size() );
+   e.write( key_ref.data(), fc::sha384::data_size() );
+   auto h = e.result();
    std::array<unsigned char, 48> out{};
-   std::memcpy( out.data(), md, md_len );
+   std::memcpy( out.data(), h.data(), h.data_size() );
    return out;
 }
 
