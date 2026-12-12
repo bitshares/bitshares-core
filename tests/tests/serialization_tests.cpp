@@ -34,6 +34,8 @@
 #include <fc/crypto/hybrid.hpp>
 #include <fc/reflect/variant.hpp>
 
+#include <graphene/protocol/proposal.hpp>
+
 #include <cstring>
 
 #include "../common/database_fixture.hpp"
@@ -283,6 +285,74 @@ BOOST_AUTO_TEST_CASE( fee_parameter_tags_follow )
 {
    // fee_parameters use the same tag space as operations; verify they don't collide
    BOOST_CHECK_EQUAL( fee_parameters().which(), 0 );
+}
+
+//------------------------------------------------------------------------------
+// BTS-PQ-1 Task AD-32: PQ serialization tests for fee schedule / proposal_create
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( chain_parameters_pq_extensions_serialization_test )
+{
+   try
+   {
+      chain_parameters params;
+
+      // Set PQ extensions
+      params.extensions.value.pq_signature_data_fee = 1000;
+      params.extensions.value.maximum_signature_data_size = 100000;
+
+      // Raw serialization round-trip
+      auto packed = fc::raw::pack( params );
+      chain_parameters unpacked = fc::raw::unpack<chain_parameters>( packed );
+
+      BOOST_CHECK( unpacked.extensions.value.pq_signature_data_fee.valid() );
+      BOOST_CHECK_EQUAL( *unpacked.extensions.value.pq_signature_data_fee, 1000u );
+      BOOST_CHECK( unpacked.extensions.value.maximum_signature_data_size.valid() );
+      BOOST_CHECK_EQUAL( *unpacked.extensions.value.maximum_signature_data_size, 100000u );
+   }
+   catch ( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+BOOST_AUTO_TEST_CASE( proposal_create_with_pq_operation_serialization_test )
+{
+   try
+   {
+      // Build a proposal_create_operation containing an account_migrate_pq_operation
+      proposal_create_operation prop_op;
+      prop_op.fee = asset(100);
+      prop_op.fee_paying_account = account_id_type(1);
+      prop_op.expiration_time = time_point_sec( 1700000000 );
+      prop_op.review_period_seconds = 3600;
+
+      account_migrate_pq_operation migrate_op;
+      migrate_op.fee = asset(100);
+      migrate_op.account = account_id_type(2);
+
+      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
+      pq_public_key_type mldsa_key( 0, mldsa_data );
+      migrate_op.new_memo_key = mldsa_key;
+
+      prop_op.proposed_ops.push_back( op_wrapper( operation( migrate_op ) ) );
+
+      // Raw serialization round-trip
+      auto packed = fc::raw::pack( prop_op );
+      proposal_create_operation unpacked = fc::raw::unpack<proposal_create_operation>( packed );
+
+      BOOST_CHECK_EQUAL( unpacked.proposed_ops.size(), 1 );
+      const auto& unpacked_migrate = unpacked.proposed_ops[0].op.get< account_migrate_pq_operation >();
+      BOOST_CHECK( unpacked_migrate.account == account_id_type(2) );
+      BOOST_CHECK( unpacked_migrate.new_memo_key.valid() );
+      BOOST_CHECK( *unpacked_migrate.new_memo_key == mldsa_key );
+   }
+   catch ( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
 }
 
 BOOST_AUTO_TEST_SUITE_END()
