@@ -300,12 +300,10 @@ namespace graphene { namespace wallet { namespace detail {
       {
          try
          {
-            std::vector<char> dk_buf( fc::ML_KEM_1024_DECAP_KEY_SIZE, 0 );
-            size_t dk_len = fc::from_hex( dk_hex, dk_buf.data(), dk_buf.size() );
+            std::vector<char> dk_data( fc::ML_KEM_1024_DECAP_KEY_SIZE, 0 );
+            size_t dk_len = fc::from_hex( dk_hex, dk_data.data(), dk_data.size() );
             if( dk_len != fc::ML_KEM_1024_DECAP_KEY_SIZE )
                continue;
-            std::vector<char> dk_data( reinterpret_cast<char*>( dk_buf.data() ),
-                                       reinterpret_cast<char*>( dk_buf.data() ) + dk_len );
             fc::mlkem_decapsulation_key dk = fc::mlkem_decapsulation_key::from_data( dk_data );
             fc::mlkem_encapsulation_key ek = dk.public_key();
             std::vector<char> plaintext =
