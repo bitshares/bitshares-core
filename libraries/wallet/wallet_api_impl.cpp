@@ -370,6 +370,14 @@ namespace graphene { namespace wallet { namespace detail {
             ("wallet.chain_id", _wallet.chain_id)
             ("chain_id", _chain_id) );
 
+      // Load PQ memo decapsulation keys from wallet file
+      _pq_memo_keys.clear();
+      for( const auto& [ek_hex, dk_hex] : _wallet.pq_memo_keys )
+      {
+         auto ek = chain::pq_public_key_type::from_string( ek_hex );
+         _pq_memo_keys[ ek ] = dk_hex;
+      }
+
       size_t account_pagination = 100;
       vector< std::string > account_ids_to_send;
       size_t n = _wallet.my_accounts.size();
@@ -434,6 +442,11 @@ namespace graphene { namespace wallet { namespace detail {
          wallet_filename = _wallet_filename;
 
       wlog( "saving wallet to file ${fn}", ("fn", wallet_filename) );
+
+      // Persist PQ memo decapsulation keys to wallet file
+      _wallet.pq_memo_keys.clear();
+      for( const auto& [ek, dk] : _pq_memo_keys )
+         _wallet.pq_memo_keys[ ek.to_string() ] = dk;
 
       string data = fc::json::to_pretty_string( _wallet );
 

@@ -225,6 +225,10 @@ struct wallet_data
 
    // BTS-PQ-1: PQ private keys (ML-DSA-87) persisted to wallet file
    map<public_key_type, string> pq_private_keys;
+
+   // BTS-PQ-1: PQ memo decapsulation keys (ML-KEM-1024) persisted to wallet file.
+   // Key is base58-encoded pq_public_key_type, value is hex-encoded decapsulation key.
+   map<string, string> pq_memo_keys;
 };
 
 struct exported_account_keys
