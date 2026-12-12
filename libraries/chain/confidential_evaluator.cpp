@@ -194,9 +194,12 @@ void_result unblind_to_pq_account_evaluator::do_evaluate( const unblind_to_pq_ac
 { try {
    const auto& d = db();
 
-   // Exit window only available before HARDFORK_BTS_PQ_1_TIME + 12 months
-   // After that, blinded balances are permanently locked (sunset)
-   auto exit_window_end = HARDFORK_BTS_PQ_1_TIME + fc::days(365);
+   // Exit window available for pq_exit_window_seconds from PQ activation.
+   // BSIP-141: exit window of no less than 12 months from vote to disable.
+   // Configurable via pq_exit_window_seconds chain parameter (default 365 days).
+   const auto& chain_params = d.get_global_properties().parameters;
+   auto exit_window_seconds = chain_params.get_pq_exit_window_seconds();
+   auto exit_window_end = HARDFORK_BTS_PQ_1_TIME + fc::seconds(exit_window_seconds);
    FC_ASSERT( d.head_block_time() < exit_window_end,
               "Exit window has closed; blinded balances are permanently locked after sunset" );
 

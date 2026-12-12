@@ -2557,6 +2557,47 @@ set<address> database_api::get_potential_address_signatures( const signed_transa
    return my->get_potential_address_signatures( trx );
 }
 
+set<protocol::pq_public_key_type> database_api::get_required_signatures_pq(
+      const signed_transaction& trx,
+      const flat_set<protocol::pq_public_key_type>& available_pq_keys )const
+{
+   return my->get_required_signatures_pq( trx, available_pq_keys );
+}
+
+set<protocol::pq_public_key_type> database_api::get_potential_signatures_pq(
+      const signed_transaction& trx )const
+{
+   return my->get_potential_signatures_pq( trx );
+}
+
+set<protocol::pq_public_key_type> database_api_impl::get_required_signatures_pq(
+      const signed_transaction& trx,
+      const flat_set<protocol::pq_public_key_type>& available_pq_keys )const
+{
+   auto chain_time = _db.head_block_time();
+   bool allow_non_immediate_owner = ( chain_time >= HARDFORK_CORE_584_TIME );
+   bool ignore_custom_op_reqd_auths = MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( chain_time );
+   return trx.get_required_signatures_pq( _db.get_chain_id(),
+                                          available_pq_keys,
+                                          [&]( account_id_type id ){ return &id(_db).active; },
+                                          [&]( account_id_type id ){ return &id(_db).owner; },
+                                          allow_non_immediate_owner,
+                                          ignore_custom_op_reqd_auths,
+                                          _db.get_global_properties().parameters.max_authority_depth );
+}
+
+set<protocol::pq_public_key_type> database_api_impl::get_potential_signatures_pq(
+      const signed_transaction& trx )const
+{
+   auto chain_time = _db.head_block_time();
+   bool allow_non_immediate_owner = ( chain_time >= HARDFORK_CORE_584_TIME );
+   bool ignore_custom_op_reqd_auths = MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( chain_time );
+   return trx.get_potential_signatures_pq( [&]( account_id_type id ){ return &id(_db).active; },
+                                           [&]( account_id_type id ){ return &id(_db).owner; },
+                                           allow_non_immediate_owner,
+                                           ignore_custom_op_reqd_auths );
+}
+
 set<public_key_type> database_api_impl::get_potential_signatures( const signed_transaction& trx )const
 {
    auto chain_time = _db.head_block_time();

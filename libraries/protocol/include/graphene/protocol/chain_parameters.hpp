@@ -94,6 +94,8 @@ namespace graphene { namespace protocol {
          optional< uint32_t > pq_authority_deadline;  ///< Chain time (secs since epoch) after which classical-only authorities stop authorizing. Must be no earlier than PQ activation + 2 years.
          optional< uint32_t > pq_witness_deadline;    ///< Chain time (secs since epoch) after which witnesses without a PQ signing key are descheduled. Must be no earlier than PQ activation + 6 months.
          optional< bool > pq_protected_profile_active; ///< Protected Account Profile enabled (Fork 2, opt-in, one-way latch)
+         optional< uint32_t > pq_migration_percent;   ///< Gate G2: percent of active-account value on PQ authorities (tenths of a percent)
+         optional< uint32_t > pq_exit_window_seconds; ///< BSIP-141: exit window seconds from vote to disable (default 365 days)
       };
 
       extension<ext> extensions;
@@ -150,6 +152,14 @@ namespace graphene { namespace protocol {
       /// otherwise return false (Protected Profile disabled)
       bool get_pq_protected_profile_active() const;
 
+      /// If @c pq_migration_percent in @ref extensions is valid, return its value,
+      /// otherwise return 0 (Gate G2 migration percentage in tenths of a percent)
+      uint32_t get_pq_migration_percent() const;
+
+      /// If @c pq_exit_window_seconds in @ref extensions is valid, return its value,
+      /// otherwise return 365 days (BSIP-141 default exit window)
+      uint32_t get_pq_exit_window_seconds() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -182,6 +192,8 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_authority_deadline)
       (pq_witness_deadline)
       (pq_protected_profile_active)
+      (pq_migration_percent)
+      (pq_exit_window_seconds)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

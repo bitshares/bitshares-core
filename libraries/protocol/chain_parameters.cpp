@@ -212,5 +212,17 @@ namespace {
    {
       return extensions.value.pq_protected_profile_active.valid() ?
                 *extensions.value.pq_protected_profile_active : false;
+   }
+
+   uint32_t chain_parameters::get_pq_migration_percent() const
+   {
+      return extensions.value.pq_migration_percent.valid() ?
+                *extensions.value.pq_migration_percent : 0;
+   }
+
+   uint32_t chain_parameters::get_pq_exit_window_seconds() const
+   {
+      return extensions.value.pq_exit_window_seconds.valid() ?
+                *extensions.value.pq_exit_window_seconds : 365u * 86400u;
    }}}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

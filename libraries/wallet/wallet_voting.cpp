@@ -23,12 +23,38 @@
  */
 #include "wallet_api_impl.hpp"
 #include <graphene/utilities/key_conversion.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_types.hpp>
+#include <array>
+#include <cstring>
 
 /*
  * Methods to handle voting / workers / committee
  */
 
 namespace graphene { namespace wallet { namespace detail {
+
+   /**
+    * Parse a PQ signing key for witness operations.
+    *
+    * Accepts the base58 public key form (BTSMLD..., BSIP-137) or a
+    * "PQ-WIF:" 32-byte ML-DSA-87 seed, from which the public key is derived.
+    * The on-chain field is a public key only; a private key never enters the
+    * operation.
+    */
+   static chain::pq_public_key_type parse_witness_pq_signing_key( const std::string& key )
+   {
+      if( key.rfind( fc::PQ_WIF_PREFIX, 0 ) == 0 )
+      {
+         std::vector<char> seed_bytes = fc::from_base58( key.substr( strlen( fc::PQ_WIF_PREFIX ) ) );
+         FC_ASSERT( seed_bytes.size() == 32, "PQ-WIF seed must be 32 bytes" );
+         std::array<unsigned char, 32> seed{};
+         std::memcpy( seed.data(), seed_bytes.data(), 32 );
+         fc::mldsa87_private_key priv = fc::mldsa87_private_key::from_seed( seed );
+         return chain::pq_public_key_type( 0, priv.public_key().data() );
+      }
+      return chain::pq_public_key_type::from_string( key );
+   }
 
    template<typename WorkerInit>
    static WorkerInit _create_worker_initializer( const variant& worker_settings )
@@ -66,7 +92,7 @@ namespace graphene { namespace wallet { namespace detail {
       }
 
       // should be enforced by FC_ASSERT's above
-      assert( merged.size() == delta.vote_for.size() + delta.vote_against.size() + delta.vote_abstain.size() );
+      FC_ASSERT( merged.size() == delta.vote_for.size() + delta.vote_against.size() + delta.vote_abstain.size() );
 
       vector< object_id_type > query_ids;
       for( const worker_id_type& wid : merged )
@@ -87,7 +113,7 @@ namespace graphene { namespace wallet { namespace detail {
          else if( delta.vote_against.find( wo_id ) != delta.vote_against.end() )
             new_votes.insert( wo.vote_against );
          else
-            assert( delta.vote_abstain.find( wo_id ) != delta.vote_abstain.end() );
+            FC_ASSERT( delta.vote_abstain.find( wo_id ) != delta.vote_abstain.end() );
       }
 
       account_update_operation update_op;
@@ -211,20 +237,7 @@ namespace graphene { namespace wallet { namespace detail {
 
       // Set PQ signing key if provided
       if( !pq_signing_key.empty() )
-      {
-         // Parse PQ signing key: base58-encoded public key
-         // PQ-WIF format: "PQ-WIF:" + base58-encoded key data
-         std::string pq_key_str = pq_signing_key;
-         if (pq_key_str.rfind("PQ-WIF:", 0) == 0)
-            pq_key_str = pq_key_str.substr(7);
-         std::vector<char> pq_key_bytes = fc::from_base58(pq_key_str);
-         if (pq_key_bytes.size() >= 1)
-         {
-            uint8_t tag = static_cast<uint8_t>(pq_key_bytes[0]);
-            std::vector<char> pq_key_data(pq_key_bytes.begin() + 1, pq_key_bytes.end());
-            witness_create_op.new_pq_signing_key.value = chain::pq_public_key_type(tag, pq_key_data);
-         }
-      }
+         witness_create_op.new_pq_signing_key.value = parse_witness_pq_signing_key( pq_signing_key );
 
       if (_remote_db->get_witness_by_account(std::string(witness_create_op.witness_account)))
          FC_THROW("Account ${owner_account} is already a witness", ("owner_account", owner_account));
@@ -253,19 +266,7 @@ namespace graphene { namespace wallet { namespace detail {
       if( block_signing_key != "" )
          witness_update_op.new_signing_key = public_key_type( block_signing_key );
       if( !pq_signing_key.empty() )
-      {
-         // Parse PQ signing key: base58-encoded public key
-         std::string pq_key_str = pq_signing_key;
-         if (pq_key_str.rfind("PQ-WIF:", 0) == 0)
-            pq_key_str = pq_key_str.substr(7);
-         std::vector<char> pq_key_bytes = fc::from_base58(pq_key_str);
-         if (pq_key_bytes.size() >= 1)
-         {
-            uint8_t tag = static_cast<uint8_t>(pq_key_bytes[0]);
-            std::vector<char> pq_key_data(pq_key_bytes.begin() + 1, pq_key_bytes.end());
-            witness_update_op.new_pq_signing_key.value = chain::pq_public_key_type(tag, pq_key_data);
-         }
-      }
+         witness_update_op.new_pq_signing_key.value = parse_witness_pq_signing_key( pq_signing_key );
 
       signed_transaction tx;
       tx.operations.push_back( witness_update_op );

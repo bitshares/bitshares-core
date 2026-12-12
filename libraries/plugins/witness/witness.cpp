@@ -30,6 +30,7 @@
 
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/base58.hpp>
+#include <fc/crypto/pq_types.hpp>
 #include <cstring>
 #include <array>
 
@@ -135,10 +136,10 @@ void witness_plugin::add_pq_private_key(const std::string& key_id_to_wif_pair_st
    
    // Parse the private key string (supports native FC variant format or PQ-WIF:base58data)
    std::string key_str = key_id_to_wif_pair.second;
-   if (key_str.rfind("PQ-WIF:", 0) == 0)
+   if (key_str.rfind(fc::PQ_WIF_PREFIX, 0) == 0)
    {
       // PQ-WIF format: "PQ-WIF:" + base58-encoded 32-byte ML-DSA-87 seed
-      key_str = key_str.substr(7);
+      key_str = key_str.substr(strlen(fc::PQ_WIF_PREFIX));
       try
       {
          std::vector<char> seed_bytes = fc::from_base58(key_str);
@@ -170,7 +171,7 @@ void witness_plugin::add_pq_private_key(const std::string& key_id_to_wif_pair_st
    
    if (!private_key)
    {
-      FC_THROW("Invalid PQ private key format. Expected PQ-WIF:base58data format or native FC variant.");
+      FC_THROW(fc::PQ_INVALID_KEY_FORMAT);
    }
 
    if (_pq_private_keys.find(key_id_to_wif_pair.first) == _pq_private_keys.end())

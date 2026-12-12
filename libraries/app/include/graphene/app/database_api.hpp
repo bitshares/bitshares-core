@@ -1274,6 +1274,29 @@ class database_api
       set<public_key_type> get_potential_signatures( const signed_transaction& trx )const;
 
       /**
+       *  PQ counterpart of @ref get_required_signatures. Returns the subset of
+       *  @p available_pq_keys that must sign the transaction using ML-DSA keys
+       *  from pq_key_auths.
+       *
+       *  @param trx the transaction to be signed
+       *  @param available_pq_keys PQ public keys the client can sign with
+       *  @return a subset of @p available_pq_keys
+       */
+      set<protocol::pq_public_key_type> get_required_signatures_pq(
+            const signed_transaction& trx,
+            const flat_set<protocol::pq_public_key_type>& available_pq_keys )const;
+
+      /**
+       *  PQ counterpart of @ref get_potential_signatures. Returns every PQ
+       *  public key that could possibly sign the transaction.
+       *
+       *  @param trx the transaction to be signed
+       *  @return a set of PQ public keys
+       */
+      set<protocol::pq_public_key_type> get_potential_signatures_pq(
+            const signed_transaction& trx )const;
+
+      /**
        *  This method will return the set of all addresses that could possibly sign for a given transaction.
        *
        *  @param trx the transaction to be signed
@@ -1305,6 +1328,19 @@ class database_api
        */
       bool verify_account_authority_pq( const string& account_name_or_id,
                                         const flat_set<pq_public_key_type>& signers )const;
+
+      /**
+       * @brief Get PQ migration statistics (Gate G2 metric).
+       *
+       * Returns counts and total weight for each authority class:
+       *   classical_only: only secp256k1 keys
+       *   mixed:          both classical and PQ keys
+       *   pq_only:        only PQ keys (counts toward Gate G2)
+       *   and_hybrid:     both required together (counts toward Gate G2)
+       *
+       * @return pq_migration_stats with counts, values, and gate_g2_migrated_value()
+       */
+      chain::pq_migration_stats get_pq_migration_stats()const;
 
       /**
        * @brief Validates a transaction against the current state without broadcasting it on the network
@@ -1608,9 +1644,13 @@ FC_API(graphene::app::database_api,
    (get_transaction_hex_without_sig)
    (get_required_signatures)
    (get_potential_signatures)
+   (get_required_signatures_pq)
+   (get_potential_signatures_pq)
    (get_potential_address_signatures)
    (verify_authority)
    (verify_account_authority)
+   (verify_account_authority_pq)
+   (get_pq_migration_stats)
    (validate_transaction)
    (get_required_fees)
 

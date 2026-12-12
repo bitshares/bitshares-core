@@ -196,9 +196,9 @@ struct sign_state
          if( au == nullptr ) return false;
          const authority& auth = *au;
 
-         uint32_t total_weight = 0;
-         uint32_t total_pq_weight = 0;
-         uint32_t verified_pq_weight = 0;
+         uint64_t total_weight = 0;
+         uint64_t total_pq_weight = 0;
+         uint64_t verified_pq_weight = 0;
          bool has_pq_keys = !auth.pq_key_auths.value.empty();
 
          for( const auto& k : auth.key_auths )
@@ -491,6 +491,113 @@ set<public_key_type> signed_transaction::get_required_signatures( const chain_id
             && signature_keys.find( provided_sig.first ) == signature_keys.end() )
          result.insert( provided_sig.first );
 
+   return result;
+}
+
+// BTS-PQ-1 AD-20: collect the authorities that a transaction requires, both
+// directly (active/owner of required accounts) and as "other" authorities.
+// `other` must outlive the returned pointers.
+static vector<const authority*> collect_required_authorities(
+      const signed_transaction& trx,
+      const std::function<const authority*(account_id_type)>& get_active,
+      const std::function<const authority*(account_id_type)>& get_owner,
+      bool ignore_custom_operation_required_authorities,
+      vector<authority>& other )
+{
+   flat_set<account_id_type> required_active;
+   flat_set<account_id_type> required_owner;
+   trx.get_required_authorities( required_active, required_owner, other,
+                                 ignore_custom_operation_required_authorities );
+
+   vector<const authority*> auths;
+   auths.reserve( other.size() + required_active.size() + required_owner.size() );
+   for( const authority& auth : other )
+      auths.push_back( &auth );
+   for( account_id_type id : required_active )
+      if( const authority* a = get_active( id ) )
+         auths.push_back( a );
+   for( account_id_type id : required_owner )
+      if( const authority* a = get_owner( id ) )
+         auths.push_back( a );
+   return auths;
+}
+
+set<pq_public_key_type> signed_transaction::get_required_signatures_pq(
+        const chain_id_type& chain_id,
+        const flat_set<pq_public_key_type>& available_keys,
+        const std::function<const authority*(account_id_type)>& get_active,
+        const std::function<const authority*(account_id_type)>& get_owner,
+        bool allow_non_immediate_owner,
+        bool ignore_custom_operation_required_authorities,
+        uint32_t max_recursion_depth )const
+{
+   vector<authority> other;
+   vector<const authority*> auths = collect_required_authorities(
+      *this, get_active, get_owner, ignore_custom_operation_required_authorities, other );
+
+   set<pq_public_key_type> result;
+   for( const authority* auth : auths )
+   {
+      // Heaviest available PQ key first, until the authority threshold is met.
+      vector<std::pair<weight_type, pq_public_key_type>> candidates;
+      for( const auto& entry : auth->pq_key_auths.value )
+         if( available_keys.find( entry.first ) != available_keys.end() )
+            candidates.emplace_back( entry.second, entry.first );
+      std::sort( candidates.begin(), candidates.end(),
+                 []( const auto& l, const auto& r ) { return l.first > r.first; } );
+
+      uint64_t weight = 0;
+      for( const auto& candidate : candidates )
+      {
+         if( weight >= auth->weight_threshold )
+            break;
+         result.insert( candidate.second );
+         weight += candidate.first;
+      }
+   }
+   return result;
+}
+
+set<pq_public_key_type> signed_transaction::get_potential_signatures_pq(
+        const std::function<const authority*(account_id_type)>& get_active,
+        const std::function<const authority*(account_id_type)>& get_owner,
+        bool allow_non_immediate_owner,
+        bool ignore_custom_operation_required_authorities )const
+{
+   vector<authority> other;
+   vector<const authority*> auths = collect_required_authorities(
+      *this, get_active, get_owner, ignore_custom_operation_required_authorities, other );
+
+   set<pq_public_key_type> result;
+   for( const authority* auth : auths )
+      for( const auto& entry : auth->pq_key_auths.value )
+         result.insert( entry.first );
+   return result;
+}
+
+set<pq_public_key_type> signed_transaction::get_signature_keys_pq(
+        const std::function<const authority*(account_id_type)>& get_active,
+        const std::function<const authority*(account_id_type)>& get_owner,
+        bool ignore_custom_operation_required_authorities )const
+{
+   vector<authority> other;
+   vector<const authority*> auths = collect_required_authorities(
+      *this, get_active, get_owner, ignore_custom_operation_required_authorities, other );
+
+   // key_id -> key, built once per call. Authorities are small (bounded by
+   // max_authority_depth and the per-authority key limits).
+   std::map<fc::sha256, pq_public_key_type> by_key_id;
+   for( const authority* auth : auths )
+      for( const auto& entry : auth->pq_key_auths.value )
+         by_key_id.emplace( entry.first.key_id(), entry.first );
+
+   set<pq_public_key_type> result;
+   for( const pq_signature_type& sig : pq_signatures.value )
+   {
+      auto it = by_key_id.find( sig.key_ref() );
+      if( it != by_key_id.end() )
+         result.insert( it->second );
+   }
    return result;
 }
 

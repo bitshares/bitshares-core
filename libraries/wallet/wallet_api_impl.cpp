@@ -379,12 +379,12 @@ namespace graphene { namespace wallet { namespace detail {
       for( size_t start=0; start<n; start+=account_pagination )
       {
          size_t end = std::min( start+account_pagination, n );
-         assert( end > start );
+         FC_ASSERT( end > start );
          account_ids_to_send.clear();
          std::vector< account_object > old_accounts;
          for( size_t i=start; i<end; i++ )
          {
-            assert( it != _wallet.my_accounts.end() );
+            FC_ASSERT( it != _wallet.my_accounts.end() );
             old_accounts.push_back( *it );
             auto account_id = std::string(old_accounts.back().id);
             account_ids_to_send.push_back( account_id );

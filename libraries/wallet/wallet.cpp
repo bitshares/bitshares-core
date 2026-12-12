@@ -67,6 +67,7 @@
 #include <array>
 #include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/argon2id.hpp>
+#include <fc/crypto/pq_types.hpp>
 
 #include <graphene/app/api.hpp>
 #include <graphene/app/util.hpp>
@@ -209,7 +210,7 @@ namespace graphene { namespace wallet {
          info.role = role;
          info.account_index = account_index;
          info.brain_priv_key = normalized;
-         info.wif_priv_key = "PQ-WIF:" + fc::to_base58( mldsa_seed );
+         info.wif_priv_key = fc::PQ_WIF_PREFIX + fc::to_base58( mldsa_seed );
          info.mldsa_seed_hex = fc::to_hex( mldsa_seed.data(), mldsa_seed.size() );
          info.mlkem_seed_hex = fc::to_hex( mlkem_seed.data(), mlkem_seed.size() );
          info.mldsa_pub_key = mldsa_sk.public_key().to_base58();
@@ -569,6 +570,31 @@ string wallet_api::import_pq_key_from_brain_key(
       const string& brain_key, uint32_t account_index, const string& role )
 {
    return my->import_pq_key_from_brain_key( brain_key, account_index, role );
+}
+
+bool wallet_api::import_pq_key( const string& account_name_or_id, const string& pq_wif_key )
+{
+   return my->import_pq_key( account_name_or_id, pq_wif_key );
+}
+
+bool wallet_api::import_pq_memo_key( const string& account_name_or_id, const string& dk_hex )
+{
+   return my->import_pq_memo_key( account_name_or_id, dk_hex );
+}
+
+string wallet_api::export_pq_memo_key( const string& account_name_or_id )const
+{
+   return my->export_pq_memo_key( account_name_or_id );
+}
+
+memo_data wallet_api::sign_memo_pq( const string& from, const string& to, const string& memo )const
+{
+   return my->sign_memo_pq( from, to, memo );
+}
+
+string wallet_api::read_memo_pq( const memo_data& memo )const
+{
+   return my->read_memo_pq( memo );
 }
 
 bool wallet_api::is_public_key_registered( const string& public_key ) const
@@ -1025,6 +1051,16 @@ signed_transaction wallet_api::create_witness( const string& owner_account,
    return my->create_witness(owner_account, url, block_signing_key, pq_signing_key, broadcast);
 }
 
+signed_transaction wallet_api::create_witness_pq( const string& owner_account,
+                                                  const string& url,
+                                                  const string& pq_signing_key,
+                                                  bool broadcast /* = false */ )const
+{
+   // The classical block signing key is still required on the wire (the
+   // legacy field is frozen), so create_witness derives one as usual.
+   return my->create_witness( owner_account, url, "", pq_signing_key, broadcast );
+}
+
 signed_transaction wallet_api::create_worker(
    const string& owner_account,
    const time_point_sec& work_begin_date,
@@ -1055,6 +1091,15 @@ signed_transaction wallet_api::update_witness(
    bool broadcast /* = false */ )const
 {
    return my->update_witness(witness_name, url, block_signing_key, pq_signing_key, broadcast);
+}
+
+signed_transaction wallet_api::update_witness_pq(
+   const string& witness_name,
+   const string& url,
+   const string& pq_signing_key,
+   bool broadcast /* = false */ )const
+{
+   return my->update_witness( witness_name, url, "", pq_signing_key, broadcast );
 }
 
 vector< vesting_balance_object_with_info > wallet_api::get_vesting_balances( const string& account_name )const
@@ -1405,9 +1450,8 @@ void wallet_api::set_password( const string& password )const
    // Use empty string for account if no accounts exist yet (new wallet)
    auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
    FC_ASSERT( derived_key.size() == 32 );
-   std::array<unsigned char, 32> key_arr{};
-   std::memcpy( key_arr.data(), derived_key.data(), 32 );
-   my->_checksum = fc::sha256::hash( reinterpret_cast<const char*>( key_arr.data() ), 32 );
+   std::vector<char> key_vec( derived_key.data(), derived_key.data() + 32 );
+   my->_checksum = fc::sha256::hash( key_vec.data(), key_vec.size() );
    lock();
 }
 

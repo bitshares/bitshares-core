@@ -1786,12 +1786,12 @@ BOOST_FIXTURE_TEST_CASE( cli_sign_message, cli_fixture )
    msg.meta.account = "nathan";
 
    // change key, verify failure
-   ++msg.meta.memo_key.key_data.data()[1];
+   ++msg.meta.memo_key._key.data()[1];
    //BOOST_CHECK( !con.wallet_api_ptr->verify_message( msg.message, msg.meta.account, msg.meta.block, msg.meta.time,
    //                                                  *msg.signature ) );
    BOOST_CHECK( !con.wallet_api_ptr->verify_signed_message( msg ) );
    BOOST_CHECK( !con.wallet_api_ptr->verify_encapsulated_message( encapsulate( msg ) ) );
-   --msg.meta.memo_key.key_data.data()[1];
+   --msg.meta.memo_key._key.data()[1];
 
    // change block, verify failure
    ++msg.meta.block;
@@ -1844,7 +1844,7 @@ BOOST_FIXTURE_TEST_CASE( general_storage, cli_fixture )
 
       BOOST_TEST_MESSAGE("Storing in a map.");
 
-      flat_map<string, optional<string>> pairs;
+      flat_map<string, fc::optional<string>> pairs;
       pairs["key1"] = fc::json::to_string("value1");
       pairs["key2"] = fc::json::to_string("value2");
 
@@ -1869,7 +1869,7 @@ BOOST_FIXTURE_TEST_CASE( general_storage, cli_fixture )
 
       BOOST_TEST_MESSAGE("Storing in a list.");
 
-      flat_map<string, optional<string>> favs;
+      flat_map<string, fc::optional<string>> favs;
       favs["chocolate"];
       favs["milk"];
       favs["banana"];

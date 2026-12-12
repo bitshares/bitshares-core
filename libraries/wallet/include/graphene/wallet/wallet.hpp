@@ -880,6 +880,17 @@ class wallet_api
        */
       string read_memo_pq( const memo_data& memo )const;
 
+      /** Import a PQ private key so the wallet can sign with it.
+       *
+       * Accepts "PQ-WIF:" followed by the base58 32-byte ML-DSA-87 seed.
+       * The derived public key is registered for PQ signing.
+       *
+       * @param account_name_or_id account the key belongs to
+       * @param pq_wif_key PQ private key (PQ-WIF:base58)
+       * @returns true on success
+       */
+      bool import_pq_key( const string& account_name_or_id, const string& pq_wif_key );
+
       /** Import an ML-KEM-1024 memo decapsulation key (hex) so the wallet can read
        *  PQ memos addressed to this account (BTS-PQ-1, BSIP-139).
        *
@@ -888,6 +899,19 @@ class wallet_api
        * @returns true on success
        */
       bool import_pq_memo_key( const string& account_name_or_id, const string& dk_hex );
+
+      /**
+       * Export the ML-KEM-1024 memo decapsulation key held for an account.
+       *
+       * The key is returned as hex. Treat it as a secret: it decrypts every
+       * PQ memo addressed to the account.
+       *
+       * @param account_name_or_id the account whose published PQ memo key is held
+       * @returns the decapsulation key as hex
+       * @throws fc::exception when the account has no PQ memo key or the wallet
+       *         does not hold the matching decapsulation key
+       */
+      string export_pq_memo_key( const string& account_name_or_id )const;
 
 
       /** Sign a message using an account's memo key. The signature is generated as in
@@ -1492,6 +1516,24 @@ class wallet_api
                                          bool broadcast = false )const;
 
       /**
+       * Register a witness with a post-quantum block signing key.
+       *
+       * PQ-first convenience over @ref create_witness. The legacy block
+       * signing key field stays on the wire (frozen) and is derived
+       * automatically.
+       *
+       * @param owner_account the name or id of the account which is creating the witness
+       * @param url a URL to include in the witness record. May be blank.
+       * @param pq_signing_key ML-DSA-87 public key (BTSMLD...) or a PQ-WIF seed
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction registering a witness
+       */
+      signed_transaction create_witness_pq( const string& owner_account,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
+
+      /**
        * Update a witness object owned by the given account.
        *
        * @param witness_name The name of the witness's owner account.
@@ -1507,6 +1549,23 @@ class wallet_api
                                          const string& block_signing_key,
                                          const string& pq_signing_key,
                                          bool broadcast = false )const;
+
+      /**
+       * Update a witness's post-quantum signing key.
+       *
+       * PQ-first convenience over @ref update_witness. Leaves the legacy
+       * signing key and URL unchanged when the arguments are empty.
+       *
+       * @param witness_name The name of the witness's owner account.
+       * @param url Same as for update_witness. The empty string leaves it unchanged.
+       * @param pq_signing_key ML-DSA-87 public key (BTSMLD...) or a PQ-WIF seed
+       * @param broadcast true if you wish to broadcast the transaction.
+       * @return the signed transaction
+       */
+      signed_transaction update_witness_pq( const string& witness_name,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
 
 
       /**
@@ -1932,6 +1991,11 @@ FC_API( graphene::wallet::wallet_api,
         (suggest_brain_key_with_entropy)
         (derive_pq_keys_from_brain_key)
         (import_pq_key_from_brain_key)
+        (import_pq_key)
+        (import_pq_memo_key)
+        (export_pq_memo_key)
+        (sign_memo_pq)
+        (read_memo_pq)
         (register_account)
         (upgrade_account)
         (create_account_with_brain_key)
@@ -1968,7 +2032,9 @@ FC_API( graphene::wallet::wallet_api,
         (list_witnesses)
         (list_committee_members)
         (create_witness)
+        (create_witness_pq)
         (update_witness)
+        (update_witness_pq)
         (create_worker)
         (update_worker_votes)
         (htlc_create)

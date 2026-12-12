@@ -67,6 +67,8 @@ namespace graphene { namespace chain {
                                    "Cannot disable all PQ signature schemes" )
    FC_IMPLEMENT_DERIVED_EXCEPTION( pq_ecdsa_reenable_prohibited, chain_exception, 3031003,
                                    "Cannot re-enable ECDSA-only authorities after PQ sunset" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_scheme_disable_would_strand_funds, chain_exception, 3031004,
+                                   "Disabling PQ scheme would strand funds for accounts with only PQ keys of that scheme" )
 
    FC_IMPLEMENT_DERIVED_EXCEPTION( duplicate_transaction,        transaction_process_exception, 3030001,
                                    "duplicate transaction" )

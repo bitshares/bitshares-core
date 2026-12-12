@@ -193,6 +193,10 @@ public:
    // reading PQ memos addressed to the account (BTS-PQ-1, BSIP-139).
    bool import_pq_memo_key( string account_name_or_id, string dk_hex );
 
+   // exports the ML-KEM-1024 memo decapsulation key (hex) that the wallet
+   // holds for the account's published PQ memo key.
+   string export_pq_memo_key( const string& account_name_or_id )const;
+
    // BSIP-138: derive the three PQ roles from a brainkey.
    vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
                                                             uint32_t account_index )const;

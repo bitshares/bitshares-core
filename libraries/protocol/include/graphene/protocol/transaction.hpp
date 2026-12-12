@@ -165,6 +165,46 @@ namespace graphene { namespace protocol {
               uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
 
       /**
+       * PQ counterpart of get_required_signatures(). Selects a subset of
+       * @p available_keys from the pq_key_auths of the required authorities,
+       * heaviest key first, until each authority threshold is met. Quantum
+       * migration uses this to know which ML-DSA keys must sign.
+       */
+      set<pq_public_key_type> get_required_signatures_pq(
+              const chain_id_type& chain_id,
+              const flat_set<pq_public_key_type>& available_keys,
+              const std::function<const authority*(account_id_type)>& get_active,
+              const std::function<const authority*(account_id_type)>& get_owner,
+              bool allow_non_immediate_owner,
+              bool ignore_custom_operation_required_authorities,
+              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
+
+      /**
+       * PQ counterpart of get_potential_signatures(): every PQ key that could
+       * authorize this transaction.
+       */
+      set<pq_public_key_type> get_potential_signatures_pq(
+              const std::function<const authority*(account_id_type)>& get_active,
+              const std::function<const authority*(account_id_type)>& get_owner,
+              bool allow_non_immediate_owner,
+              bool ignore_custom_operation_required_authorities )const;
+
+      /**
+       * Resolve this transaction's PQ signatures to the authority keys that
+       * verify them.
+       *
+       * ML-DSA has no public-key recovery, so a PQ signature only carries a
+       * key_ref (key_id of the authority key). This walks the required
+       * authorities and returns each pq_key_auths key whose key_id() matches a
+       * signature key_ref. Signatures that match no required authority key are
+       * ignored; verify_authority is what rejects them.
+       */
+      set<pq_public_key_type> get_signature_keys_pq(
+              const std::function<const authority*(account_id_type)>& get_active,
+              const std::function<const authority*(account_id_type)>& get_owner,
+              bool ignore_custom_operation_required_authorities = false )const;
+
+      /**
        * Checks whether signatures in this signed transaction are sufficient to authorize the transaction.
        *   Throws an exception when failed.
        *

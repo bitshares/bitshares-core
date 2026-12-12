@@ -111,6 +111,36 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
       {
          FC_THROW_EXCEPTION( pq_all_schemes_disabled, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
       }
+
+      // BTS-PQ-1 BSIP-148 Invariant 4: before disabling a PQ scheme, verify no
+      // active account has an authority where the only PQ keys are of the scheme
+      // being disabled. If such accounts exist, the update strands their funds.
+      uint32_t newly_disabled = proposed & ~current_params.get_disabled_pq_schemes();
+      if( newly_disabled != 0 )
+      {
+         const auto& account_idx = db().get_index_type<account_index>();
+         for( const auto& acnt : account_idx.indices() )
+         {
+            const auto& auth = acnt.active;
+            if( auth.pq_key_auths.value.empty() )
+               continue;
+            bool only_disabled_pq_keys = true;
+            for( const auto& ka : auth.pq_key_auths.value )
+            {
+               uint8_t tag = ka.first.which();
+               if( !( newly_disabled & (1u << tag) ) )
+               {
+                  only_disabled_pq_keys = false;
+                  break;
+               }
+            }
+            if( only_disabled_pq_keys && auth.weight_threshold > 0 )
+            {
+               FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
+                  "Disabling PQ scheme would strand funds for account " + std::to_string(acnt.id.number) + " - all its PQ keys are of the disabled scheme" );
+            }
+         }
+      }
    }
 
    // BTS-PQ-1 Spec 10.3 item 2: after sunset T, no parameter change may re-enable

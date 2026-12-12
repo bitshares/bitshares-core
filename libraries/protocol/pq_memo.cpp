@@ -5,7 +5,6 @@
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/sha384.hpp>
 #include <fc/exception/exception.hpp>
-#include <openssl/evp.h>
 #include <cstring>
 #include <algorithm>
 
@@ -32,22 +31,15 @@ std::vector<char> memo_context( const std::vector<char>& sender_ek,
    const char* ctx = hybrid ? hyb : pq;
    const size_t ctx_len = hybrid ? sizeof(hyb) - 1 : sizeof(pq) - 1;
 
-   EVP_MD_CTX* md = EVP_MD_CTX_new();
-   if( !md )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo: cannot create context digest" );
-   unsigned char out[48];
-   unsigned int out_len = 0;
-   bool ok = EVP_DigestInit_ex( md, EVP_sha384(), nullptr ) == 1;
-   ok = ok && EVP_DigestUpdate( md, ctx, ctx_len ) == 1;
-   ok = ok && EVP_DigestUpdate( md, sender_ek.data(), sender_ek.size() ) == 1;
-   ok = ok && EVP_DigestUpdate( md, recipient_ek.data(), recipient_ek.size() ) == 1;
-   ok = ok && EVP_DigestUpdate( md, kem_ct.data(), kem_ct.size() ) == 1;
-   ok = ok && EVP_DigestFinal_ex( md, out, &out_len ) == 1;
-   EVP_MD_CTX_free( md );
-   if( !ok || out_len != sizeof(out) )
-      FC_THROW_EXCEPTION( fc::exception, "pq_memo: context digest failed" );
-   return std::vector<char>( reinterpret_cast<char*>( out ),
-                             reinterpret_cast<char*>( out ) + out_len );
+   std::vector<char> buf;
+   buf.reserve( ctx_len + sender_ek.size() + recipient_ek.size() + kem_ct.size() );
+   buf.insert( buf.end(), ctx, ctx + ctx_len );
+   buf.insert( buf.end(), sender_ek.begin(), sender_ek.end() );
+   buf.insert( buf.end(), recipient_ek.begin(), recipient_ek.end() );
+   buf.insert( buf.end(), kem_ct.begin(), kem_ct.end() );
+
+   fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
+   return std::vector<char>( h.data(), h.data() + 48 );
 }
 
 std::array<unsigned char, 32> derive_memo_key( const std::array<unsigned char, 32>& ss,

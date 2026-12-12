@@ -948,15 +948,24 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    }
 
    // Fork-gated sunset guard: reject legacy-only signature transactions after
-   // HARDFORK_BTS_PQ_1_TIME activates or when PQ emergency sunset is set.
+   // sunset T (pq_authority_deadline) or when PQ emergency sunset is set.
    // Transactions must include at least one PQ signature (ML-DSA-87 or hybrid)
-   // to be valid once PQ serialization is active. This check runs regardless of
-   // skip flags to ensure consensus enforcement.
-   if( is_pq_serialization_active() )
+   // to be valid once the sunset deadline has passed. This check runs regardless
+   // of skip flags to ensure consensus enforcement.
+   //
+   // A zero deadline means "not configured": until the committee sets T there is
+   // no sunset, so the guard must stay inactive. Treating 0 as "1970" would
+   // reject every legacy transaction on a chain that never voted a deadline.
+   const auto& chain_params = get_global_properties().parameters;
+   const uint32_t sunset_deadline = chain_params.get_pq_authority_deadline();
+   bool sunset_reached = chain_params.get_pq_emergency_sunset() ||
+                          ( sunset_deadline != 0 &&
+                            head_block_time() >= fc::time_point_sec( sunset_deadline ) );
+   if( sunset_reached )
    {
       if( trx.has_only_legacy_signatures() )
          FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
-                             "Legacy-only secp256k1 signatures rejected after PQ hard fork activation. "
+                             "Legacy-only secp256k1 signatures rejected after PQ sunset deadline T. "
                              "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
    }
 
@@ -1176,54 +1185,42 @@ fc::future<void> database::precompute_parallel( const precomputable_transaction&
 }
 
 //------------------------------------------------------------------------------
-// Task 3.3: Canonical State Hash
+// Task 3.3: Canonical State Hash (BSIP-145)
 //------------------------------------------------------------------------------
 fc::sha256 database::compute_state_hash()const
 {
    try {
       fc::sha256::encoder h;
 
-      // Hash current head block header
-      auto head_block = fetch_block_by_number( head_block_num() );
-      if( head_block )
-         fc::raw::pack( h, static_cast<const graphene::protocol::block_header&>( *head_block ) );
+      // Per BSIP-145: iterate over protocol space (1) then implementation
+      // space (2). Within each space, iterate by type_id, then by object ID.
+      // Pack each object under pq_format::current.
+      // Excluded objects (BSIP-145 exclusion table):
+      //   1.11 operation_history
+      //   2.7  transaction_history
+      //   2.8  block_summary
+      //   2.9  account_history
 
-      // Hash chain parameters
-      const auto& props = get_global_properties();
-      fc::raw::pack( h, props.parameters );
+      const auto excluded = []( uint8_t space_id, uint8_t type_id ) -> bool {
+         return ( space_id == 1 && type_id == 11 ) ||  // operation_history
+                ( space_id == 2 && type_id == 7 )  ||  // transaction_history
+                ( space_id == 2 && type_id == 8 )  ||  // block_summary
+                ( space_id == 2 && type_id == 9 );     // account_history
+      };
 
-      // Hash witness schedule
-      const auto& witness_idx = get_index_type<witness_index>().indices().get<by_vote_id>();
-      for( const auto& wit : witness_idx )
-      {
-         fc::raw::pack( h, wit.id );
-         fc::raw::pack( h, wit.signing_key );
-         if( wit.pq_signing_key.valid() )
-            fc::raw::pack( h, *wit.pq_signing_key );
-      }
+      // Select PQ current format for the hash (BSIP-145 requires full PQ bytes)
+      fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
 
-      // Hash committee members
-      const auto& committee_idx = get_index_type<committee_member_index>().indices().get<by_vote_id>();
-      for( const auto& cm : committee_idx )
-      {
-         fc::raw::pack( h, cm.id );
-         fc::raw::pack( h, cm.committee_member_account );
-         fc::raw::pack( h, cm.vote_id );
-         fc::raw::pack( h, cm.total_votes );
-      }
+      for_each_index( [&]( uint8_t space_id, uint8_t type_id, const index& idx ) {
+         if( excluded( space_id, type_id ) )
+            return;
+         idx.inspect_all_objects( [&]( const object& obj ) {
+            std::vector<char> packed = fc::raw::pack( obj );
+            h.write( packed.data(), packed.size() );
+         });
+      });
 
-      // Hash active assets (top 100 by market cap for efficiency)
-      const auto& asset_idx = get_index_type<asset_index>().indices().get<by_symbol>();
-      int asset_count = 0;
-      for( const auto& ast : asset_idx )
-      {
-         if( asset_count++ >= 100 ) break;
-         fc::raw::pack( h, ast.id );
-         fc::raw::pack( h, ast.precision );
-         fc::raw::pack( h, ast.options.max_supply );
-      }
-
-      // Hash chain ID
+      // Hash chain ID as domain separator
       fc::raw::pack( h, get_chain_id() );
 
       return h.result();

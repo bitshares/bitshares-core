@@ -35,6 +35,7 @@
 #include <graphene/wallet/wallet.hpp>
 #include <graphene/protocol/pq_memo.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <fc/crypto/pq_types.hpp>
 
 /***
  * These methods handle signing and keys
@@ -623,9 +624,9 @@ fc::mldsa87_private_key wallet_api_impl::get_pq_private_key( const chain::pq_pub
    
    // Parse the PQ private key (WIF-like format: "PQ-WIF:base58data")
    std::string key_str = it->second;
-   if (key_str.rfind("PQ-WIF:", 0) == 0)
+   if (key_str.rfind(fc::PQ_WIF_PREFIX, 0) == 0)
    {
-      key_str = key_str.substr(7);
+      key_str = key_str.substr(strlen(fc::PQ_WIF_PREFIX));
    }
    
    fc::variant v(key_str);
@@ -643,10 +644,10 @@ bool wallet_api_impl::import_pq_key( string account_name_or_id, string pq_wif_ke
 {
    // Parse the PQ private key to get the public key
    std::string key_str = pq_wif_key;
-   if (key_str.rfind("PQ-WIF:", 0) == 0)
+   if (key_str.rfind(fc::PQ_WIF_PREFIX, 0) == 0)
    {
       // PQ-WIF format: "PQ-WIF:" + base58-encoded 32-byte ML-DSA-87 seed
-      key_str = key_str.substr(7);
+      key_str = key_str.substr(strlen(fc::PQ_WIF_PREFIX));
       try
       {
          std::vector<char> seed_bytes = fc::from_base58(key_str);
@@ -701,6 +702,18 @@ bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_h
    chain::pq_public_key_type pq_ek( 0, ek.data() );
    _pq_memo_keys[pq_ek] = dk_hex;
    return true;
+}
+
+string wallet_api_impl::export_pq_memo_key( const string& account_name_or_id )const
+{
+   const account_object& account_data = get_account( account_name_or_id );
+   FC_ASSERT( account_data.options.pq_memo_key.value.valid(),
+              "Account ${a} has no PQ memo key", ("a", account_name_or_id) );
+   const chain::pq_public_key_type& ek = *account_data.options.pq_memo_key.value;
+   auto it = _pq_memo_keys.find( ek );
+   FC_ASSERT( it != _pq_memo_keys.end(),
+              "Wallet does not hold the PQ memo key for ${a}", ("a", account_name_or_id) );
+   return it->second;
 }
 
 vector<pq_brain_key_info> wallet_api_impl::derive_pq_keys_from_brain_key(
