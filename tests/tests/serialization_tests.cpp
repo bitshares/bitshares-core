@@ -35,6 +35,7 @@
 #include <fc/reflect/variant.hpp>
 
 #include <graphene/protocol/proposal.hpp>
+#include <graphene/protocol/confidential.hpp>
 
 #include <cstring>
 
@@ -347,6 +348,65 @@ BOOST_AUTO_TEST_CASE( proposal_create_with_pq_operation_serialization_test )
       BOOST_CHECK( unpacked_migrate.account == account_id_type(2) );
       BOOST_CHECK( unpacked_migrate.new_memo_key.valid() );
       BOOST_CHECK( *unpacked_migrate.new_memo_key == mldsa_key );
+   }
+   catch ( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+//------------------------------------------------------------------------------
+// BTS-PQ-1 Task HF-04: Merge boundary test — multiple PQ operation types
+// in one transaction/block (pq2: unblind_to_pq_account_operation tag 78,
+// account_migrate_pq_operation tag 79).
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( merge_boundary_pq_operations_serialization_test )
+{
+   try
+   {
+      // Build a proposal_create_operation containing both PQ operation types
+      proposal_create_operation prop_op;
+      prop_op.fee = asset(100);
+      prop_op.fee_paying_account = account_id_type(1);
+      prop_op.expiration_time = time_point_sec( 1700000000 );
+      prop_op.review_period_seconds = 3600;
+
+      // Operation 1: unblind_to_pq_account_operation (tag 78)
+      unblind_to_pq_account_operation unblind_op;
+      unblind_op.fee = asset(100);
+      unblind_op.amount = asset(5000);
+      unblind_op.to = account_id_type(3);
+
+      // Operation 2: account_migrate_pq_operation (tag 79)
+      account_migrate_pq_operation migrate_op;
+      migrate_op.fee = asset(100);
+      migrate_op.account = account_id_type(4);
+
+      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
+      pq_public_key_type mldsa_key( 0, mldsa_data );
+      migrate_op.new_memo_key = mldsa_key;
+
+      prop_op.proposed_ops.push_back( op_wrapper( operation( unblind_op ) ) );
+      prop_op.proposed_ops.push_back( op_wrapper( operation( migrate_op ) ) );
+
+      // Raw serialization round-trip
+      auto packed = fc::raw::pack( prop_op );
+      proposal_create_operation unpacked = fc::raw::unpack<proposal_create_operation>( packed );
+
+      BOOST_CHECK_EQUAL( unpacked.proposed_ops.size(), 2 );
+
+      // Verify first operation (unblind)
+      const auto& op1 = unpacked.proposed_ops[0].op.get< unblind_to_pq_account_operation >();
+      BOOST_CHECK( op1.to == account_id_type(3) );
+      BOOST_CHECK( op1.amount.amount == 5000 );
+
+      // Verify second operation (migrate)
+      const auto& op2 = unpacked.proposed_ops[1].op.get< account_migrate_pq_operation >();
+      BOOST_CHECK( op2.account == account_id_type(4) );
+      BOOST_CHECK( op2.new_memo_key.valid() );
+      BOOST_CHECK( *op2.new_memo_key == mldsa_key );
    }
    catch ( const fc::exception& e )
    {
