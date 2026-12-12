@@ -339,6 +339,17 @@ struct proposal_operation_hardfork_visitor
          }
       }
    }
+
+   // BTS-PQ-1: PQ operations are gated behind the hardfork
+   void operator()(const graphene::chain::account_migrate_pq_operation &) const {
+      FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
+         "account_migrate_pq_operation is not enabled until the BTS-PQ-1 hardfork" );
+   }
+
+   void operator()(const graphene::chain::unblind_to_pq_account_operation &) const {
+      FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
+         "unblind_to_pq_account_operation is not enabled until the BTS-PQ-1 hardfork" );
+   }
 };
 
 struct hardfork_visitor_214 // non-recursive proposal visitor
