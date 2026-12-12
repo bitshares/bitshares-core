@@ -542,6 +542,8 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          a.active = new_active;
       }
       // memo_key stays public_key_type (legacy); PQ memo keys go to the registry below
+      if( o.new_memo_key )
+         a.options.pq_memo_key.value = o.new_memo_key;
    });
 
    // BTS-PQ-1: Write PQ key registry entry when a new memo key is set.
