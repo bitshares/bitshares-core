@@ -71,3 +71,8 @@ authority_pq_classification classify_authority( const graphene::protocol::author
 pq_migration_stats get_pq_migration_stats( const std::vector<graphene::protocol::authority>& authorities );
 
 } } // graphene::chain
+
+FC_REFLECT( graphene::chain::pq_migration_stats,
+   (classical_only_count)(mixed_count)(pq_only_count)(and_hybrid_count)
+   (classical_only_value)(mixed_value)(pq_only_value)(and_hybrid_value)
+   (total_value) )

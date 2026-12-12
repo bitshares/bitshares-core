@@ -35,6 +35,7 @@
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
+#include <graphene/chain/pq_authority_classification.hpp>
 #include <graphene/chain/registry_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/ticket_object.hpp>
