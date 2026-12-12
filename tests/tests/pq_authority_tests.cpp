@@ -31,7 +31,7 @@ BOOST_AUTO_TEST_CASE( pq_only_account_transfers )
 
    // Create authority with PQ key auth
    graphene::protocol::authority auth;
-   auth.weight_threshold = 1;
+   auth.set_weight_threshold(1);
    auth.pq_key_auths.value[ pq_key ] = 1;
 
    // Verify authority should pass
@@ -85,7 +85,7 @@ BOOST_AUTO_TEST_CASE( pq_sig_does_not_satisfy_classical_slot )
 
    // PQ signature stored but classical authority doesn't have PQ key auth
    graphene::protocol::authority auth;
-   auth.weight_threshold = 1;
+   auth.set_weight_threshold(1);
    // Only classical key auth, no PQ key auth
    // PQ signature in store cannot satisfy classical-only authority
    BOOST_CHECK_EQUAL( auth.key_auths.size(), 0u );
@@ -99,11 +99,11 @@ BOOST_AUTO_TEST_CASE( mixed_authority_classical_alone_accepted_flagged )
 
    // Authority with both classical and PQ keys
    graphene::protocol::authority auth;
-   auth.weight_threshold = 2;
+   auth.set_weight_threshold(2);
 
    // Add classical key with weight 1 (satisfies threshold alone)
    // Note: we don't add PQ key auth, so classical alone should work
-   auth.weight_threshold = 1;
+   auth.set_weight_threshold(1);
 
    // Store has PQ signature but authority is classical-only
    fc::sha256 key_ref = fc::sha256::hash( "mixed-key" );

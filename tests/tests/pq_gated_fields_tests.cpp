@@ -17,7 +17,7 @@ BOOST_AUTO_TEST_SUITE( pq_gated_fields_tests )
 BOOST_AUTO_TEST_CASE( legacy_authority_pq_key_auths_unchanged )
 {
    graphene::protocol::authority a;
-   a.weight_threshold = 1;
+   a.set_weight_threshold(1);
    a.account_auths[ graphene::protocol::account_id_type() ] = 1;
 
    // Legacy format: pq_key_auths emits zero bytes

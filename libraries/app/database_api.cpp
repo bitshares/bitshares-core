@@ -2771,7 +2771,7 @@ bool database_api_impl::verify_account_authority_pq( const string& account_name_
       if( signers.find( k.first ) != signers.end() )
       {
          total_weight += k.second;
-         if( total_weight >= auth->weight_threshold )
+         if( total_weight >= auth->weight_threshold() )
             return true;
       }
    }
@@ -2782,7 +2782,7 @@ bool database_api_impl::verify_account_authority_pq( const string& account_name_
       if( signers.find( k.first ) != signers.end() )
       {
          total_weight += k.second;
-         if( total_weight >= owner->weight_threshold )
+         if( total_weight >= owner->weight_threshold() )
             return true;
       }
    }

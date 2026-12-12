@@ -635,7 +635,7 @@ BOOST_AUTO_TEST_CASE(custom_auths_unsupported_operations_test) { try {
    custom_authority_create_operation op;
    op.account = alice.get_id();
    op.auth.add_authority(bob.get_id(), 1);
-   op.auth.weight_threshold = 1;
+   op.auth.set_weight_threshold(1);
    op.enabled = true;
    op.valid_to = db.head_block_time() + 1000;
    op.operation_type = operation::tag<fill_order_operation>::value;
@@ -674,7 +674,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
    custom_authority_create_operation op;
    op.account = alice.get_id();
    op.auth.add_authority(bob.get_id(), 1);
-   op.auth.weight_threshold = 1;
+   op.auth.set_weight_threshold(1);
    op.enabled = true;
    op.valid_to = db.head_block_time() + 1000;
    op.operation_type = operation::tag<transfer_operation>::value;
@@ -899,7 +899,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation op;
          op.account = alice.get_id();
          op.auth.add_authority(bob.get_id(), 1);
-         op.auth.weight_threshold = 1;
+         op.auth.set_weight_threshold(1);
          op.enabled = true;
          op.valid_to = db.head_block_time() + 1000;
          op.operation_type = operation::tag<transfer_operation>::value;
@@ -974,7 +974,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          op = custom_authority_create_operation();
          op.account = alice.get_id();
          op.auth.add_authority(charlie.get_id(), 1);
-         op.auth.weight_threshold = 1;
+         op.auth.set_weight_threshold(1);
          op.enabled = true;
          op.valid_to = db.head_block_time() + 1000;
          op.operation_type = operation::tag<transfer_operation>::value;
@@ -1010,7 +1010,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          while (iter != ca_index.end()) {
             custom_authority_id_type ca_id = iter->get_id();
             const custom_authority_object *ca = db.find(ca_id);
-            flat_map<account_id_type, weight_type> ca_authorities = ca->auth.account_auths;
+            flat_map<account_id_type, uint64_t> ca_authorities = ca->auth.account_auths;
             BOOST_CHECK_EQUAL(1, ca_authorities.size());
             if (ca_authorities.find(charlie.get_id()) != ca_authorities.end()) {
                ca_charlie_transfers_from_alice_to_diana = &ca_id;
@@ -1181,7 +1181,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_limit_orders;
          authorize_limit_orders.account = alice.get_id();
          authorize_limit_orders.auth.add_authority(bob.get_id(), 1);
-         authorize_limit_orders.auth.weight_threshold = 1;
+         authorize_limit_orders.auth.set_weight_threshold(1);
          authorize_limit_orders.enabled = true;
          authorize_limit_orders.valid_to = db.head_block_time() + 1000;
          authorize_limit_orders.operation_type = operation::tag<limit_order_create_operation>::value;
@@ -1197,7 +1197,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_limit_order_cancellations;
          authorize_limit_order_cancellations.account = alice.get_id();
          authorize_limit_order_cancellations.auth.add_authority(bob.get_id(), 1);
-         authorize_limit_order_cancellations.auth.weight_threshold = 1;
+         authorize_limit_order_cancellations.auth.set_weight_threshold(1);
          authorize_limit_order_cancellations.enabled = true;
          authorize_limit_order_cancellations.valid_to = db.head_block_time() + 1000;
          authorize_limit_order_cancellations.operation_type = operation::tag<limit_order_cancel_operation>::value;
@@ -1415,7 +1415,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_limit_orders;
          authorize_limit_orders.account = alice.get_id();
          authorize_limit_orders.auth.add_authority(some_public_key, 1);
-         authorize_limit_orders.auth.weight_threshold = 1;
+         authorize_limit_orders.auth.set_weight_threshold(1);
          authorize_limit_orders.enabled = true;
          authorize_limit_orders.valid_to = db.head_block_time() + 1000;
          authorize_limit_orders.operation_type = operation::tag<limit_order_create_operation>::value;
@@ -1566,7 +1566,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_limit_order_cancellations;
          authorize_limit_order_cancellations.account = alice.get_id();
          authorize_limit_order_cancellations.auth.add_authority(some_public_key, 1);
-         authorize_limit_order_cancellations.auth.weight_threshold = 1;
+         authorize_limit_order_cancellations.auth.set_weight_threshold(1);
          authorize_limit_order_cancellations.enabled = true;
          authorize_limit_order_cancellations.valid_to = db.head_block_time() + 1000;
          authorize_limit_order_cancellations.operation_type = operation::tag<limit_order_cancel_operation>::value;
@@ -1829,7 +1829,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_feed_publishing;
          authorize_feed_publishing.account = feedproducer.get_id();
          authorize_feed_publishing.auth.add_authority(bob.get_id(), 1);
-         authorize_feed_publishing.auth.weight_threshold = 1;
+         authorize_feed_publishing.auth.set_weight_threshold(1);
          authorize_feed_publishing.enabled = true;
          authorize_feed_publishing.valid_to = db.head_block_time() + 1000;
          authorize_feed_publishing.operation_type = operation::tag<asset_publish_feed_operation>::value;
@@ -1993,7 +1993,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_feed_publishing;
          authorize_feed_publishing.account = feedproducer.get_id();
          authorize_feed_publishing.auth.add_authority(some_public_key, 1);
-         authorize_feed_publishing.auth.weight_threshold = 1;
+         authorize_feed_publishing.auth.set_weight_threshold(1);
          authorize_feed_publishing.enabled = true;
          authorize_feed_publishing.valid_to = db.head_block_time() + 1000;
          authorize_feed_publishing.operation_type = operation::tag<asset_publish_feed_operation>::value;
@@ -2099,7 +2099,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_account_registration;
          authorize_account_registration.account = faucet.get_id();
          authorize_account_registration.auth.add_authority(some_public_key, 1);
-         authorize_account_registration.auth.weight_threshold = 1;
+         authorize_account_registration.auth.set_weight_threshold(1);
          authorize_account_registration.enabled = true;
          authorize_account_registration.valid_to = db.head_block_time() + 1000;
          authorize_account_registration.operation_type = operation::tag<account_create_operation>::value;
@@ -2249,7 +2249,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_to_issue;
          authorize_to_issue.account = alice.get_id();
          authorize_to_issue.auth.add_authority(bob.get_id(), 1);
-         authorize_to_issue.auth.weight_threshold = 1;
+         authorize_to_issue.auth.set_weight_threshold(1);
          authorize_to_issue.enabled = true;
          authorize_to_issue.valid_to = db.head_block_time() + 1000;
          authorize_to_issue.operation_type = operation::tag<asset_issue_operation>::value;
@@ -2433,7 +2433,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_to_issue;
          authorize_to_issue.account = alice.get_id();
          authorize_to_issue.auth.add_authority(bob.get_id(), 1);
-         authorize_to_issue.auth.weight_threshold = 1;
+         authorize_to_issue.auth.set_weight_threshold(1);
          authorize_to_issue.enabled = true;
          authorize_to_issue.valid_to = db.head_block_time() + 1000;
          authorize_to_issue.operation_type = operation::tag<asset_issue_operation>::value;
@@ -2747,7 +2747,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_to_override;
          authorize_to_override.account = alice.get_id();
          authorize_to_override.auth.add_authority(bob.get_id(), 1);
-         authorize_to_override.auth.weight_threshold = 1;
+         authorize_to_override.auth.set_weight_threshold(1);
          authorize_to_override.enabled = true;
          authorize_to_override.valid_to = db.head_block_time() + 1000;
          authorize_to_override.operation_type = operation::tag<override_transfer_operation>::value;
@@ -2964,7 +2964,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation op;
          op.account = coldwallet.get_id();
          op.auth.add_authority(some_public_key, 1);
-         op.auth.weight_threshold = 1;
+         op.auth.set_weight_threshold(1);
          op.enabled = true;
          op.valid_to = db.head_block_time() + 1000;
 
@@ -3154,7 +3154,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation caop;
          caop.account = alice.get_id();
          caop.auth.add_authority(bob.get_id(), 1);
-         caop.auth.weight_threshold = 1;
+         caop.auth.set_weight_threshold(1);
          caop.enabled = true;
          caop.valid_to = db.head_block_time() + 1000;
          caop.operation_type = operation::tag<transfer_operation>::value;
@@ -3458,7 +3458,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation caop;
          caop.account = alice.get_id();
          caop.auth.add_authority(bob.get_id(), 1);
-         caop.auth.weight_threshold = 1;
+         caop.auth.set_weight_threshold(1);
          caop.enabled = true;
          caop.valid_to = db.head_block_time() + 1000;
          caop.operation_type = operation::tag<transfer_operation>::value;
@@ -3701,7 +3701,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_to_update_feed_producers;
          authorize_to_update_feed_producers.account = alice.get_id();
          authorize_to_update_feed_producers.auth.add_authority(bob.get_id(), 1);
-         authorize_to_update_feed_producers.auth.weight_threshold = 1;
+         authorize_to_update_feed_producers.auth.set_weight_threshold(1);
          authorize_to_update_feed_producers.enabled = true;
          authorize_to_update_feed_producers.valid_to = db.head_block_time() + 1000;
 
@@ -3899,7 +3899,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_to_update_feed_producers;
          authorize_to_update_feed_producers.account = alice.get_id();
          authorize_to_update_feed_producers.auth.add_authority(bob.get_id(), 1);
-         authorize_to_update_feed_producers.auth.weight_threshold = 1;
+         authorize_to_update_feed_producers.auth.set_weight_threshold(1);
          authorize_to_update_feed_producers.enabled = true;
          authorize_to_update_feed_producers.valid_to = db.head_block_time() + 1000;
 
@@ -4158,7 +4158,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_htlc_create;
          authorize_htlc_create.account = alice.get_id();
          authorize_htlc_create.auth.add_authority(bob.get_id(), 1);
-         authorize_htlc_create.auth.weight_threshold = 1;
+         authorize_htlc_create.auth.set_weight_threshold(1);
          authorize_htlc_create.enabled = true;
          authorize_htlc_create.valid_to = db.head_block_time() + 1000;
          authorize_htlc_create.operation_type = operation::tag<htlc_create_operation>::value;
@@ -4385,7 +4385,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_htlc_redeem;
          authorize_htlc_redeem.account = gateway.get_id();
          authorize_htlc_redeem.auth.add_authority(bob.get_id(), 1);
-         authorize_htlc_redeem.auth.weight_threshold = 1;
+         authorize_htlc_redeem.auth.set_weight_threshold(1);
          authorize_htlc_redeem.enabled = true;
          authorize_htlc_redeem.valid_to = db.head_block_time() + 1000;
          authorize_htlc_redeem.operation_type = operation::tag<htlc_redeem_operation>::value;
@@ -4582,7 +4582,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_htlc_extension;
          authorize_htlc_extension.account = alice.get_id();
          authorize_htlc_extension.auth.add_authority(bob.get_id(), 1);
-         authorize_htlc_extension.auth.weight_threshold = 1;
+         authorize_htlc_extension.auth.set_weight_threshold(1);
          authorize_htlc_extension.enabled = true;
          authorize_htlc_extension.valid_to = db.head_block_time() + 1000;
          authorize_htlc_extension.operation_type = operation::tag<htlc_extend_operation>::value;
@@ -4771,7 +4771,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_create_vesting;
          authorize_create_vesting.account = alice.get_id();
          authorize_create_vesting.auth.add_authority(bob.get_id(), 1);
-         authorize_create_vesting.auth.weight_threshold = 1;
+         authorize_create_vesting.auth.set_weight_threshold(1);
          authorize_create_vesting.enabled = true;
          authorize_create_vesting.valid_to = db.head_block_time() + 1000;
          authorize_create_vesting.operation_type = operation::tag<vesting_balance_create_operation>::value;
@@ -4971,7 +4971,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_create_vesting;
          authorize_create_vesting.account = alice.get_id();
          authorize_create_vesting.auth.add_authority(bob.get_id(), 1);
-         authorize_create_vesting.auth.weight_threshold = 1;
+         authorize_create_vesting.auth.set_weight_threshold(1);
          authorize_create_vesting.enabled = true;
          // Authorization is valid only for 3/5 of the maximum duration of a custom authority
          time_point_sec authorization_end_time = policy_start_time + (GRAPHENE_DEFAULT_MAX_CUSTOM_AUTHORITY_LIFETIME_SECONDS * 3 / 5);
@@ -5147,7 +5147,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_call_order_update;
          authorize_call_order_update.account = alice.get_id();
          authorize_call_order_update.auth.add_authority(bob.get_id(), 1);
-         authorize_call_order_update.auth.weight_threshold = 1;
+         authorize_call_order_update.auth.set_weight_threshold(1);
          authorize_call_order_update.enabled = true;
          // Authorization is valid only for 2/5 of the maximum duration of a custom authority
          time_point_sec before_authorization_start_time =
@@ -5364,7 +5364,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          custom_authority_create_operation authorize_reserve;
          authorize_reserve.account = alice.get_id();
          authorize_reserve.auth.add_authority(bob.get_id(), 1);
-         authorize_reserve.auth.weight_threshold = 1;
+         authorize_reserve.auth.set_weight_threshold(1);
          authorize_reserve.enabled = true;
          // Authorization is valid only for 2/5 of the maximum duration of a custom authority
          time_point_sec before_authorization_start_time =
@@ -5634,7 +5634,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
             custom_authority_create_operation authorize_uia_creation;
             authorize_uia_creation.account = alice.get_id();
             authorize_uia_creation.auth.add_authority(bob.get_id(), 1);
-            authorize_uia_creation.auth.weight_threshold = 1;
+            authorize_uia_creation.auth.set_weight_threshold(1);
             authorize_uia_creation.enabled = true;
             authorize_uia_creation.valid_to = db.head_block_time() + 86400;
             authorize_uia_creation.operation_type = operation::tag<asset_create_operation>::value;
@@ -5853,7 +5853,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
             custom_authority_create_operation authorize_account_update;
             authorize_account_update.account = alice.get_id();
             authorize_account_update.auth.add_authority(some_public_key, 1);
-            authorize_account_update.auth.weight_threshold = 1;
+            authorize_account_update.auth.set_weight_threshold(1);
             authorize_account_update.enabled = true;
             authorize_account_update.valid_to = db.head_block_time() + 86400;
             authorize_account_update.operation_type = operation::tag<account_update_operation>::value;
@@ -6210,7 +6210,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
             custom_authority_create_operation authorize_update_signing_key;
             authorize_update_signing_key.account = witness0.get_id();
             authorize_update_signing_key.auth.add_authority(some_public_key, 1);
-            authorize_update_signing_key.auth.weight_threshold = 1;
+            authorize_update_signing_key.auth.set_weight_threshold(1);
             authorize_update_signing_key.enabled = true;
             authorize_update_signing_key.valid_to = db.head_block_time() + 86400;
             authorize_update_signing_key.operation_type = operation::tag<witness_update_operation>::value;

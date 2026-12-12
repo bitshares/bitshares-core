@@ -17,7 +17,7 @@ BOOST_AUTO_TEST_CASE( account_with_address_authority_is_refused )
    op.account = graphene::protocol::account_id_type();
 
    graphene::protocol::authority auth;
-   auth.weight_threshold = 1;
+   auth.set_weight_threshold(1);
    // Add an address auth (not a key auth)
    auth.address_auths[ graphene::protocol::address() ] = 1;
 
@@ -35,7 +35,7 @@ BOOST_AUTO_TEST_CASE( address_migration_preserves_weight_threshold )
    op.migrate_address_auths = true;
 
    graphene::protocol::authority auth;
-   auth.weight_threshold = 50;
+   auth.set_weight_threshold(50);
    // Add a key auth with weight 30
    auth.key_auths[ graphene::protocol::public_key_type() ] = 30;
    // Add an address auth with weight 20
@@ -63,7 +63,7 @@ BOOST_AUTO_TEST_CASE( co_signer_still_required_after_migration )
    op.migrate_address_auths = true;
 
    graphene::protocol::authority auth;
-   auth.weight_threshold = 100;
+   auth.set_weight_threshold(100);
    auth.key_auths[ graphene::protocol::public_key_type() ] = 30;
    auth.address_auths[ graphene::protocol::address() ] = 20;
 
@@ -76,5 +76,5 @@ BOOST_AUTO_TEST_CASE( co_signer_still_required_after_migration )
    BOOST_CHECK_EQUAL( new_owner.key_auths.size(), 1u );
    // Key weight = 30 + 20 = 50, but threshold is 100, so still need co-signer
    BOOST_CHECK_EQUAL( new_owner.key_auths.begin()->second, 50 );
-   BOOST_CHECK( new_owner.key_auths.begin()->second < new_owner.weight_threshold );
+   BOOST_CHECK( new_owner.key_auths.begin()->second < new_owner.weight_threshold() );
 }

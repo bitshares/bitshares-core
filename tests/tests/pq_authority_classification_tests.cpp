@@ -45,7 +45,7 @@ BOOST_AUTO_TEST_CASE( all_mixed_chain_reports_zero_migrated )
 
    // Authority with both classical and PQ keys
    graphene::protocol::authority auth1;
-   auth1.weight_threshold = 2;
+   auth1.set_weight_threshold(2);
    auth1.key_auths[ graphene::protocol::public_key_type() ] = 1;
    auth1.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 1;
 
@@ -69,20 +69,20 @@ BOOST_AUTO_TEST_CASE( classes_sum_to_total_value )
 
    // classical_only
    graphene::protocol::authority a1;
-   a1.weight_threshold = 10;
+   a1.set_weight_threshold(10);
    a1.key_auths[ graphene::protocol::public_key_type() ] = 10;
    authorities.push_back( a1 );
 
    // mixed
    graphene::protocol::authority a2;
-   a2.weight_threshold = 20;
+   a2.set_weight_threshold(20);
    a2.key_auths[ graphene::protocol::public_key_type() ] = 10;
    a2.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 10;
    authorities.push_back( a2 );
 
    // pq_only
    graphene::protocol::authority a3;
-   a3.weight_threshold = 30;
+   a3.set_weight_threshold(30);
    a3.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 30;
    authorities.push_back( a3 );
 
@@ -109,13 +109,13 @@ BOOST_AUTO_TEST_CASE( pq_only_and_and_hybrid_count_as_migrated )
 
    // pq_only authority
    graphene::protocol::authority pq_only;
-   pq_only.weight_threshold = 50;
+   pq_only.set_weight_threshold(50);
    pq_only.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 50;
    authorities.push_back( pq_only );
 
    // and_hybrid authority
    graphene::protocol::authority and_hybrid;
-   and_hybrid.weight_threshold = 30;
+   and_hybrid.set_weight_threshold(30);
    and_hybrid.key_auths[ graphene::protocol::public_key_type() ] = 10;
    and_hybrid.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 20;
    authorities.push_back( and_hybrid );
@@ -134,7 +134,7 @@ BOOST_AUTO_TEST_CASE( address_auths_do_not_change_class )
 {
    // Authority with address auths but no PQ keys should still be classical_only
    graphene::protocol::authority auth;
-   auth.weight_threshold = 10;
+   auth.set_weight_threshold(10);
    // Note: address_auths don't affect PQ classification
 
    auto classification = graphene::chain::classify_authority( auth );
@@ -146,7 +146,7 @@ BOOST_AUTO_TEST_CASE( address_auths_do_not_change_class )
 BOOST_AUTO_TEST_CASE( classify_pq_only_authority )
 {
    graphene::protocol::authority auth;
-   auth.weight_threshold = 10;
+   auth.set_weight_threshold(10);
    auth.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 10;
 
    auto classification = graphene::chain::classify_authority( auth );
@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE( classify_pq_only_authority )
 BOOST_AUTO_TEST_CASE( classify_classical_only_authority )
 {
    graphene::protocol::authority auth;
-   auth.weight_threshold = 10;
+   auth.set_weight_threshold(10);
    auth.key_auths[ graphene::protocol::public_key_type() ] = 10;
 
    auto classification = graphene::chain::classify_authority( auth );

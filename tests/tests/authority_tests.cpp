@@ -980,7 +980,7 @@ BOOST_FIXTURE_TEST_CASE( max_authority_membership, database_fixture )
          // try registering account with n keys
 
          authority test_authority;
-         test_authority.weight_threshold = num_keys;
+         test_authority.set_weight_threshold(num_keys);
 
          for( int i=0; i<num_keys; i++ )
             test_authority.key_auths[ key_ids[i] ] = 1;

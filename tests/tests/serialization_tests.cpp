@@ -224,7 +224,7 @@ BOOST_AUTO_TEST_CASE( authority_variant_serialization_test )
    {
       // Authority with mixed key types (legacy + ML-DSA)
       authority auth;
-      auth.weight_threshold = 1;
+      auth.set_weight_threshold(1);
 
       fc::ecc::public_key_data legacy_key_data;
       memset( legacy_key_data.data(), 0x42, legacy_key_data.size() );

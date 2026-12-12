@@ -44,14 +44,14 @@ authority_pq_classification classify_authority( const graphene::protocol::author
       // Both classical and PQ keys present
       // If either classical alone OR pq alone can meet threshold → mixed
       // If need both together → and_hybrid
-      if( result.classical_weight >= auth.weight_threshold &&
-          result.pq_weight >= auth.weight_threshold )
+      if( result.classical_weight >= auth.weight_threshold() &&
+          result.pq_weight >= auth.weight_threshold() )
       {
          result.pq_class = authority_pq_class::mixed;
       }
-      else if( result.classical_weight < auth.weight_threshold &&
-               result.pq_weight < auth.weight_threshold &&
-               result.total_weight >= auth.weight_threshold )
+      else if( result.classical_weight < auth.weight_threshold() &&
+               result.pq_weight < auth.weight_threshold() &&
+               result.total_weight >= auth.weight_threshold() )
       {
          result.pq_class = authority_pq_class::and_hybrid;
       }

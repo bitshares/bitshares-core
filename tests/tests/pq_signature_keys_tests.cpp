@@ -25,7 +25,7 @@ authority make_two_key_authority( pq_public_key_type& k1, pq_public_key_type& k2
    k2 = pq_public_key_type( 0, std::vector<char>( 2592, 0x22 ) );
 
    authority auth;
-   auth.weight_threshold = 2;
+   auth.set_weight_threshold(2);
    auth.pq_key_auths.value[k1] = 1;
    auth.pq_key_auths.value[k2] = 1;
    return auth;

@@ -134,7 +134,7 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
                   break;
                }
             }
-            if( only_disabled_pq_keys && auth.weight_threshold > 0 )
+            if( only_disabled_pq_keys && auth.weight_threshold() > 0 )
             {
                FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
                   "Disabling PQ scheme would strand funds for account " + std::to_string(acnt.id.number) + " - all its PQ keys are of the disabled scheme" );

@@ -82,8 +82,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
          n.membership_expiration_date = time_point_sec::maximum();
          n.network_fee_percentage = GRAPHENE_DEFAULT_NETWORK_PERCENT_OF_FEE;
          n.lifetime_referrer_fee_percentage = GRAPHENE_100_PERCENT - GRAPHENE_DEFAULT_NETWORK_PERCENT_OF_FEE;
-         n.owner.weight_threshold = 1;
-         n.active.weight_threshold = 1;
+         n.owner.set_weight_threshold(1);
+         n.active.set_weight_threshold(1);
          n.name = "committee-account";
          n.statistics = create<account_statistics_object>( [&n](account_statistics_object& s){
                            s.owner = n.id;
@@ -100,8 +100,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 1;
-       a.active.weight_threshold = 1;
+       a.owner.set_weight_threshold(1);
+       a.active.set_weight_threshold(1);
        a.registrar = GRAPHENE_WITNESS_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -117,8 +117,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 1;
-       a.active.weight_threshold = 1;
+       a.owner.set_weight_threshold(1);
+       a.active.set_weight_threshold(1);
        a.registrar = GRAPHENE_RELAXED_COMMITTEE_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -134,8 +134,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 1;
-       a.active.weight_threshold = 1;
+       a.owner.set_weight_threshold(1);
+       a.active.set_weight_threshold(1);
        a.registrar = GRAPHENE_NULL_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -155,8 +155,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 0;
-       a.active.weight_threshold = 0;
+       a.owner.set_weight_threshold(0);
+       a.active.set_weight_threshold(0);
        a.registrar = GRAPHENE_TEMP_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -183,8 +183,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                             s.owner = a.id;
                             s.name = a.name;
                          }).id;
-          a.owner.weight_threshold = 1;
-          a.active.weight_threshold = 1;
+          a.owner.set_weight_threshold(1);
+          a.active.set_weight_threshold(1);
           a.registrar = account_id_type(id);
           a.referrer = a.registrar;
           a.lifetime_referrer = a.registrar;

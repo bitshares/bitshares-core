@@ -160,7 +160,7 @@ BOOST_AUTO_TEST_CASE( wire_case_11_authority_with_pq_key_auths )
    BOOST_CHECK_EQUAL( c.get<std::string>( "name" ), "authority_with_pq_key_auths" );
 
    graphene::protocol::authority auth;
-   auth.weight_threshold = c.get<int>( "fields.weight_threshold" );
+   auth.set_weight_threshold( c.get<int>( "fields.weight_threshold" ) );
 
    graphene::protocol::pq_public_key_type pq_key;
    pq_key._tag = 0;

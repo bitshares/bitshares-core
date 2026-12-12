@@ -275,7 +275,7 @@ void database::update_active_witnesses()
       {
          uint64_t total_votes = 0;
          map<account_id_type, uint64_t> weights;
-         a.active.weight_threshold = 0;
+         a.active.set_weight_threshold(0);
          a.active.clear();
 
          for( const witness_object& wit : wits )
@@ -297,11 +297,11 @@ void database::update_active_witnesses()
             // Ensure that everyone has at least one vote. Zero weights aren't allowed.
             uint16_t votes = std::max((uint16_t)(weight.second >> bits_to_drop), uint16_t(1) );
             a.active.account_auths[weight.first] += votes;
-            a.active.weight_threshold += votes;
+            a.active.set_weight_threshold(a.active.weight_threshold() + votes);
          }
 
-         a.active.weight_threshold /= two;
-         a.active.weight_threshold += 1;
+         a.active.set_weight_threshold(a.active.weight_threshold() / two);
+         a.active.set_weight_threshold(a.active.weight_threshold() + 1);
       }
       else
       {
@@ -384,7 +384,7 @@ void database::update_active_committee_members()
          {
             uint64_t total_votes = 0;
             map<account_id_type, uint64_t> weights;
-            a.active.weight_threshold = 0;
+            a.active.set_weight_threshold(0);
             a.active.clear();
 
             for( const committee_member_object& cm : committee_members )
@@ -407,11 +407,11 @@ void database::update_active_committee_members()
                // Ensure that everyone has at least one vote. Zero weights aren't allowed.
                uint16_t votes = std::max((uint16_t)(weight.second >> bits_to_drop), uint16_t(1) );
                a.active.account_auths[weight.first] += votes;
-               a.active.weight_threshold += votes;
+               a.active.set_weight_threshold(a.active.weight_threshold() + votes);
             }
 
-            a.active.weight_threshold /= two;
-            a.active.weight_threshold += 1;
+            a.active.set_weight_threshold(a.active.weight_threshold() / two);
+            a.active.set_weight_threshold(a.active.weight_threshold() + 1);
          }
          else
          {
