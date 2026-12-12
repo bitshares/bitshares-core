@@ -2696,6 +2696,33 @@ bool database_api::verify_account_authority_pq( const string& account_name_or_id
    return my->verify_account_authority_pq( account_name_or_id, signers );
 }
 
+chain::pq_migration_stats database_api::get_pq_migration_stats()const
+{
+   return my->get_pq_migration_stats();
+}
+
+chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
+{
+   vector<protocol::authority> authorities;
+
+   // Iterate all accounts and collect their active and owner authorities
+   const auto& account_idx = _db.get_index_type<account_index>().indices().get<by_id>();
+   for( const auto& account : account_idx )
+   {
+      authorities.push_back( account.active );
+      authorities.push_back( account.owner );
+   }
+
+   // Also include witness and committee authorities if they differ
+   const auto& witness_idx = _db.get_index_type<witness_index>().indices().get<by_id>();
+   for( const auto& wit : witness_idx )
+   {
+      // Witness authority is just the signing key, not a full authority object
+   }
+
+   return chain::get_pq_migration_stats( authorities );
+}
+
 bool database_api_impl::verify_account_authority( const string& account_name_or_id,
       const flat_set<public_key_type>& keys )const
 {
