@@ -120,6 +120,14 @@ pq_memo_envelope pq_memo_encrypt(
    auto aes_key = derive_memo_key( encaps.shared_secret, context );
 
    // 4. Plaintext = SHA-256(message)[0:4] || message.
+   //
+   // DEVIATION NOTE (AD-29): SHA-256 is used here for the memo checksum, not SHA-384.
+   // SHA-384 is used for PQ key derivation (derive_memo_key) and base58 checksums
+   // (pq_key.cpp), per Spec §7.1/CNSA 2.0. SHA-256 for the checksum is deliberate:
+   // the checksum is authenticated by AES-256-GCM anyway (it lies inside the
+   // AEAD plaintext), so a weaker hash does not weaken confidentiality or
+   // integrity. SHA-256 keeps the checksum small (4 bytes) and matches what the
+   // Python/JS SDKs compute for the memo integrity tag.
    fc::sha256 checksum = fc::sha256::hash( plaintext.data(), plaintext.size() );
    std::vector<char> gcm_plain( checksum.data(), checksum.data() + CHECKSUM_LEN );
    gcm_plain.insert( gcm_plain.end(), plaintext.begin(), plaintext.end() );
@@ -176,6 +184,11 @@ std::vector<char> pq_memo_decrypt(
       FC_THROW_EXCEPTION( fc::exception, "pq_memo_decrypt: plaintext too short" );
 
    // 4. Verify the authenticated checksum.
+   //
+   // DEVIATION NOTE (AD-29): SHA-256 is used here for the memo checksum, matching
+   // pq_memo_encrypt. See the deviation note there for the rationale: SHA-384 is
+   // used for key derivation and base58 checksums per Spec §7.1/CNSA 2.0, but
+   // SHA-256 suffices for the AEAD-authenticated checksum.
    std::vector<char> message( gcm_plain.begin() + CHECKSUM_LEN, gcm_plain.end() );
    fc::sha256 expected = fc::sha256::hash( message.data(), message.size() );
    if( !std::equal( gcm_plain.begin(), gcm_plain.begin() + CHECKSUM_LEN, expected.data() ) )
