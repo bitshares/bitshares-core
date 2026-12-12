@@ -89,6 +89,35 @@
 
 namespace graphene { namespace net { namespace detail {
 
+
+   // BTS-PQ-1 D12: canonical handshake transcript for P2P PQ downgrade protection.
+   // Packs hello_message (upstream field order), user_data without the
+   // pq_transcript_sig entry, then the connection_accepted fields that precede
+   // the signature. Both peers must produce identical bytes.
+   static fc::sha384 compute_p2p_pq_transcript(
+      const hello_message& hello,
+      const fc::optional<std::string>& pq_memo_key = fc::optional<std::string>(),
+      const fc::optional<std::string>& kem_ct = fc::optional<std::string>(),
+      const fc::optional<std::string>& pq_identity_key = fc::optional<std::string>() )
+   {
+      fc::sha384::encoder enc;
+      fc::raw::pack( enc, hello.user_agent );
+      fc::raw::pack( enc, hello.core_protocol_version );
+      fc::raw::pack( enc, hello.inbound_address );
+      fc::raw::pack( enc, hello.inbound_port );
+      fc::raw::pack( enc, hello.outbound_port );
+      fc::raw::pack( enc, hello.node_public_key );
+      fc::raw::pack( enc, hello.signed_shared_secret );
+      fc::raw::pack( enc, hello.chain_id );
+      fc::mutable_variant_object user_data( hello.user_data );
+      user_data.erase( "pq_transcript_sig" );
+      fc::raw::pack( enc, fc::variant_object( user_data ) );
+      fc::raw::pack( enc, pq_memo_key );
+      fc::raw::pack( enc, pq_identity_key );
+      fc::raw::pack( enc, kem_ct );
+      return enc.result();
+   }
+
    void blockchain_tied_message_cache::block_accepted()
    {
       ++block_clock;
@@ -1515,6 +1544,9 @@ namespace graphene { namespace net { namespace detail {
          user_data["pq_required"] = true;
       }
 
+      // BTS-PQ-1 D12: handshake format version, consumed by the pq_format gate.
+      user_data["pq_version"] = "1";
+
       return user_data;
     }
     void node_impl::parse_hello_user_data_for_peer(peer_connection* originating_peer, const fc::variant_object& user_data)
@@ -1596,32 +1628,16 @@ namespace graphene { namespace net { namespace detail {
          return;
       }
 
-      // Validate the peer's public key.
-      // Note: the node_id in user_data is not verified.
+      // Validate the peer's public key. The hello message signs the classical
+      // ECDH shared secret with a compact secp256k1 signature (upstream layout).
       fc::optional<fc::ecc::public_key> expected_node_public_key;
       try
       {
          fc::sha256::encoder shared_secret_encoder;
          fc::sha512 shared_secret = originating_peer->get_shared_secret();
          shared_secret_encoder.write(shared_secret.data(), sizeof(shared_secret));
-         
-         // Try to recover public key from signature (works for classical secp256k1)
-         // For ML-DSA-87 hybrid signatures, verify against node_public_key instead
-         if (hello_message_received.signed_signature.which() == 0)
-         {
-            auto& compact_sig = hello_message_received.signed_signature.get< fc::ecc::compact_signature >();
-            expected_node_public_key = fc::ecc::public_key( compact_sig, shared_secret_encoder.result(), false );
-         }
-         else if (hello_message_received.signed_signature.which() == 1)
-         {
-            auto& hybrid_sig = hello_message_received.signed_signature.get< fc::hybrid_signature >();
-            // Extract classical signature from hybrid for verification
-            auto classical_sig = hybrid_sig.classical_signature();
-            fc::ecc::compact_signature compact_sig;
-             memcpy(compact_sig.data(), classical_sig.data(), 65);
-             expected_node_public_key = fc::ecc::public_key( compact_sig,
-                                                            shared_secret_encoder.result(), false );
-         }
+         expected_node_public_key = fc::ecc::public_key(
+            hello_message_received.signed_shared_secret, shared_secret_encoder.result(), false );
       }
       catch( const fc::exception& e )
       {
@@ -1640,60 +1656,84 @@ namespace graphene { namespace net { namespace detail {
                                                           "Invalid signature in hello message" );
          originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
          originating_peer->send_message( message(connection_rejected) );
-         // for this type of message, we're immediately disconnecting this peer
          disconnect_from_peer( originating_peer, connection_rejected.reason_string );
          return;
       }
 
-      // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
-      // Verify the peer's ML-DSA-87 transcript signature if present.
-      // The peer must have sent their PQ identity key in user_data for us to verify.
-      if( hello_message_received.pq_transcript_signature.valid() )
+      // BTS-PQ-1 D12/Task 3.2: P2P transcript-signed downgrade protection.
+      // The ML-DSA-87 transcript signature travels in user_data["pq_transcript_sig"],
+      // so hello_message keeps the upstream reflected field order.
+      const bool peer_sent_pq_sig = hello_message_received.user_data.contains( "pq_transcript_sig" );
+      if( _node_configuration.pq_required && !peer_sent_pq_sig )
       {
-         if( hello_message_received.user_data.contains( "pq_identity_key" ) )
+         wlog( "PQ required but peer ${peer} sent no PQ transcript signature", ("peer", remote_endpoint) );
+         connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                          *remote_endpoint,
+                                                          rejection_reason_code::unspecified,
+                                                          "pq_required_but_peer_is_legacy" );
+         originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+         originating_peer->send_message( message(connection_rejected) );
+         disconnect_from_peer( originating_peer, "PQ required but peer is legacy" );
+         return;
+      }
+      if( _node_configuration.pq_required )
+      {
+         const std::string our_format =
+            _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(1893456000)
+               ? "current" : "legacy";
+         const std::string peer_format = hello_message_received.user_data.contains( "pq_format" )
+               ? hello_message_received.user_data["pq_format"].as_string() : "legacy";
+         if( peer_format != our_format )
+         {
+            wlog( "PQ format mismatch with peer ${peer}: ours ${ours}, theirs ${theirs}",
+                  ("peer", remote_endpoint)("ours", our_format)("theirs", peer_format) );
+            connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                             *remote_endpoint,
+                                                             rejection_reason_code::unspecified,
+                                                             "pq_format_mismatch" );
+            originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+            originating_peer->send_message( message(connection_rejected) );
+            disconnect_from_peer( originating_peer, "PQ format mismatch" );
+            return;
+         }
+      }
+      if( peer_sent_pq_sig )
+      {
+         if( !hello_message_received.user_data.contains( "pq_identity_key" ) )
+         {
+            wlog( "Peer ${peer} sent a PQ transcript signature but no pq_identity_key",
+                  ("peer", remote_endpoint) );
+            if( _node_configuration.pq_required )
+            {
+               disconnect_from_peer( originating_peer, "Missing PQ identity key in hello" );
+               return;
+            }
+         }
+         else
          {
             try
             {
-               // Parse peer's PQ identity key (ML-DSA-87 public key)
-               const std::string& peer_pq_key_b58 = hello_message_received.user_data["pq_identity_key"].as_string();
-               std::vector<char> peer_pq_key_bytes = fc::from_base58( peer_pq_key_b58 );
-               // Expecting ML-DSA-87 public key (2592 bytes, no tag prefix)
-               if( peer_pq_key_bytes.size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE )
+               fc::mldsa87_public_key peer_pq_pub_key = fc::mldsa87_public_key::from_base58(
+                  hello_message_received.user_data["pq_identity_key"].as_string() );
+               fc::sha384 transcript_hash = compute_p2p_pq_transcript( hello_message_received );
+               std::vector<char> pq_sig_bytes = fc::from_base58(
+                  hello_message_received.user_data["pq_transcript_sig"].as_string() );
+               fc::verify_result result = fc::pq_dual_verify(
+                  peer_pq_pub_key,
+                  std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
+                  pq_sig_bytes );
+               if( !result.verified() )
                {
-                  fc::mldsa87_public_key peer_pq_pub_key( peer_pq_key_bytes );
-
-                  // Reconstruct the transcript hash (same as sender). Uses SHA-384 per Spec §7.1 / CNSA 2.0.
-                  fc::sha384::encoder transcript_encoder;
-                  fc::raw::pack( transcript_encoder, hello_message_received.user_agent );
-                  fc::raw::pack( transcript_encoder, hello_message_received.core_protocol_version );
-                  fc::raw::pack( transcript_encoder, hello_message_received.inbound_address );
-                  fc::raw::pack( transcript_encoder, hello_message_received.inbound_port );
-                  fc::raw::pack( transcript_encoder, hello_message_received.outbound_port );
-                  fc::raw::pack( transcript_encoder, hello_message_received.node_public_key );
-                  fc::raw::pack( transcript_encoder, hello_message_received.signed_signature );
-                  fc::raw::pack( transcript_encoder, hello_message_received.chain_id );
-                  fc::raw::pack( transcript_encoder, hello_message_received.user_data );
-                  fc::sha384 transcript_hash = transcript_encoder.result();
-
-                  // Verify ML-DSA-87 signature. SHA-384 produces 48-byte digest.
-                  std::vector<char> pq_sig_bytes = fc::from_base58( *hello_message_received.pq_transcript_signature );
-                  fc::verify_result result = fc::pq_dual_verify(
-                     peer_pq_pub_key,
-                     std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
-                     pq_sig_bytes );
-                  if( !result.verified() )
+                  wlog( "Invalid PQ transcript signature in hello message from peer ${peer}",
+                        ("peer", remote_endpoint) );
+                  if( _node_configuration.pq_required )
                   {
-                     wlog( "Invalid PQ transcript signature in hello message from peer ${peer}",
-                           ("peer", remote_endpoint) );
-                     connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
-                                                                      *remote_endpoint,
-                                                                      rejection_reason_code::invalid_hello_message,
-                                                                      "Invalid PQ transcript signature" );
-                     originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
-                     originating_peer->send_message( message(connection_rejected) );
-                     disconnect_from_peer( originating_peer, connection_rejected.reason_string );
+                     disconnect_from_peer( originating_peer, "Invalid PQ transcript signature" );
                      return;
                   }
+               }
+               else
+               {
                   ilog( "Verified PQ transcript signature from peer ${peer}", ("peer", remote_endpoint) );
                }
             }
@@ -1701,12 +1741,12 @@ namespace graphene { namespace net { namespace detail {
             {
                wlog( "Failed to verify PQ transcript signature from peer ${peer}: ${e}",
                      ("peer", remote_endpoint)("e", e.to_detail_string()) );
+               if( _node_configuration.pq_required )
+               {
+                  disconnect_from_peer( originating_peer, "PQ transcript verification failed" );
+                  return;
+               }
             }
-         }
-         else
-         {
-            wlog( "Peer ${peer} sent PQ transcript signature but no PQ identity key in user_data",
-                  ("peer", remote_endpoint) );
          }
       }
 
@@ -1809,67 +1849,23 @@ namespace graphene { namespace net { namespace detail {
       // BTS-PQ-1 Task 3.2: Store hello message for transcript hash computation
       originating_peer->last_hello_message = hello_message_received;
 
-      // BTS-PQ-1 Task 3.2: P2P PQ KEM handshake
-      // If pq_required is set, peer must provide PQ memo key
-      if( _node_configuration.pq_required )
-      {
-         if( !hello_message_received.user_data.contains( "pq_memo_key" ) )
-         {
-            wlog( "PQ required but peer ${peer} has no PQ memo key, refusing",
-                  ("peer", remote_endpoint) );
-            connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
-                                                             *remote_endpoint,
-                                                             rejection_reason_code::unspecified,
-                                                             "pq_required_but_peer_is_legacy" );
-            originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
-            originating_peer->send_message( message(connection_rejected) );
-            disconnect_from_peer( originating_peer, "PQ required but peer is legacy" );
-            return;
-         }
-      }
-
-      // If both peers have PQ keys, perform KEM handshake
-      if( hello_message_received.user_data.contains( "pq_memo_key" ) &&
-          _node_configuration.pq_encapsulation_key.valid() )
+      // BTS-PQ-1 Task 3.2: parse the initiator's ML-KEM-1024 encapsulation key.
+      if( hello_message_received.user_data.contains( "pq_memo_key" ) )
       {
          try
          {
-            // Parse peer's PQ memo key
-            fc::mlkem_encapsulation_key peer_pq_key(
-               std::vector<char>(
-                  hello_message_received.user_data["pq_memo_key"].as_string().begin(),
-                  hello_message_received.user_data["pq_memo_key"].as_string().end() ) );
-
-            // Encapsulate to peer's key -> shared secret
-            auto encaps = fc::mlkem1024_encaps( peer_pq_key );
-
-            // Derive shared key via HKDF-SHA-384
-            // IKM = ecdh_secret || ss_i2r || ss_r2i
-            // We have the ECDH shared secret from the peer connection
-            fc::sha256::encoder hkdf_encoder;
-            fc::sha512 shared_secret = originating_peer->get_shared_secret();
-            hkdf_encoder.write( shared_secret.data(), sizeof(shared_secret) );
-            hkdf_encoder.write( encaps.ciphertext.data(), encaps.ciphertext.size() );
-
-            // Store derived P2P session key in peer for later use
-            originating_peer->pq_session_secret = encaps.shared_secret;
-
-            ilog( "PQ KEM handshake completed with peer ${peer}",
-                  ("peer", remote_endpoint) );
+            fc::mlkem_encapsulation_key peer_ek = fc::mlkem_encapsulation_key::from_base58(
+               hello_message_received.user_data["pq_memo_key"].as_string() );
+            originating_peer->pq_peer_encapsulation_key = peer_ek.data();
          }
          catch( const fc::exception& e )
          {
-            wlog( "PQ KEM handshake failed with peer ${peer}: ${e}",
+            wlog( "Invalid PQ memo key from peer ${peer}: ${e}",
                   ("peer", remote_endpoint)("e", e.to_detail_string()) );
+            originating_peer->pq_peer_encapsulation_key.clear();
             if( _node_configuration.pq_required )
             {
-               connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
-                                                               *remote_endpoint,
-                                                               rejection_reason_code::unspecified,
-                                                               "pq_handshake_failed" );
-               originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
-               originating_peer->send_message( message(connection_rejected) );
-               disconnect_from_peer( originating_peer, "PQ KEM handshake failed" );
+               disconnect_from_peer( originating_peer, "pq_handshake_failed" );
                return;
             }
          }
@@ -2056,58 +2052,49 @@ namespace graphene { namespace net { namespace detail {
           {
             originating_peer->their_state = peer_connection::their_connection_state::connection_accepted;
             
-            // BTS-PQ-1 Task 3.2: P2P bidirectional KEM handshake
-            // Send connection_accepted with our PQ memo key and encapsulation to initiator's key
+            // BTS-PQ-1 Task 3.2: build connection_accepted with our PQ identity
+            // and encapsulation key, plus an ML-KEM ciphertext to the initiator.
             connection_accepted_message conn_accepted;
             if( _node_configuration.pq_encapsulation_key.valid() )
-            {
                conn_accepted.pq_memo_key = _node_configuration.pq_encapsulation_key->to_base58();
-               
-               // If peer provided their PQ memo key, encapsulate to it
-               if( hello_message_received.user_data.contains( "pq_memo_key" ) )
+            if( _node_configuration.pq_signing_key.valid() )
+            {
+               fc::mldsa87_public_key identity_pub = _node_configuration.pq_signing_key->public_key();
+               conn_accepted.pq_identity_key = fc::to_base58(
+                  std::vector<char>( identity_pub.data().begin(), identity_pub.data().end() ) );
+            }
+
+            if( !originating_peer->pq_peer_encapsulation_key.empty() )
+            {
+               try
                {
-                  try
+                  fc::mlkem_encapsulation_key peer_ek( originating_peer->pq_peer_encapsulation_key );
+                  auto encaps = fc::mlkem1024_encaps( peer_ek );
+                  conn_accepted.kem_ct_to_initiator = fc::to_base58( encaps.ciphertext );
+                  originating_peer->pq_ss_r2i.assign(
+                     encaps.shared_secret.begin(), encaps.shared_secret.end() );
+               }
+               catch( const fc::exception& e )
+               {
+                  wlog( "Failed to encapsulate to peer's PQ key: ${e}", ("e", e.to_detail_string()) );
+                  if( _node_configuration.pq_required )
                   {
-                     fc::mlkem_encapsulation_key peer_pq_key(
-                        std::vector<char>(
-                           hello_message_received.user_data["pq_memo_key"].as_string().begin(),
-                           hello_message_received.user_data["pq_memo_key"].as_string().end() ) );
-                     
-                     auto encaps = fc::mlkem1024_encaps( peer_pq_key );
-                     conn_accepted.kem_ct_to_initiator = std::string( encaps.ciphertext.begin(), encaps.ciphertext.end() );
-                     
-                     // Store our shared secret (R2I direction)
-                     originating_peer->pq_session_secret = encaps.shared_secret;
-                     originating_peer->has_pq_session_secret = true;
-                  }
-                  catch( const fc::exception& e )
-                  {
-                     wlog( "Failed to encapsulate to peer's PQ key: ${e}", ("e", e.to_detail_string()) );
+                     disconnect_from_peer( originating_peer, "pq_handshake_failed" );
+                     return;
                   }
                }
             }
 
-            // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
-            // Sign the connection_accepted message transcript with ML-DSA-87 if we have a PQ signing key.
-            // The transcript includes hello_message || connection_accepted (without pq_transcript_signature).
+            // Bind hello || connection_accepted into the transcript hash.
+            fc::sha384 transcript_hash = compute_p2p_pq_transcript(
+               hello_message_received,
+               conn_accepted.pq_memo_key,
+               conn_accepted.kem_ct_to_initiator,
+               conn_accepted.pq_identity_key );
+            originating_peer->pq_transcript_hash = transcript_hash;
+
             if( _node_configuration.pq_signing_key.valid() )
             {
-               fc::sha384::encoder transcript_encoder;
-               // Pack hello_message fields (same as initiator's view)
-               fc::raw::pack( transcript_encoder, hello_message_received.user_agent );
-               fc::raw::pack( transcript_encoder, hello_message_received.core_protocol_version );
-               fc::raw::pack( transcript_encoder, hello_message_received.inbound_address );
-               fc::raw::pack( transcript_encoder, hello_message_received.inbound_port );
-               fc::raw::pack( transcript_encoder, hello_message_received.outbound_port );
-               fc::raw::pack( transcript_encoder, hello_message_received.node_public_key );
-               fc::raw::pack( transcript_encoder, hello_message_received.signed_signature );
-               fc::raw::pack( transcript_encoder, hello_message_received.chain_id );
-               fc::raw::pack( transcript_encoder, hello_message_received.user_data );
-               // Pack connection_accepted fields except pq_transcript_signature
-               fc::raw::pack( transcript_encoder, conn_accepted.pq_memo_key );
-               fc::raw::pack( transcript_encoder, conn_accepted.kem_ct_to_initiator );
-               fc::sha384 transcript_hash = transcript_encoder.result();
-
                auto pq_sig = _node_configuration.pq_signing_key->sign(
                   std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ) );
                conn_accepted.pq_transcript_signature = fc::to_base58( pq_sig );
@@ -2134,59 +2121,49 @@ namespace graphene { namespace net { namespace detail {
          return;
       }
 
-      // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
-      // Verify the responder's ML-DSA-87 transcript signature if present.
-      if( conn_accepted.pq_transcript_signature.valid() )
+      // BTS-PQ-1 Task 3.2: verify the responder's ML-DSA-87 transcript signature.
+      if( conn_accepted.pq_transcript_signature.valid() && originating_peer->last_hello_message.valid() )
       {
-         if( originating_peer->last_hello_message.valid() &&
-             conn_accepted.pq_memo_key.valid() )
+         if( !conn_accepted.pq_identity_key.valid() )
+         {
+            wlog( "Peer ${peer} sent a PQ transcript signature but no pq_identity_key",
+                  ("peer", originating_peer->get_remote_endpoint()) );
+            if( _node_configuration.pq_required )
+            {
+               disconnect_from_peer( originating_peer, "Missing PQ identity key in connection_accepted" );
+               return;
+            }
+         }
+         else
          {
             try
             {
-               // Parse responder's PQ identity key (ML-DSA-87 public key) from user_data
-               if( !originating_peer->last_hello_message->user_data.contains( "pq_identity_key" ) )
+               fc::mldsa87_public_key responder_pq_pub_key = fc::mldsa87_public_key::from_base58(
+                  *conn_accepted.pq_identity_key );
+               fc::sha384 transcript_hash = compute_p2p_pq_transcript(
+                  *originating_peer->last_hello_message,
+                  conn_accepted.pq_memo_key,
+                  conn_accepted.kem_ct_to_initiator,
+                  conn_accepted.pq_identity_key );
+               originating_peer->pq_transcript_hash = transcript_hash;
+               std::vector<char> pq_sig_bytes = fc::from_base58( *conn_accepted.pq_transcript_signature );
+               fc::verify_result result = fc::pq_dual_verify(
+                  responder_pq_pub_key,
+                  std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
+                  pq_sig_bytes );
+               if( !result.verified() )
                {
-                  wlog( "Peer ${peer} sent PQ transcript signature but no PQ identity key in hello user_data",
+                  wlog( "Invalid PQ transcript signature in connection_accepted from peer ${peer}",
                         ("peer", originating_peer->get_remote_endpoint()) );
-                  disconnect_from_peer( originating_peer, "Missing PQ identity key in hello" );
-                  return;
-               }
-               const std::string& responder_pq_key_b58 = originating_peer->last_hello_message->user_data["pq_identity_key"].as_string();
-               std::vector<char> responder_pq_key_bytes = fc::from_base58( responder_pq_key_b58 );
-               if( responder_pq_key_bytes.size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE )
-               {
-                  fc::mldsa87_public_key responder_pq_pub_key( responder_pq_key_bytes );
-
-                  // Reconstruct the transcript hash (same as responder: hello || connection_accepted)
-                  // Uses SHA-384 per Spec §7.1 / CNSA 2.0.
-                  // Must use identical field-by-field serialization as the signing side.
-                  fc::sha384::encoder transcript_encoder;
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->user_agent );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->core_protocol_version );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->inbound_address );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->inbound_port );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->outbound_port );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->node_public_key );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->signed_signature );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->chain_id );
-                  fc::raw::pack( transcript_encoder, originating_peer->last_hello_message->user_data );
-                  fc::raw::pack( transcript_encoder, conn_accepted.pq_memo_key );
-                  fc::raw::pack( transcript_encoder, conn_accepted.kem_ct_to_initiator );
-                  fc::sha384 transcript_hash = transcript_encoder.result();
-
-                  // Verify ML-DSA-87 signature. SHA-384 produces 48-byte digest.
-                  std::vector<char> pq_sig_bytes = fc::from_base58( *conn_accepted.pq_transcript_signature );
-                  fc::verify_result result = fc::pq_dual_verify(
-                     responder_pq_pub_key,
-                     std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
-                     pq_sig_bytes );
-                  if( !result.verified() )
+                  if( _node_configuration.pq_required )
                   {
-                     wlog( "Invalid PQ transcript signature in connection_accepted from peer ${peer}",
-                           ("peer", originating_peer->get_remote_endpoint()) );
-                     disconnect_from_peer( originating_peer, "Invalid PQ transcript signature in connection_accepted" );
+                     disconnect_from_peer( originating_peer,
+                                           "Invalid PQ transcript signature in connection_accepted" );
                      return;
                   }
+               }
+               else
+               {
                   ilog( "Verified PQ transcript signature in connection_accepted from peer ${peer}",
                         ("peer", originating_peer->get_remote_endpoint()) );
                }
@@ -2195,71 +2172,57 @@ namespace graphene { namespace net { namespace detail {
             {
                wlog( "Failed to verify PQ transcript signature from peer ${peer}: ${e}",
                      ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
+               if( _node_configuration.pq_required )
+               {
+                  disconnect_from_peer( originating_peer, "PQ transcript verification failed" );
+                  return;
+               }
             }
-         }
-         else
-         {
-            wlog( "Peer ${peer} sent PQ transcript signature but missing hello or PQ memo key",
-                  ("peer", originating_peer->get_remote_endpoint()) );
          }
       }
 
-      // BTS-PQ-1 Task 3.2: P2P bidirectional KEM handshake (initiator side)
-      // Receive receiver's PQ memo key and their encapsulation to our key
-      if( conn_accepted.pq_memo_key.valid() && _node_configuration.pq_encapsulation_key.valid() )
+      // BTS-PQ-1 Task 3.2: complete the bidirectional KEM as the initiator.
+      fc::optional<std::string> kem_ct_to_responder;
+      if( conn_accepted.pq_memo_key.valid() && conn_accepted.kem_ct_to_initiator.valid()
+          && _node_configuration.pq_encapsulation_key.valid()
+          && originating_peer->last_hello_message.valid() )
       {
          try
          {
-            // Parse receiver's PQ memo key (responder's EK).
-            // pq_memo_key is stored as base58 string; convert to raw bytes.
-            const std::string& receiver_ek_b58 = *conn_accepted.pq_memo_key;
-            std::vector<char> receiver_ek_bytes =
-               fc::from_base58( receiver_ek_b58 );
-            fc::mlkem_encapsulation_key receiver_pq_key( receiver_ek_bytes );
-
-            // Decapsulate the responder's ciphertext to us using OUR decapsulation key.
-            // This yields ss_R2I (responder-to-initiator shared secret).
             FC_ASSERT( _node_configuration.pq_decapsulation_key.valid(),
                        "PQ decapsulation key not configured for this node" );
-            std::vector<char> kem_ct( conn_accepted.kem_ct_to_initiator->begin(),
-                                      conn_accepted.kem_ct_to_initiator->end() );
-            std::array<unsigned char, 32> ss_r2i_array =
-               fc::mlkem1024_decaps( *_node_configuration.pq_decapsulation_key, kem_ct );
-            std::vector<char> ss_r2i( ss_r2i_array.begin(), ss_r2i_array.end() );
+            fc::mlkem_encapsulation_key responder_ek =
+               fc::mlkem_encapsulation_key::from_base58( *conn_accepted.pq_memo_key );
+            std::vector<char> r2i_ct = fc::from_base58( *conn_accepted.kem_ct_to_initiator );
+            std::array<unsigned char, 32> ss_r2i_arr =
+               fc::mlkem1024_decaps( *_node_configuration.pq_decapsulation_key, r2i_ct );
+            originating_peer->pq_ss_r2i.assign( ss_r2i_arr.begin(), ss_r2i_arr.end() );
+            originating_peer->pq_peer_encapsulation_key = responder_ek.data();
 
-            // Encapsulate to the responder's key (I2R direction)
-            auto encaps = fc::mlkem1024_encaps( receiver_pq_key );
-            std::vector<char> ss_i2r( encaps.shared_secret.begin(), encaps.shared_secret.end() );
+            auto encaps = fc::mlkem1024_encaps( responder_ek );
+            originating_peer->pq_ss_i2r.assign(
+               encaps.shared_secret.begin(), encaps.shared_secret.end() );
+            kem_ct_to_responder = fc::to_base58( encaps.ciphertext );
 
-            // Combine both shared secrets using proper HKDF-SHA-384.
-            // Also need classical ECDH secret and transcript hash.
+            fc::sha384 transcript_hash = originating_peer->pq_transcript_hash.valid()
+               ? *originating_peer->pq_transcript_hash
+               : compute_p2p_pq_transcript( *originating_peer->last_hello_message,
+                                            conn_accepted.pq_memo_key,
+                                            conn_accepted.kem_ct_to_initiator,
+                                            conn_accepted.pq_identity_key );
             fc::sha512 classical_secret = originating_peer->get_shared_secret();
-            std::vector<char> classical_secret_vec( classical_secret.data(),
-                                                    classical_secret.data() + 32 );
-
-            // Compute transcript hash for HKDF salt.
-            // Transcript = initiator_hello || responder_connection_accepted
-            fc::sha256::encoder transcript_encoder;
-            if( originating_peer->last_hello_message.valid() )
-            {
-               fc::raw::pack( transcript_encoder, *originating_peer->last_hello_message );
-            }
-            fc::raw::pack( transcript_encoder, conn_accepted );
-            std::vector<char> transcript_hash( transcript_encoder.result().data(),
-                                               transcript_encoder.result().data() + 32 );
-
-            // Derive session key using proper HKDF-SHA-384 with transcript hash as salt
-            // Canonical ordering by peer public key bytes (spec u00a77.1)
-            std::vector<char> initiator_pub_key =
-               _node_configuration.pq_encapsulation_key->data();
+            std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
+            std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
             std::vector<char> session_key = fc::derive_p2p_session_key(
-               classical_secret_vec, ss_i2r, ss_r2i, initiator_pub_key,
-               receiver_pq_key.data(), transcript_hash );
-
+               classical_vec,
+               originating_peer->pq_ss_i2r,
+               originating_peer->pq_ss_r2i,
+               _node_configuration.pq_encapsulation_key->data(),
+               responder_ek.data(),
+               transcript_vec );
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
-
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer}",
                   ("peer", originating_peer->get_remote_endpoint()) );
          }
@@ -2267,6 +2230,11 @@ namespace graphene { namespace net { namespace detail {
          {
             wlog( "PQ KEM handshake failed with peer ${peer}: ${e}",
                   ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
+            if( _node_configuration.pq_required )
+            {
+               disconnect_from_peer( originating_peer, "pq_handshake_failed" );
+               return;
+            }
          }
       }
 
@@ -2275,7 +2243,9 @@ namespace graphene { namespace net { namespace detail {
       originating_peer->negotiation_status = peer_connection::connection_negotiation_status::peer_connection_accepted;
       originating_peer->our_state = peer_connection::our_connection_state::connection_accepted;
       originating_peer->expecting_address_message = true;
-      originating_peer->send_message(address_request_message());
+      address_request_message addr_request;
+      addr_request.pq_kem_ct_to_responder = kem_ct_to_responder;
+      originating_peer->send_message(addr_request);
    }
 
     void node_impl::on_connection_rejected_message(peer_connection* originating_peer, const connection_rejected_message& connection_rejected_message_received)
@@ -2344,7 +2314,7 @@ namespace graphene { namespace net { namespace detail {
       }
     }
 
-    void node_impl::on_address_request_message(peer_connection* originating_peer, const address_request_message&)
+    void node_impl::on_address_request_message(peer_connection* originating_peer, const address_request_message& request)
     {
       VERIFY_CORRECT_THREAD();
       // Gatekeeping code
@@ -2359,6 +2329,50 @@ namespace graphene { namespace net { namespace detail {
 
       dlog( "Received an address request message from peer ${peer}",
             ("peer", originating_peer->get_remote_endpoint()) );
+
+      // BTS-PQ-1 Task 3.2: responder completes the bidirectional KEM by
+      // decapsulating the initiator's ciphertext.
+      if( request.pq_kem_ct_to_responder.valid()
+          && _node_configuration.pq_decapsulation_key.valid()
+          && _node_configuration.pq_encapsulation_key.valid()
+          && originating_peer->pq_transcript_hash.valid()
+          && !originating_peer->pq_peer_encapsulation_key.empty() )
+      {
+         try
+         {
+            std::vector<char> i2r_ct = fc::from_base58( *request.pq_kem_ct_to_responder );
+            std::array<unsigned char, 32> ss_i2r_arr =
+               fc::mlkem1024_decaps( *_node_configuration.pq_decapsulation_key, i2r_ct );
+            originating_peer->pq_ss_i2r.assign( ss_i2r_arr.begin(), ss_i2r_arr.end() );
+
+            fc::sha512 classical_secret = originating_peer->get_shared_secret();
+            std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
+            std::vector<char> transcript_vec( originating_peer->pq_transcript_hash->data(),
+                                              originating_peer->pq_transcript_hash->data() + 48 );
+            std::vector<char> session_key = fc::derive_p2p_session_key(
+               classical_vec,
+               originating_peer->pq_ss_i2r,
+               originating_peer->pq_ss_r2i,
+               originating_peer->pq_peer_encapsulation_key,
+               _node_configuration.pq_encapsulation_key->data(),
+               transcript_vec );
+            std::copy( session_key.begin(), session_key.end(),
+                       originating_peer->pq_session_secret.begin() );
+            originating_peer->has_pq_session_secret = true;
+            ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (responder side)",
+                  ("peer", originating_peer->get_remote_endpoint()) );
+         }
+         catch( const fc::exception& e )
+         {
+            wlog( "PQ KEM handshake failed with peer ${peer}: ${e}",
+                  ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
+            if( _node_configuration.pq_required )
+            {
+               disconnect_from_peer( originating_peer, "pq_handshake_failed" );
+               return;
+            }
+         }
+      }
 
       address_message reply;
       if (_address_builder != nullptr )
@@ -4470,6 +4484,7 @@ namespace graphene { namespace net { namespace detail {
          }
       }
 
+      fc::variant_object user_data = generate_hello_user_data();
       hello_message hello(_user_agent_string,
                           core_protocol_version,
                           inbound_address,
@@ -4478,29 +4493,18 @@ namespace graphene { namespace net { namespace detail {
                           _node_public_key,
                           signature,
                           _chain_id,
-                          generate_hello_user_data());
+                          user_data);
 
-      // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
-      // Sign the hello message transcript with ML-DSA-87 if we have a PQ signing key.
-      // The transcript is the hello message WITHOUT the pq_transcript_signature field.
+      // BTS-PQ-1 Task 3.2: sign the hello transcript with ML-DSA-87 and carry
+      // the signature in user_data so the reflected field order stays upstream.
       if( _node_configuration.pq_signing_key.valid() )
       {
-         fc::sha384::encoder transcript_encoder;
-         // Pack all fields except pq_transcript_signature
-         fc::raw::pack( transcript_encoder, _user_agent_string );
-         fc::raw::pack( transcript_encoder, core_protocol_version );
-         fc::raw::pack( transcript_encoder, inbound_address );
-         fc::raw::pack( transcript_encoder, inbound_port );
-         fc::raw::pack( transcript_encoder, outbound_port );
-         fc::raw::pack( transcript_encoder, _node_public_key );
-         fc::raw::pack( transcript_encoder, signature );
-         fc::raw::pack( transcript_encoder, _chain_id );
-         fc::raw::pack( transcript_encoder, generate_hello_user_data() );
-         fc::sha384 transcript_hash = transcript_encoder.result();
-
+         fc::sha384 transcript_hash = compute_p2p_pq_transcript( hello );
          auto pq_sig = _node_configuration.pq_signing_key->sign(
             std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ) );
-         hello.pq_transcript_signature = fc::to_base58( pq_sig );
+         fc::mutable_variant_object ud( user_data );
+         ud["pq_transcript_sig"] = fc::to_base58( pq_sig );
+         hello.user_data = ud;
       }
 
       peer->send_message(message(hello));

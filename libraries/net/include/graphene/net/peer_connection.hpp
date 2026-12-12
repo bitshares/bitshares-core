@@ -210,6 +210,13 @@ namespace graphene { namespace net
       /// Derived from ML-KEM encapsulation during hello handshake
       std::array<unsigned char, 32> pq_session_secret;
       bool has_pq_session_secret = false;
+      /// Peer's ML-KEM-1024 encapsulation key (raw bytes)
+      std::vector<char> pq_peer_encapsulation_key;
+      /// Directional ML-KEM shared secrets for the bidirectional handshake
+      std::vector<char> pq_ss_i2r;
+      std::vector<char> pq_ss_r2i;
+      /// Transcript hash (SHA-384) bound into the session key derivation
+      fc::optional<fc::sha384> pq_transcript_hash;
       /// @}
       
       /// BTS-PQ-1 Task 3.2: Store the hello message for transcript hash computation

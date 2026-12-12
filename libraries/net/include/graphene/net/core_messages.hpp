@@ -199,12 +199,11 @@ namespace graphene { namespace net {
     uint16_t                   inbound_port;
     uint16_t                   outbound_port;
     node_id_t                  node_public_key;
-    fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature > signed_signature;
+    // BTS-PQ-1 Task 3.2: signed_shared_secret is a plain compact_signature (65 bytes)
+    // for legacy compatibility. PQ transcript signature is in user_data only.
+    fc::ecc::compact_signature signed_shared_secret;
     fc::sha256                 chain_id;
     fc::variant_object         user_data;
-    // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
-    // ML-DSA-87 signature over the hello message transcript (pre-P2P handshake)
-    fc::optional< std::string > pq_transcript_signature;
 
     hello_message() {}
     hello_message(const std::string& user_agent,
@@ -213,7 +212,7 @@ namespace graphene { namespace net {
                   uint16_t inbound_port,
                   uint16_t outbound_port,
                   const node_id_t& node_public_key,
-                  const fc::static_variant< fc::ecc::compact_signature, fc::hybrid_signature >& signed_signature,
+                  const fc::ecc::compact_signature& signed_shared_secret,
                   const fc::sha256& chain_id_arg,
                   const fc::variant_object& user_data ) :
       user_agent(user_agent),
@@ -222,7 +221,7 @@ namespace graphene { namespace net {
       inbound_port(inbound_port),
       outbound_port(outbound_port),
       node_public_key(node_public_key),
-      signed_signature(signed_signature),
+      signed_shared_secret(signed_shared_secret),
       chain_id(chain_id_arg),
       user_data(user_data)
     {}
@@ -233,9 +232,11 @@ namespace graphene { namespace net {
     static const core_message_type_enum type;
 
     // BTS-PQ-1 Task 3.2: P2P bidirectional KEM handshake
-    // Receiver's PQ memo key (ML-KEM-1024 encapsulation key, base58)
+    // Responder's PQ memo key (ML-KEM-1024 encapsulation key, base58)
     fc::optional< std::string > pq_memo_key;
-    // Receiver's KEM encapsulation to initiator's key (base64)
+    // Responder's ML-DSA-87 identity key (base58), used to verify the transcript signature
+    fc::optional< std::string > pq_identity_key;
+    // Responder's KEM encapsulation to the initiator's key (base58)
     fc::optional< std::string > kem_ct_to_initiator;
     // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
     // ML-DSA-87 signature over connection_accepted transcript
@@ -278,6 +279,11 @@ namespace graphene { namespace net {
   struct address_request_message
   {
     static const core_message_type_enum type;
+
+    // BTS-PQ-1 Task 3.2: initiator-to-responder ML-KEM-1024 ciphertext (base58).
+    // Sent after connection_accepted so the responder can complete the
+    // bidirectional KEM handshake.
+    fc::optional< std::string > pq_kem_ct_to_responder;
 
     address_request_message() {}
   };

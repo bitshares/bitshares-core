@@ -79,13 +79,13 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::hello_message, BOOST_PP_SEQ_NIL,
                                      (inbound_port)
                                      (outbound_port)
                                      (node_public_key)
-                                     (signed_signature)
+                                     (signed_shared_secret)
                                      (chain_id)
-                                     (user_data)
-                                     (pq_transcript_signature) )
+                                     (user_data) )
 
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_accepted_message, BOOST_PP_SEQ_NIL,
                                                    (pq_memo_key)
+                                                   (pq_identity_key)
                                                    (kem_ct_to_initiator)
                                                    (pq_transcript_signature) )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_rejected_message, BOOST_PP_SEQ_NIL,
@@ -94,7 +94,8 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_rejected_message, BOOS
                                                    (remote_endpoint)
                                                    (reason_code)
                                                    (reason_string))
-FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_request_message, BOOST_PP_SEQ_NIL, BOOST_PP_SEQ_NIL )
+FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_request_message, BOOST_PP_SEQ_NIL,
+                                                   (pq_kem_ct_to_responder) )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_info, BOOST_PP_SEQ_NIL,
                                     (remote_endpoint)
                                     (last_seen_time)

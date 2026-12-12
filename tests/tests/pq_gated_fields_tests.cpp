@@ -200,7 +200,7 @@ BOOST_AUTO_TEST_CASE( hello_message_legacy_prefix_is_stable )
    h.inbound_port = 0;
    h.outbound_port = 0;
    h.node_public_key = graphene::net::node_id_t();
-   h.signed_signature = graphene::protocol::signature_type();
+   h.signed_shared_secret = fc::ecc::compact_signature();
    h.chain_id = fc::sha256();
    h.user_data = fc::variant_object();
 
