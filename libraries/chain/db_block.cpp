@@ -993,10 +993,9 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    // no sunset, so the guard must stay inactive. Treating 0 as "1970" would
    // reject every legacy transaction on a chain that never voted a deadline.
    const auto& chain_params = get_global_properties().parameters;
-   const uint32_t sunset_deadline = chain_params.get_pq_authority_deadline();
-   bool sunset_reached = chain_params.get_pq_emergency_sunset() ||
-                          ( sunset_deadline != 0 &&
-                            head_block_time() >= fc::time_point_sec( sunset_deadline ) );
+   const uint32_t sunset_deadline = chain_params.get_pq_sunset_deadline();
+   bool sunset_reached = sunset_deadline != 0 &&
+                          head_block_time() >= fc::time_point_sec( sunset_deadline );
    if( sunset_reached )
    {
       if( trx.has_only_legacy_signatures() )

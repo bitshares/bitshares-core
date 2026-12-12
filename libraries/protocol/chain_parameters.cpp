@@ -202,6 +202,16 @@ namespace {
                 *extensions.value.pq_authority_deadline : 0;
    }
 
+   uint32_t chain_parameters::get_pq_sunset_deadline() const
+   {
+      // When emergency sunset is active, the deadline is effectively immediate.
+      // Return 1 (one second after epoch) so that any head_block_time >= 1
+      // means sunset has been reached.
+      if( get_pq_emergency_sunset() )
+         return 1u;
+      return get_pq_authority_deadline();
+   }
+
    uint32_t chain_parameters::get_pq_witness_deadline() const
    {
       return extensions.value.pq_witness_deadline.valid() ?

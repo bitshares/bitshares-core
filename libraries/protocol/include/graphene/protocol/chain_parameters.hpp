@@ -144,6 +144,11 @@ namespace graphene { namespace protocol {
       /// otherwise return 0 (deadline disabled)
       uint32_t get_pq_authority_deadline() const;
 
+      /// Returns the effective PQ sunset deadline, accounting for emergency sunset.
+      /// When pq_emergency_sunset is active, returns 1 (effectively immediate sunset).
+      /// Otherwise returns pq_authority_deadline (or 0 if not set).
+      uint32_t get_pq_sunset_deadline() const;
+
       /// If @c pq_witness_deadline in @ref extensions is valid, return its value,
       /// otherwise return 0 (deadline disabled)
       uint32_t get_pq_witness_deadline() const;
