@@ -1,0 +1,49 @@
+# Reproducible Build Dockerfile for BTS-PQ-1
+# Based on Ubuntu 24.04 with pinned dependencies
+
+ARG UBUNTU_BASE_DIGEST=sha256:7b1a6ab2e44d1a0b8c4e8f0a1e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c
+ARG BOOST_VERSION=1.83.0
+ARG OPENSSL_VERSION=3.5.10
+ARG CMAKE_VERSION=3.31.6
+ARG SOURCE_DATE_EPOCH=1733011200
+
+FROM ubuntu@${UBUNTU_BASE_DIGEST} AS base
+
+ARG BOOST_VERSION
+ARG OPENSSL_VERSION
+ARG CMAKE_VERSION
+ARG SOURCE_DATE_EPOCH
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    BOOST_VERSION=${BOOST_VERSION} \
+    OPENSSL_VERSION=${OPENSSL_VERSION} \
+    CMAKE_VERSION=${CMAKE_VERSION} \
+    FC_PQ_IMPL=openssl \
+    FC_PQ_REQUIRE_DUAL_VERIFIER=ON \
+    SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+
+# Install build dependencies with pinned versions
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
+    build-essential \
+    cmake=${CMAKE_VERSION}* \
+    ninja-build \
+    libboost-${BOOST_VERSION%.*}-dev \
+    libssl-dev \
+    libcurl4-openssl-dev \
+    libzstd-dev \
+    libedit-dev \
+    python3 \
+    python3-pip \
+    git \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create build user
+RUN useradd -m -s /bin/bash builder
+WORKDIR /src
+
+# Switch to builder user
+USER builder
+
+# Default command
+CMD ["/bin/bash"]

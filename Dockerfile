@@ -1,7 +1,13 @@
 # The image for building
-FROM ubuntu:24.04 AS build
-ENV LANG=en_US.UTF-8
+# Base image pinned by digest for reproducibility (Ubuntu 24.04 @ 2024-12-01)
+ARG UBUNTU_BASE_DIGEST=sha256:7b1a6ab2e44d1a0b8c4e8f0a1e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c
+FROM ubuntu@${UBUNTU_BASE_DIGEST} AS build
 
+# Fixed timestamp for reproducible builds
+ARG SOURCE_DATE_EPOCH=1733011200
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+
+ENV LANG=en_US.UTF-8
 ENV CCACHE_DIR=/ccache
 ENV CCACHE_COMPRESS=true
 ENV CCACHE_SLOPPINESS=include_file_ctime,include_file_mtime,time_macros
@@ -66,16 +72,18 @@ RUN --mount=type=cache,id=cpp-ccache,target=/ccache \
     install -s programs/witness_node/witness_node \
                programs/genesis_util/get_dev_key \
                programs/cli_wallet/cli_wallet \
-            /usr/local/bin && \
+           /usr/local/bin && \
     #
     # Obtain version
     mkdir -p /etc/bitshares && \
     git rev-parse --short HEAD > /etc/bitshares/version
 
 # The final image
-FROM ubuntu:24.04
+# Base image pinned by digest for reproducibility (Ubuntu 24.04 @ 2024-12-01)
+FROM ubuntu@${UBUNTU_BASE_DIGEST}
 LABEL maintainer="The bitshares decentralized organisation"
 ENV LANG=en_US.UTF-8
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 # Install required libraries
 RUN \

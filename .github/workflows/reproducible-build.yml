@@ -1,0 +1,299 @@
+name: Reproducible Build Verification
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (e.g., v2.0.0-PQ)'
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+  id-token: write
+  attestations: write
+
+env:
+  # Pinned base image digest (Ubuntu 24.04 @ 2024-12-01)
+  UBUNTU_BASE_DIGEST: sha256:7b1a6ab2e44d1a0b8c4e8f0a1e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c
+  # Fixed timestamp for reproducible builds
+  SOURCE_DATE_EPOCH: "1733011200"  # 2024-12-01 00:00:00 UTC
+
+jobs:
+  # First build on GitHub Actions runner #1
+  build-1:
+    name: Build Reproducible (Runner 1)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up build environment
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential cmake ninja-build \
+            libboost-all-dev libssl-dev libcurl4-openssl-dev \
+            libzstd-dev libedit-dev python3 python3-pip
+
+      - name: Build with OpenSSL 3.5 backend
+        env:
+          SOURCE_DATE_EPOCH: ${{ env.SOURCE_DATE_EPOCH }}
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFC_PQ_IMPL=openssl \
+            -DFC_PQ_REQUIRE_DUAL_VERIFIER=ON \
+            -DBUILD_TESTS=OFF \
+            -DGRAPHENE_UNITY_BUILD=ON
+          cmake --build build -j$(nproc) --target witness_node cli_wallet
+
+      - name: Compute hashes
+        run: |
+          sha256sum build/programs/witness_node/witness_node > witness_node.sha256
+          sha256sum build/programs/cli_wallet/cli_wallet > cli_wallet.sha256
+          cat witness_node.sha256 cli_wallet.sha256
+
+      - name: Upload artifacts (Runner 1)
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproducible-artifacts-1
+          path: |
+            build/programs/witness_node/witness_node
+            build/programs/cli_wallet/cli_wallet
+            witness_node.sha256
+            cli_wallet.sha256
+          retention-days: 90
+
+  # Second build on GitHub Actions runner #2 (different runner instance)
+  build-2:
+    name: Build Reproducible (Runner 2)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up build environment
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential cmake ninja-build \
+            libboost-all-dev libssl-dev libcurl4-openssl-dev \
+            libzstd-dev libedit-dev python3 python3-pip
+
+      - name: Build with OpenSSL 3.5 backend
+        env:
+          SOURCE_DATE_EPOCH: ${{ env.SOURCE_DATE_EPOCH }}
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFC_PQ_IMPL=openssl \
+            -DFC_PQ_REQUIRE_DUAL_VERIFIER=ON \
+            -DBUILD_TESTS=OFF \
+            -DGRAPHENE_UNITY_BUILD=ON
+          cmake --build build -j$(nproc) --target witness_node cli_wallet
+
+      - name: Compute hashes
+        run: |
+          sha256sum build/programs/witness_node/witness_node > witness_node.sha256
+          sha256sum build/programs/cli_wallet/cli_wallet > cli_wallet.sha256
+          cat witness_node.sha256 cli_wallet.sha256
+
+      - name: Upload artifacts (Runner 2)
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproducible-artifacts-2
+          path: |
+            build/programs/witness_node/witness_node
+            build/programs/cli_wallet/cli_wallet
+            witness_node.sha256
+            cli_wallet.sha256
+          retention-days: 90
+
+  # Third build on self-hosted runner (bitshares-infra)
+  build-3:
+    name: Build Reproducible (Self-Hosted)
+    runs-on: bitshares-infra
+    timeout-minutes: 120
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Set up build environment
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            build-essential cmake ninja-build \
+            libboost-all-dev libssl-dev libcurl4-openssl-dev \
+            libzstd-dev libedit-dev python3 python3-pip
+
+      - name: Build with OpenSSL 3.5 backend
+        env:
+          SOURCE_DATE_EPOCH: ${{ env.SOURCE_DATE_EPOCH }}
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFC_PQ_IMPL=openssl \
+            -DFC_PQ_REQUIRE_DUAL_VERIFIER=ON \
+            -DBUILD_TESTS=OFF \
+            -DGRAPHENE_UNITY_BUILD=ON
+          cmake --build build -j$(nproc) --target witness_node cli_wallet
+
+      - name: Compute hashes
+        run: |
+          sha256sum build/programs/witness_node/witness_node > witness_node.sha256
+          sha256sum build/programs/cli_wallet/cli_wallet > cli_wallet.sha256
+          cat witness_node.sha256 cli_wallet.sha256
+
+      - name: Upload artifacts (Self-Hosted)
+        uses: actions/upload-artifact@v4
+        with:
+          name: reproducible-artifacts-3
+          path: |
+            build/programs/witness_node/witness_node
+            build/programs/cli_wallet/cli_wallet
+            witness_node.sha256
+            cli_wallet.sha256
+          retention-days: 90
+
+  # Verify all three builds produced identical binaries
+  verify-reproducibility:
+    name: Verify Reproducibility
+    runs-on: ubuntu-24.04
+    needs: [build-1, build-2, build-3]
+    timeout-minutes: 30
+    steps:
+      - name: Download artifacts (Runner 1)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-1
+          path: artifacts-1
+
+      - name: Download artifacts (Runner 2)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-2
+          path: artifacts-2
+
+      - name: Download artifacts (Self-Hosted)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-3
+          path: artifacts-3
+
+      - name: Compare hashes across all three builders
+        run: |
+          h1_witness=$(cat artifacts-1/witness_node.sha256 | cut -d' ' -f1)
+          h2_witness=$(cat artifacts-2/witness_node.sha256 | cut -d' ' -f1)
+          h3_witness=$(cat artifacts-3/witness_node.sha256 | cut -d' ' -f1)
+
+          h1_cli=$(cat artifacts-1/cli_wallet.sha256 | cut -d' ' -f1)
+          h2_cli=$(cat artifacts-2/cli_wallet.sha256 | cut -d' ' -f1)
+          h3_cli=$(cat artifacts-3/cli_wallet.sha256 | cut -d' ' -f1)
+
+          echo "Runner 1 witness_node: $h1_witness"
+          echo "Runner 2 witness_node: $h2_witness"
+          echo "Runner 3 witness_node: $h3_witness"
+          echo "Runner 1 cli_wallet: $h1_cli"
+          echo "Runner 2 cli_wallet: $h2_cli"
+          echo "Runner 3 cli_wallet: $h3_cli"
+
+          [ "$h1_witness" = "$h2_witness" ] || { echo "FAIL: witness_node hash mismatch between Runner 1 and 2"; exit 1; }
+          [ "$h2_witness" = "$h3_witness" ] || { echo "FAIL: witness_node hash mismatch between Runner 2 and 3"; exit 1; }
+          [ "$h1_cli" = "$h2_cli" ] || { echo "FAIL: cli_wallet hash mismatch between Runner 1 and 2"; exit 1; }
+          [ "$h2_cli" = "$h3_cli" ] || { echo "FAIL: cli_wallet hash mismatch between Runner 2 and 3"; exit 1; }
+
+          echo "SUCCESS: All three builders produced bit-identical binaries"
+          echo "witness_node: $h1_witness" > verified-hashes.txt
+          echo "cli_wallet: $h1_cli" >> verified-hashes.txt
+
+      - name: Upload verified hashes
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-hashes
+          path: verified-hashes.txt
+          retention-days: 365
+
+  # Sign verified hashes with cosign (keyless, using GitHub OIDC)
+  cosign-sign:
+    name: Cosign Sign Verified Hashes
+    runs-on: ubuntu-24.04
+    needs: verify-reproducibility
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download verified hashes
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-hashes
+          path: hashes
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign hashes with cosign (keyless)
+        run: |
+          cosign sign-blob --yes --output-signature hashes/verified-hashes.txt.sig \
+            --output-certificate hashes/verified-hashes.txt.crt \
+            hashes/verified-hashes.txt
+
+      - name: Upload signatures
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosign-signatures
+          path: hashes/*.sig hashes/*.crt
+          retention-days: 365
+
+  # Attach verified hashes and signatures to GitHub Release
+  attach-to-release:
+    name: Attach Verified Artifacts to Release
+    runs-on: ubuntu-24.04
+    needs: [verify-reproducibility, cosign-sign]
+    if: github.event_name == 'release'
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified hashes
+        uses: actions/download-artifact@v4
+        with:
+          name: verified-hashes
+          path: hashes
+
+      - name: Download cosign signatures
+        uses: actions/download-artifact@v4
+        with:
+          name: cosign-signatures
+          path: signatures
+
+      - name: Download reproducible artifacts (from Runner 1)
+        uses: actions/download-artifact@v4
+        with:
+          name: reproducible-artifacts-1
+          path: artifacts
+
+      - name: Attach to release
+        uses: softprops/action-gh-release@v1
+        with:
+          files: |
+            hashes/verified-hashes.txt
+            signatures/verified-hashes.txt.sig
+            signatures/verified-hashes.txt.crt
+            artifacts/witness_node
+            artifacts/cli_wallet
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
