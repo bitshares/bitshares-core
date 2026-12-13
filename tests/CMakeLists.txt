@@ -58,4 +58,24 @@ file(GLOB ES_SOURCES "elasticsearch/*.cpp")
 add_executable( es_test ${ES_SOURCES} )
 target_link_libraries( es_test database_fixture ${PLATFORM_SPECIFIC_LIBS} )
                        
+# ---------------------------------------------------------------------------
+# PQ codec fuzzer (libFuzzer). Clang only, ASan + UBSan.
+# Enable with -DFC_PQ_FUZZ_TESTS=ON. Runs nightly in CI (see
+# .github/workflows/fuzz.yml). Not part of the default build.
+# ---------------------------------------------------------------------------
+option(FC_PQ_FUZZ_TESTS "Build the PQ codec libFuzzer target (requires Clang)" OFF)
+
+if(FC_PQ_FUZZ_TESTS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "FC_PQ_FUZZ_TESTS requires Clang (libFuzzer)")
+  endif()
+
+  add_executable(pq_codec_fuzz fuzz/pq_codec_fuzz.cpp)
+  target_link_libraries(pq_codec_fuzz PRIVATE graphene_protocol fc)
+  target_compile_options(pq_codec_fuzz PRIVATE
+    -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g)
+  target_link_options(pq_codec_fuzz PRIVATE
+    -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+endif()
+
 add_subdirectory( generate_empty_blocks )

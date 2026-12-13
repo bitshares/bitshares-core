@@ -308,7 +308,8 @@ namespace graphene { namespace net
       virtual ~peer_connection();
 
       fc::tcp_socket& get_socket();
-      void accept_connection();
+      void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+      void             accept_connection();
       void connect_to(const fc::ip::endpoint& remote_endpoint,
                       const fc::optional<fc::ip::endpoint>& local_endpoint = fc::optional<fc::ip::endpoint>());
 

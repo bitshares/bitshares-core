@@ -56,6 +56,11 @@ class stcp_socket : public virtual fc::iostream
     using istream::get;
     void             get( char& c ) { read( &c, 1 ); }
     fc::sha512       get_shared_secret() const { return _shared_secret; }
+
+    /// Rekey the socket with a PQ-derived session secret (32 bytes).
+    /// Replaces the current AES-256-GCM keys with keys derived from the
+    /// PQ session secret established by the bidirectional KEM handshake.
+    void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
   private:
     void do_key_exchange();
 

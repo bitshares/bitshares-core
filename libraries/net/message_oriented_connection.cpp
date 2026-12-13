@@ -73,6 +73,7 @@ namespace graphene { namespace net {
       void start_read_loop();
     public:
       fc::tcp_socket& get_socket();
+      void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
       void accept();
       void connect_to(const fc::ip::endpoint& remote_endpoint);
       void bind(const fc::ip::endpoint& local_endpoint);
@@ -422,6 +423,12 @@ namespace graphene { namespace net {
       return _sock.get_shared_secret();
     }
 
+    void message_oriented_connection_impl::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+    {
+      VERIFY_CORRECT_THREAD();
+      _sock.rekey_with_pq_secret( pq_secret );
+    }
+
   } // end namespace graphene::net::detail
 
 
@@ -495,6 +502,11 @@ namespace graphene { namespace net {
   fc::sha512 message_oriented_connection::get_shared_secret() const
   {
     return my->get_shared_secret();
+  }
+
+  void message_oriented_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+  {
+    my->rekey_with_pq_secret( pq_secret );
   }
 
 } } // end namespace graphene::net

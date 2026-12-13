@@ -182,6 +182,21 @@ void stcp_socket::accept()
   do_key_exchange();
 }
 
+void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+{
+  // Re-derive AES keys from the PQ session secret (32 bytes = SHA-256 size).
+  fc::sha256 key;
+  memcpy( (char*)&key, pq_secret.data(), 32 );
+
+  // Derive IV using city_hash_crc_128 (consistent with ECDH path).
+  fc::uint128_t iv = fc::city_hash_crc_128( (char*)pq_secret.data(), 32 );
+
+  _send_aes.init( key, iv );
+  _recv_aes.init( key, iv );
+
+  ilog( "PQ session key rekey completed" );
+}
+
 
 }} // namespace graphene::net
 

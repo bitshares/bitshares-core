@@ -148,8 +148,10 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
    // deadline after sunset is the parameter path that would re-enable it.
    {
       const uint32_t current_deadline = current_params.get_pq_sunset_deadline();
-      const bool sunset_reached = current_deadline != 0 &&
-         db().head_block_time().sec_since_epoch() >= current_deadline;
+      const bool emergency_sunset = current_params.get_pq_emergency_sunset();
+      const bool sunset_reached = (current_deadline != 0 &&
+         db().head_block_time().sec_since_epoch() >= current_deadline) ||
+         emergency_sunset;
 
       if( sunset_reached &&
           o.new_parameters.extensions.value.pq_authority_deadline.valid() )

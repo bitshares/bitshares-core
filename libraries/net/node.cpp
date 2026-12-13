@@ -2223,6 +2223,7 @@ namespace graphene { namespace net { namespace detail {
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
+            originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer}",
                   ("peer", originating_peer->get_remote_endpoint()) );
          }
@@ -2359,6 +2360,7 @@ namespace graphene { namespace net { namespace detail {
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
+            originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (responder side)",
                   ("peer", originating_peer->get_remote_endpoint()) );
          }

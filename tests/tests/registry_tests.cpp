@@ -96,7 +96,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       // Arrange: create an account with a secp256k1 memo key
       auto priv_key = generate_private_key("alice");
       auto pub_key = priv_key.get_public_key();
-      create_account("alice", pub_key);
+      const account_object& alice = create_account("alice", pub_key);
 
       // Act: migrate to a new ML-DSA-87 memo key
       std::vector<char> mldsa_pk_bytes( 2592, 0x42 );
@@ -106,7 +106,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       signed_transaction trx;
       account_migrate_pq_operation op;
       op.fee = asset( 0 );
-      op.account = create_account("alice", pub_key).id;
+      op.account = alice.id;
       op.new_memo_key = pq_memo_key;
 
       trx.operations.push_back( op );
@@ -119,7 +119,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       graphene::app::database_api db_api( db );
       auto entry = db_api.get_registry_entry( "alice" );
       BOOST_REQUIRE( entry.valid() );
-      BOOST_CHECK_EQUAL( entry->account, create_account("alice", pub_key).id ); // resolved account id
+      BOOST_CHECK_EQUAL( entry->account, alice.id );
       BOOST_CHECK_EQUAL( entry->pq_memo_key.size(), mldsa_pk_bytes.size() );
       BOOST_CHECK_EQUAL_COLLECTIONS( entry->pq_memo_key.begin(), entry->pq_memo_key.end(),
                                      mldsa_pk_bytes.begin(), mldsa_pk_bytes.end() );
@@ -134,13 +134,13 @@ BOOST_AUTO_TEST_CASE(registry_entry_not_created_without_memo_key)
    {
       auto priv_key = generate_private_key("bob");
       auto pub_key = priv_key.get_public_key();
-      create_account("bob", pub_key);
+      const account_object& bob = create_account("bob", pub_key);
 
       // Migrate without new memo key
       signed_transaction trx;
       account_migrate_pq_operation op;
       op.fee = asset( 0 );
-      op.account = create_account("bob", pub_key).id;
+      op.account = bob.id;
       op.owner = authority( 1, pub_key, 1 );
 
       trx.operations.push_back( op );
@@ -163,7 +163,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
    {
       auto priv_key = generate_private_key("carol");
       auto pub_key = priv_key.get_public_key();
-      create_account("carol", pub_key);
+      const account_object& carol = create_account("carol", pub_key);
 
       // First migration: set ML-DSA-87 memo key
       std::vector<char> key1( 2592, 0x01 );
@@ -173,7 +173,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       signed_transaction trx1;
       account_migrate_pq_operation op1;
       op1.fee = asset( 0 );
-      op1.account = create_account("carol", pub_key).id;
+      op1.account = carol.id;
       op1.new_memo_key = pq_key1;
 
       trx1.operations.push_back( op1 );
@@ -198,7 +198,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       signed_transaction trx2;
       account_migrate_pq_operation op2;
       op2.fee = asset( 0 );
-      op2.account = create_account("carol", pub_key).id;
+      op2.account = carol.id;
       op2.new_memo_key = pq_key2;
 
       trx2.operations.push_back( op2 );
@@ -225,8 +225,10 @@ BOOST_AUTO_TEST_CASE(registry_entry_from_custom_operation)
       // Arrange: create an account
       auto priv_key = generate_private_key("dave");
       auto pub_key = priv_key.get_public_key();
-      create_account("dave", pub_key);
-      const account_object& dave = get_account("dave");
+      const account_object& dave = create_account("dave", pub_key);
+
+      // Fund the account with core asset to pay fees
+      fund(dave, asset(10000));
 
       // Act: push a custom_operation with registry entry data (id = 65000)
       std::string raw_data = "{"
@@ -238,7 +240,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_from_custom_operation)
 
       signed_transaction trx;
       custom_operation op;
-      op.fee = asset( 0 );
+      op.fee = asset( 1000 );
       op.payer = dave.get_id();
       op.required_auths.insert( dave.get_id() );
       op.id = graphene::protocol::CUSTOM_OP_TYPE_REGISTRY;

@@ -132,9 +132,9 @@ namespace {
       if( extensions.value.pq_authority_deadline.valid() )
       {
          // Spec 4.11: the migration-ladder deadline must be no earlier than
-         // PQ activation plus two years.
+         // PQ activation plus two years. A value of 0 means "not set" and is valid.
          uint32_t deadline = *extensions.value.pq_authority_deadline;
-         if( deadline < PQ_AUTHORITY_DEADLINE_MIN_SEC )
+         if( deadline != 0 && deadline < PQ_AUTHORITY_DEADLINE_MIN_SEC )
             FC_THROW_EXCEPTION( fc::exception,
                                 "pq_authority_deadline must be no earlier than PQ activation plus two years" );
       }

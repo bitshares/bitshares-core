@@ -189,6 +189,12 @@ namespace graphene { namespace net
       return _message_connection.get_socket();
     }
 
+    void peer_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+    {
+      VERIFY_CORRECT_THREAD();
+      _message_connection.rekey_with_pq_secret( pq_secret );
+    }
+
     void peer_connection::accept_connection()
     {
       VERIFY_CORRECT_THREAD();

@@ -61,6 +61,9 @@ namespace graphene { namespace net {
        fc::time_point get_last_message_received_time() const;
        fc::time_point get_connection_time() const;
        fc::sha512     get_shared_secret() const;
+
+       /// Rekey the socket with a PQ-derived session secret (32 bytes).
+       void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
      private:
        std::unique_ptr<detail::message_oriented_connection_impl> my;
   };
