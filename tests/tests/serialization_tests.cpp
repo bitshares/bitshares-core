@@ -38,6 +38,7 @@
 #include <graphene/protocol/confidential.hpp>
 
 #include <cstring>
+#include <filesystem>
 
 #include "../common/database_fixture.hpp"
 
@@ -464,6 +465,74 @@ BOOST_AUTO_TEST_CASE( merge_boundary_pq_operations_serialization_test )
       BOOST_CHECK( op2.account == account_id_type(4) );
       BOOST_CHECK( op2.new_memo_key.valid() );
       BOOST_CHECK( *op2.new_memo_key == mldsa_key );
+   }
+   catch ( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
+BOOST_AUTO_TEST_CASE( state_hash_at_hardfork_boundary )
+{
+   // HF-06: Generate state hash at hard fork boundary for CI pipeline.
+   // This test computes the canonical state hash (BSIP-145) at the
+   // HARDFORK_BTS_PQ_1_TIME boundary and outputs it to state-hash-at-hf.json.
+   // The JSON is uploaded as a CI artifact for cross-repo verification.
+   try
+   {
+      // Hard fork activation time (Jan 1 2030)
+      const fc::time_point_sec hf_time( 1893456000 );
+
+      // For test efficiency, set genesis time to 1 hour before HF time.
+      // This avoids generating 9 years of blocks (Sep 2020 -> Jan 2030).
+      // The test environment GRAPHENE_TESTING_GENESIS_TIMESTAMP is ignored;
+      // we directly fast-forward to just before the HF boundary.
+      fc::time_point_sec test_genesis( hf_time.sec_since_epoch() - 3600 ); // 1 hour before HF
+
+      // Generate a block just before the hard fork (at test_genesis + 1 block)
+      // Use generate_blocks with timestamp to fast-forward to just before HF
+      auto pre_hf_time = hf_time - fc::seconds( 1 );
+      generate_blocks( pre_hf_time, true, 1 );
+
+      // Verify we are just before the hard fork
+      BOOST_CHECK( db.head_block_time() < hf_time );
+
+      // Generate one more block at the hard fork time
+      generate_blocks( hf_time, true, 1 );
+
+      // Verify we are at or past the hard fork
+      BOOST_CHECK( db.head_block_time() >= hf_time );
+
+      // Compute the canonical state hash at the hard fork boundary
+      // This uses BSIP-145 compute_state_hash() with pq_format::current
+      fc::sha256 state_hash = db.compute_state_hash();
+
+      // Create JSON output
+      fc::mutable_variant_object output;
+      output[ "hardfork" ] = "BTS_PQ_1";
+      output[ "hf_time" ] = hf_time.sec_since_epoch();
+      output[ "hf_time_iso" ] = hf_time.to_iso_string();
+      output[ "head_block_num" ] = db.head_block_num();
+      output[ "head_block_time" ] = db.head_block_time().sec_since_epoch();
+      output[ "head_block_time_iso" ] = db.head_block_time().to_iso_string();
+      output[ "state_hash" ] = state_hash.str();
+      output[ "chain_id" ] = db.get_chain_id().str();
+      output[ "pq_format" ] = "current";
+
+      // Write to JSON file in build directory
+      std::string output_path = "state-hash-at-hf.json";
+      fc::json::save_to_file( output, output_path, true );
+
+      std::cout << "State hash at HF boundary: " << state_hash.str() << std::endl;
+      std::cout << "Written to: " << output_path << std::endl;
+
+      // Basic sanity checks
+      BOOST_CHECK( !state_hash.str().empty() );
+      BOOST_CHECK( std::filesystem::exists( output_path ) );
+
+      // Note: This test outputs state-hash-at-hf.json to the build directory.
+      // CI pipeline should upload this as an artifact for cross-repo verification.
    }
    catch ( const fc::exception& e )
    {
