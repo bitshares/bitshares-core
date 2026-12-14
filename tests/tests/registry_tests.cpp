@@ -89,6 +89,15 @@ static std::string sha384_hex( const std::vector<char>& data )
    return ss.str();
 }
 
+// The default 2048-byte transaction cap cannot carry an ML-DSA-87 key. Real
+// PQ deployment raises this limit; the test fixture sets a PQ-sized cap.
+static void allow_pq_sized_transactions( database& db )
+{
+   db.modify( db.get_global_properties(), []( global_property_object& p ) {
+      p.parameters.maximum_transaction_size = 1u << 20;
+   });
+}
+
 BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
 {
    try
@@ -97,11 +106,12 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       auto priv_key = generate_private_key("alice");
       auto pub_key = priv_key.get_public_key();
       const account_object& alice = create_account("alice", pub_key);
+      allow_pq_sized_transactions( db );
 
       // Act: migrate to a new ML-DSA-87 memo key
       std::vector<char> mldsa_pk_bytes( 2592, 0x42 );
       fc::mldsa87_public_key new_memo_key( mldsa_pk_bytes );
-      pq_public_key_type pq_memo_key( 1, mldsa_pk_bytes );
+      pq_public_key_type pq_memo_key( 0, mldsa_pk_bytes );
 
       signed_transaction trx;
       account_migrate_pq_operation op;
@@ -164,11 +174,12 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       auto priv_key = generate_private_key("carol");
       auto pub_key = priv_key.get_public_key();
       const account_object& carol = create_account("carol", pub_key);
+      allow_pq_sized_transactions( db );
 
       // First migration: set ML-DSA-87 memo key
       std::vector<char> key1( 2592, 0x01 );
       fc::mldsa87_public_key pk1( key1 );
-      pq_public_key_type pq_key1( 1, key1 );
+      pq_public_key_type pq_key1( 0, key1 );
 
       signed_transaction trx1;
       account_migrate_pq_operation op1;
@@ -193,7 +204,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       // Second migration: change to different key
       std::vector<char> key2( 2592, 0x02 );
       fc::mldsa87_public_key pk2( key2 );
-      pq_public_key_type pq_key2( 1, key2 );
+      pq_public_key_type pq_key2( 0, key2 );
 
       signed_transaction trx2;
       account_migrate_pq_operation op2;
