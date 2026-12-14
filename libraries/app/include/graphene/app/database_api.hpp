@@ -256,6 +256,16 @@ class database_api
       vector<flat_set<account_id_type>> get_key_references( vector<public_key_type> keys )const;
 
       /**
+       * @brief Get all accounts that refer to the specified PQ public keys in their
+       *        owner or active authorities, or as memo key
+       * @param keys a list of PQ public keys to query,
+       *              the quantity should not be greater than the configured value of
+       *              @a api_limit_get_key_references
+       * @return ID of all accounts that refer to the specified PQ keys
+       */
+      vector<flat_set<account_id_type>> get_key_references_pq( vector<protocol::pq_public_key_type> keys )const;
+
+      /**
        * Determine whether a textual representation of a public key
        * (in Base-58 format) is *currently* linked
        * to any *registered* (i.e. non-stealth) account on the blockchain

@@ -451,6 +451,56 @@ vector<flat_set<account_id_type>> database_api_impl::get_key_references( vector<
    return final_result;
 }
 
+vector<flat_set<account_id_type>> database_api::get_key_references_pq( vector<protocol::pq_public_key_type> keys )const
+{
+   return my->get_key_references_pq( keys );
+}
+
+/**
+ *  @return all accounts that refer to the key in their owner or active authorities
+ *          (PQ keys) or as memo key.
+ */
+vector<flat_set<account_id_type>> database_api_impl::get_key_references_pq( vector<protocol::pq_public_key_type> keys )const
+{
+   // api_helper_indexes plugin is required for accessing the secondary index
+   FC_ASSERT( _app_options && _app_options->has_api_helper_indexes_plugin,
+              "api_helper_indexes plugin is not enabled on this server." );
+
+   const auto configured_limit = _app_options->api_limit_get_key_references;
+   FC_ASSERT( keys.size() <= configured_limit,
+              "Number of querying keys can not be greater than ${configured_limit}",
+              ("configured_limit", configured_limit) );
+
+   const auto& idx = _db.get_index_type<account_index>();
+   const auto& aidx = dynamic_cast<const base_primary_index&>(idx);
+   const auto& refs = aidx.get_secondary_index<graphene::chain::account_member_index>();
+
+   vector< flat_set<account_id_type> > final_result;
+   final_result.reserve(keys.size());
+
+   for( auto& key : keys )
+   {
+      // PQ keys are indexed by their SHA-256 hash in account_to_pq_key_hash_memberships
+      flat_set<account_id_type> result;
+
+      // Compute SHA-256 hash of the PQ public key (raw wire format)
+      fc::sha256 key_hash = fc::sha256::hash( fc::raw::pack( key ) );
+      std::string key_hash_str = key_hash.str();
+
+      auto itr = refs.account_to_pq_key_hash_memberships.find( key_hash_str );
+      if( itr != refs.account_to_pq_key_hash_memberships.end() )
+      {
+         result.reserve( result.size() + itr->second.size() );
+         for( auto item : itr->second )
+            result.insert( item );
+      }
+
+      final_result.emplace_back( std::move( result ) );
+   }
+
+   return final_result;
+}
+
 bool database_api::is_public_key_registered(string public_key) const
 {
     return my->is_public_key_registered(public_key);

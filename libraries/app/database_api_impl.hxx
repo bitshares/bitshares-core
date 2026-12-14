@@ -66,6 +66,7 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
 
       // Keys
       vector<flat_set<account_id_type>> get_key_references( vector<public_key_type> key )const;
+      vector<flat_set<account_id_type>> get_key_references_pq( vector<protocol::pq_public_key_type> keys )const;
       bool is_public_key_registered(string public_key) const;
 
       // Accounts
