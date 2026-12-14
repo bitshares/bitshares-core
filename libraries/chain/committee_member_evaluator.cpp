@@ -172,7 +172,16 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
         const committee_member_update_global_parameters_operation& o)
 { try {
    db().modify(db().get_global_properties(), [&o](global_property_object& p) {
-      p.pending_parameters = o.new_parameters;
+      // The activation height is a one-way latch recorded at promotion. A later
+      // parameter proposal carries a fresh chain_parameters value that does not
+      // include it, so copy the recorded height forward or a post-activation
+      // proposal would reset it to zero and reclassify current blocks as
+      // legacy.
+      chain_parameters updated = o.new_parameters;
+      if( updated.get_pq_activation_block_num() == 0 )
+         updated.extensions.value.pq_activation_block_num =
+            p.parameters.extensions.value.pq_activation_block_num;
+      p.pending_parameters = updated;
    });
 
    return void_result();

@@ -128,6 +128,7 @@ BOOST_AUTO_TEST_CASE( block_database_uses_the_format_provider )
 
    optional<signed_block> last = bdb.last();
    BOOST_REQUIRE( last.valid() );
+   fc::raw::scoped_pq_format current_id_scope( fc::raw::pq_format::current );
    BOOST_CHECK( last->id() == id );
    bdb.close();
 }
