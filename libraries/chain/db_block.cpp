@@ -91,12 +91,21 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
 {
-   // A block must be served in the format it was produced in. The one-way
-   // pq_serialization_active latch records its activation height at promotion
-   // (db_maint), so the decision is a pure function of chain state and the
-   // block number. It deliberately does not read the compile-time hardfork
-   // constant, which would be wrong on a private chain or a testnet with a
-   // different activation point.
+   // A block must be served in the format it was produced in. Generation uses
+   // is_pq_serialization_active() (latch, emergency sunset, or hardfork time
+   // floor), so serving must agree with it: once PQ serialization is active for
+   // any reason, blocks from that point on are current-format. The recorded
+   // activation height covers the normal governance-promotion path; the
+   // is_pq_serialization_active() check covers the sunset and time-floor paths
+   // where no governance promotion occurred.
+   if( is_pq_serialization_active() )
+   {
+      const uint32_t activation = get_global_properties().parameters.get_pq_activation_block_num();
+      if( activation == 0 )
+         return block_num > head_block_num() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+      return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+   }
+
    const uint32_t activation = get_global_properties().parameters.get_pq_activation_block_num();
    if( activation == 0 )
       return fc::raw::pq_format::legacy;
