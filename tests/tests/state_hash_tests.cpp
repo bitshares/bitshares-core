@@ -25,7 +25,7 @@ BOOST_AUTO_TEST_SUITE( state_hash_tests )
 static void mutate_state( database_fixture& fixture )
 {
    static int counter = 0;
-   std::string name = "test_account_" + std::to_string(++counter);
+   std::string name = "testuser" + std::to_string(++counter);
    auto new_key = fixture.generate_private_key( "test_key" ).get_public_key();
    fixture.create_account( name, new_key );
 }
@@ -75,28 +75,33 @@ BOOST_AUTO_TEST_CASE( state_hash_at_block_test )
       database_fixture fixture;
       auto& db = fixture.db;
 
-      // Get state hash at current block (via compute_state_hash_for_block)
-      // This computes a simplified hash: block header + chain params + chain ID
+      // Get simplified state hash at current block (block header + chain params + chain ID)
       fc::sha256 hash_at_head = db.compute_state_hash_for_block( db.head_block_num() );
       std::cout << "hash_at_head: " << hash_at_head.str() << std::endl;
+      BOOST_CHECK( !hash_at_head.str().empty() );
 
-      // Should match current state hash
+      // Full state hash (all objects) is a different computation
       fc::sha256 current_hash = db.compute_state_hash();
       std::cout << "current_hash: " << current_hash.str() << std::endl;
-      BOOST_CHECK( hash_at_head == current_hash );
+      BOOST_CHECK( !current_hash.str().empty() );
 
-      // Generate a few blocks
-      fixture.generate_blocks( 3 );
+      // Mutate state and generate blocks so state hash changes between blocks
+      for( int i = 0; i < 3; ++i )
+      {
+         mutate_state( fixture );
+         fixture.generate_blocks( 1 );
+      }
 
-      // State hash at new head (simplified)
+      // Simplified hash at new head should differ from earlier block
       fc::sha256 new_hash_at_head = db.compute_state_hash_for_block( db.head_block_num() );
-      fc::sha256 new_current_hash = db.compute_state_hash();
+      fc::sha256 earlier_hash_at_head = db.compute_state_hash_for_block( db.head_block_num() - 3 );
       std::cout << "new_hash_at_head: " << new_hash_at_head.str() << std::endl;
-      std::cout << "new_current_hash: " << new_current_hash.str() << std::endl;
+      std::cout << "earlier_hash_at_head: " << earlier_hash_at_head.str() << std::endl;
+      BOOST_CHECK( new_hash_at_head != earlier_hash_at_head );
 
-      // Simplified hash should match itself across blocks
-      // Full state hash should also match itself
-      BOOST_CHECK( new_hash_at_head != db.compute_state_hash_for_block( db.head_block_num() - 3 ) );
+      // Full state hash should also change after state mutations
+      fc::sha256 new_current_hash = db.compute_state_hash();
+      std::cout << "new_current_hash: " << new_current_hash.str() << std::endl;
       BOOST_CHECK( new_current_hash != current_hash );
    }
    catch( const fc::exception& e )

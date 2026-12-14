@@ -96,6 +96,7 @@ namespace graphene { namespace protocol {
          optional< bool > pq_protected_profile_active; ///< Protected Account Profile enabled (Fork 2, opt-in, one-way latch)
          optional< uint32_t > pq_migration_percent;   ///< Gate G2: percent of active-account value on PQ authorities (tenths of a percent)
          optional< uint32_t > pq_exit_window_seconds; ///< BSIP-141: exit window seconds from vote to disable (default 365 days)
+         optional< uint32_t > pq_activation_block_num; ///< Block at which pq_serialization_active took effect. 0 or unset = not active. Set once at promotion.
       };
 
       extension<ext> extensions;
@@ -131,6 +132,10 @@ namespace graphene { namespace protocol {
       /// If @c pq_serialization_active in @ref extensions is valid, return its value,
       /// otherwise return false
       bool get_pq_serialization_active() const;
+
+      /// If @c pq_activation_block_num in @ref extensions is valid, return its value,
+      /// otherwise return 0 (PQ serialization never activated on this chain)
+      uint32_t get_pq_activation_block_num() const;
 
       /// If @c disabled_pq_schemes in @ref extensions is valid, return its value,
       /// otherwise return 0 (no schemes disabled)
@@ -199,6 +204,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_protected_profile_active)
       (pq_migration_percent)
       (pq_exit_window_seconds)
+      (pq_activation_block_num)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

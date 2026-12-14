@@ -87,19 +87,16 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
 {
-   // BTS-PQ-1: Blocks before the PQ activation time are served in legacy format
-   // (PQ-gated fields emit zero bytes). Blocks at or after activation use current format.
-   auto bid = get_block_id_for_num( block_num );
-   if( bid == block_id_type() )
+   // A block must be served in the format it was produced in. The one-way
+   // pq_serialization_active latch records its activation height at promotion
+   // (db_maint), so the decision is a pure function of chain state and the
+   // block number. It deliberately does not read the compile-time hardfork
+   // constant, which would be wrong on a private chain or a testnet with a
+   // different activation point.
+   const uint32_t activation = get_global_properties().parameters.get_pq_activation_block_num();
+   if( activation == 0 )
       return fc::raw::pq_format::legacy;
-
-   auto blk = fetch_block_by_id( bid );
-   if( !blk )
-      return fc::raw::pq_format::legacy;
-
-   if( blk->timestamp >= HARDFORK_BTS_PQ_1_TIME )
-      return fc::raw::pq_format::current;
-   return fc::raw::pq_format::legacy;
+   return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
 }
 
 optional<signed_block> database::fetch_block_for_serving( const block_id_type& id )const

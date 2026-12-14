@@ -178,6 +178,12 @@ namespace {
                 *extensions.value.chainbase_schema_version : 1;
    }
 
+   uint32_t chain_parameters::get_pq_activation_block_num() const
+   {
+      return extensions.value.pq_activation_block_num.valid() ?
+                *extensions.value.pq_activation_block_num : 0;
+   }
+
    bool chain_parameters::get_pq_serialization_active() const
    {
       return extensions.value.pq_serialization_active.valid() ?
