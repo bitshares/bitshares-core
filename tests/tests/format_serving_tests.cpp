@@ -9,7 +9,9 @@
  */
 #include <boost/test/unit_test.hpp>
 
+#include <graphene/chain/block_database.hpp>
 #include <graphene/chain/database.hpp>
+#include <graphene/utilities/tempdir.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/protocol/chain_parameters.hpp>
 
@@ -92,6 +94,39 @@ BOOST_AUTO_TEST_CASE( post_activation_block_survives_storage_round_trip )
    BOOST_REQUIRE( fetched.valid() );
    BOOST_CHECK( fetched->state_anchor.value == generated.state_anchor.value );
    BOOST_CHECK( fetched->id() == generated.id() );
+}
+
+BOOST_AUTO_TEST_CASE( block_database_uses_the_format_provider )
+{
+   // Direct block_database reads (reindex, open, last()) bypass the database
+   // wrappers. The provider must make them pack and unpack in the block's own
+   // format; otherwise the last-index-entry corruption check truncates the
+   // index after activation.
+   fc::temp_directory data_dir( graphene::utilities::temp_directory_path() );
+   block_database bdb;
+   bdb.open( data_dir.path() / "blocks" );
+   bdb.set_format_provider( []( uint32_t ) { return fc::raw::pq_format::current; } );
+
+   signed_block block;
+   block.timestamp = fc::time_point_sec( 1600000000 );
+   block.transaction_merkle_root = fc::sha256();
+   block.state_anchor.value = fc::sha256::hash( "anchor", 6 );
+
+   block_id_type id;
+   {
+      fc::raw::scoped_pq_format current( fc::raw::pq_format::current );
+      id = block.id();
+   }
+   bdb.store( id, block );
+
+   optional<signed_block> fetched = bdb.fetch_by_number( block_header::num_from_id( id ) );
+   BOOST_REQUIRE( fetched.valid() );
+   BOOST_CHECK( fetched->state_anchor.value == block.state_anchor.value );
+
+   optional<signed_block> last = bdb.last();
+   BOOST_REQUIRE( last.valid() );
+   BOOST_CHECK( last->id() == id );
+   bdb.close();
 }
 
 BOOST_AUTO_TEST_SUITE_END()

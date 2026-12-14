@@ -201,6 +201,8 @@ void database::open(
       object_database::open(data_dir);
 
       _block_id_to_block.open(data_dir / "database" / "block_num_to_block");
+      _block_id_to_block.set_format_provider(
+         [this]( uint32_t block_num ) { return serialization_format_for_block( block_num ); } );
 
       if( !find(global_property_id_type()) )
          init_genesis(genesis_loader());

@@ -43,6 +43,16 @@ FC_REFLECT( graphene::chain::index_entry, (block_pos)(block_size)(block_id) );
 
 namespace graphene { namespace chain {
 
+void block_database::set_format_provider( std::function<fc::raw::pq_format(uint32_t)> provider )
+{
+   _format_provider = std::move( provider );
+}
+
+fc::raw::pq_format block_database::format_for( uint32_t block_num )const
+{
+   return _format_provider ? _format_provider( block_num ) : fc::raw::pq_format::legacy;
+}
+
 void block_database::open( const fc::path& dbdir )
 { try {
    fc::create_directories(dbdir);
@@ -90,6 +100,7 @@ void block_database::store( const block_id_type& _id, const signed_block& b )
    _block_num_to_pos.seekp( sizeof( index_entry ) * int64_t(block_header::num_from_id(id)) );
    index_entry e;
    _blocks.seekp( 0, _blocks.end );
+   fc::raw::scoped_pq_format fmt( format_for( block_header::num_from_id( id ) ) );
    auto vec = fc::raw::pack( b );
    e.block_pos  = _blocks.tellp();
    e.block_size = vec.size();
@@ -168,6 +179,7 @@ optional<signed_block> block_database::fetch_optional( const block_id_type& id )
       _blocks.seekg( e.block_pos.value() );
       if (e.block_size.value())
          _blocks.read( data.data(), e.block_size.value() );
+      fc::raw::scoped_pq_format fmt( format_for( block_header::num_from_id( e.block_id ) ) );
       auto result = fc::raw::unpack<signed_block>(data);
       FC_ASSERT( result.id() == e.block_id );
       return result;
@@ -197,6 +209,7 @@ optional<signed_block> block_database::fetch_by_number( uint32_t block_num )cons
       vector<char> data( e.block_size.value() );
       _blocks.seekg( e.block_pos.value() );
       _blocks.read( data.data(), e.block_size.value() );
+      fc::raw::scoped_pq_format fmt( format_for( block_num ) );
       auto result = fc::raw::unpack<signed_block>(data);
       FC_ASSERT( result.id() == e.block_id );
       return result;
@@ -238,6 +251,8 @@ optional<index_entry> block_database::last_index_entry()const {
                _blocks.read( data.data(), e.block_size.value() );
                if( _blocks.gcount() == long(e.block_size.value()) )
                {
+                  fc::raw::scoped_pq_format fmt(
+                     format_for( block_header::num_from_id( e.block_id ) ) );
                   const signed_block block = fc::raw::unpack<signed_block>(data);
                   if( block.id() == e.block_id )
                      return e;

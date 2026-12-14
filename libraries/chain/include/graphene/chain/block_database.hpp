@@ -26,6 +26,8 @@
 #include <graphene/protocol/block.hpp>
 
 #include <fc/filesystem.hpp>
+#include <fc/io/pq_format.hpp>
+#include <functional>
 
 namespace graphene { namespace chain {
    struct index_entry;
@@ -35,6 +37,11 @@ namespace graphene { namespace chain {
    {
       public:
          void open( const fc::path& dbdir );
+
+         // Resolve the wire format for a block height. The owning database sets
+         // this so store and every unpack use the block's recorded format; a
+         // missing provider means legacy (pre-activation databases and tests).
+         void set_format_provider( std::function<fc::raw::pq_format(uint32_t)> provider );
          bool is_open()const;
          void flush();
          void close();
@@ -55,5 +62,8 @@ namespace graphene { namespace chain {
          fc::path _index_filename;
          mutable std::fstream _blocks;
          mutable std::fstream _block_num_to_pos;
+         std::function<fc::raw::pq_format(uint32_t)> _format_provider;
+
+         fc::raw::pq_format format_for( uint32_t block_num )const;
    };
 } }
