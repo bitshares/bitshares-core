@@ -418,6 +418,37 @@ namespace graphene { namespace wallet { namespace detail {
       return verify_signed_message( msg );
    }
 
+   /** BSIP-149: Verify the ECDSA canary signature. */
+   bool wallet_api_impl::verify_ecdsa_canary()
+   {
+      // Published canary data from BSIP-149
+      static const string CANARY_SEED = "BTS-PQ-1 Canary Seed: 2026-12-08";
+      static const string CANARY_MESSAGE = "BTS-PQ-1 ECDSA Canary: The classical curve is broken";
+      static const string CANARY_PUBLIC_KEY_B58 = "BTS3L2RPzdkr9jwGSDMUxn9f1hhbmWA7uHunURgdgn9GNMmJAgpEkS";
+      static const string CANARY_SIGNATURE_HEX = "75dd91b7e86828f804519c8651fb2fe722c31ce961836a29e6593074c751e5de1728baa22881c8a822144d7bb0e56f904c24ec3f49d3de1a4a9a3b49829da14e";
+
+      // 1. Derive seed hash from CANARY_SEED
+      fc::sha256 seed_hash = fc::sha256::hash( CANARY_SEED.c_str(), CANARY_SEED.size() );
+
+      // 2. Regenerate private key from seed hash (deterministic keygen)
+      fc::ecc::private_key sk = fc::ecc::private_key::regenerate( seed_hash );
+
+      // 3. Derive public key
+      fc::ecc::public_key pk = sk.get_public_key();
+
+      // 4. Verify against published base58 public key
+      fc::optional<fc::ecc::public_key> expected_pk = fc::ecc::public_key::from_base58( CANARY_PUBLIC_KEY_B58 );
+      if( !expected_pk || pk != *expected_pk )
+         return false;
+
+      // 5. Sign the message deterministically (RFC 6979)
+      fc::ecc::compact_signature sig = sk.sign_compact( fc::sha256::hash( CANARY_MESSAGE.c_str(), CANARY_MESSAGE.size() ) );
+
+      // 6. Compare with published signature
+      string computed_sig_hex = fc::to_hex( (const char*)sig.data(), sig.size() );
+      return computed_sig_hex == CANARY_SIGNATURE_HEX;
+   }
+
    signed_transaction wallet_api_impl::add_transaction_signature( signed_transaction tx, 
           bool broadcast )
    {

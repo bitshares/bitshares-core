@@ -379,6 +379,9 @@ public:
 
    bool verify_encapsulated_message( const string& message );
 
+   /** BSIP-149: Verify the ECDSA canary signature. */
+   bool verify_ecdsa_canary();
+
    signed_transaction sell_asset(string seller_account, string amount_to_sell, string symbol_to_sell,
          string min_to_receive, string symbol_to_receive, uint32_t timeout_sec = 0,
          bool fill_or_kill = false, bool broadcast = false);

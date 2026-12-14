@@ -1555,6 +1555,11 @@ bool wallet_api::verify_encapsulated_message( const string& message )const
    return my->verify_encapsulated_message( message );
 }
 
+/** BSIP-149: Verify the ECDSA canary signature. */
+bool wallet_api::verify_ecdsa_canary()const
+{
+   return my->verify_ecdsa_canary();
+}
 
 string wallet_api::get_key_label( const public_key_type& key )const
 {

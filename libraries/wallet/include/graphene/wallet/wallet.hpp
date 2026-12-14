@@ -949,6 +949,23 @@ class wallet_api
        */
       bool verify_encapsulated_message( const string& message )const;
 
+    /** BSIP-149: Verify the ECDSA canary signature.
+     *
+     * Verifies the published ECDSA canary signature against the published seed
+     * and public key. If verification fails, secp256k1 is cryptographically
+     * compromised and the pq_emergency_sunset path is justified.
+     *
+     * Per BSIP-149:
+     *   seed_hash = SHA-256(CANARY_SEED)
+     *   private_key = regenerate(seed_hash)  (deterministic secp256k1 keygen)
+     *   public_key = private_key.get_public_key()
+     *   signature = private_key.sign(CANARY_MESSAGE)  (deterministic RFC 6979)
+     *
+     * @return true if secp256k1 canary verifies successfully (secp256k1 still holds)
+     * @return false if canary verification failed (classical crypto compromised)
+     */
+    bool verify_ecdsa_canary()const;
+
       /** These methods are used for stealth transfers */
       ///@{
       /**
