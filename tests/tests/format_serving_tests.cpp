@@ -109,8 +109,8 @@ BOOST_AUTO_TEST_CASE( block_database_uses_the_format_provider )
 
    signed_block block;
    block.timestamp = fc::time_point_sec( 1600000000 );
-   block.transaction_merkle_root = fc::sha256();
    block.state_anchor.value = fc::sha256::hash( "anchor", 6 );
+   block.transaction_merkle_root = fc::ripemd160::hash( "merkle", 6 );
 
    block_id_type id;
    {
