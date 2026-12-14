@@ -261,4 +261,33 @@ BOOST_AUTO_TEST_CASE( hybrid_leg_digest_known_answer )
    BOOST_CHECK( actual == expected_bytes );
 }
 
+BOOST_AUTO_TEST_CASE( empty_signature_round_trip )
+{
+   // An absent signature encodes as absent-tag (0xFF) with no signature bytes.
+   fc::sha256 key_ref; std::fill( key_ref.data(), key_ref.data() + key_ref.data_size(), 0x99 );
+   pq_signature_type absent( fc::raw::PQ_SIGNATURE_ABSENT_TAG, key_ref, {} );
+   BOOST_CHECK( absent.sig().empty() );
+
+   pq_signature_store store;
+   store.add( absent );
+   BOOST_CHECK_EQUAL( store.size(), 1u );
+   BOOST_CHECK_EQUAL( store.total_bytes(), 1u + 32u );   // tag + key_ref, no sig
+
+   const pq_signature_type* found = store.find_signature( key_ref );
+   BOOST_REQUIRE( found != nullptr );
+   BOOST_CHECK( found->sig().empty() );
+   BOOST_CHECK_EQUAL( found->which(), fc::raw::PQ_SIGNATURE_ABSENT_TAG );
+}
+
+BOOST_AUTO_TEST_CASE( empty_signature_unpacks_from_current_wire )
+{
+   // Round-trip an absent signature through pack/unpack under current format.
+   fc::sha256 key_ref; std::fill( key_ref.data(), key_ref.data() + key_ref.data_size(), 0xaa );
+   pq_signature_type absent( fc::raw::PQ_SIGNATURE_ABSENT_TAG, key_ref, {} );
+   auto packed = fc::raw::pack( absent );
+   auto back = fc::raw::unpack< pq_signature_type >( packed );
+   BOOST_CHECK_EQUAL( back.which(), fc::raw::PQ_SIGNATURE_ABSENT_TAG );
+   BOOST_CHECK_EQUAL( back.key_ref(), key_ref );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

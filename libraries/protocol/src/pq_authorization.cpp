@@ -40,21 +40,23 @@ uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
       case 1: return 3309;  // ML-DSA-65 (reserved)
       case 2: return 0;     // SLH-DSA: variable (7856 for 128s, 29792 for 256s)
       case 3: return 4692;  // Hybrid [65][4627]
+      case fc::raw::PQ_SIGNATURE_ABSENT_TAG: return 0;   // absent signature: no sig bytes
       default: return 0;    // invalid tag
    }
 }
 
 void pq_signature_store::add( const pq_signature_type& sig )
 {
-   // Tag validity check.
+   // Tag validity check. The absent-signature tag carries no sig bytes.
    uint32_t expected_size = expected_sig_size( sig.which() );
-   if ( expected_size == 0 && sig.which() > 3 )
+   if ( sig.which() != fc::raw::PQ_SIGNATURE_ABSENT_TAG &&
+        expected_size == 0 && sig.which() > 3 )
       FC_THROW_EXCEPTION( pq_signature_invalid_tag,
                           "PQ signature tag ${t} is not supported", ("t", sig.which()) );
 
-   // Exact length check.
-   bool size_ok = false;
-   if ( sig.which() == 2 )
+   // Exact length check. An absent signature carries no sig bytes.
+   bool size_ok = ( sig.which() == fc::raw::PQ_SIGNATURE_ABSENT_TAG && sig.sig().empty() );
+   if ( !size_ok && sig.which() == 2 )
    {
       // SLH-DSA: parameter-set byte || signature bytes
       if ( sig.sig().size() >= 1 )

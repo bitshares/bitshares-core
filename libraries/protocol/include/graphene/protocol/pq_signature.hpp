@@ -47,12 +47,19 @@ struct pq_signature_type
 // inside fc::raw resolves to the global fc namespace correctly.
 namespace fc { namespace raw {
 
+   // Tag 0xFF marks an absent signature. A block header always carries the
+   // gated field under the current format, so the empty state needs a
+   // well-defined encoding instead of a zero-length tag-0 signature, which the
+   // exact-size decoder must reject. The wire value is tag(1) || key_ref(32)
+   // and no signature bytes.
+   constexpr uint8_t PQ_SIGNATURE_ABSENT_TAG = 0xFF;
+
    template<typename Stream>
    inline void pack( Stream& s, const graphene::protocol::pq_signature_type& v,
                      uint32_t _max_depth = FC_PACK_MAX_DEPTH )
    {
       FC_ASSERT( _max_depth > 0 );
-      uint8_t tag = v.which();
+      uint8_t tag = v.sig().empty() ? PQ_SIGNATURE_ABSENT_TAG : v.which();
       s.write( (const char*)&tag, 1 );
       s.write( (const char*)v.key_ref().data(), 32 );
       s.write( v.sig().data(), v.sig().size() );
@@ -69,6 +76,11 @@ namespace fc { namespace raw {
       s.read( key_ref_bytes.data(), 32 );
       ::fc::sha256 key_ref;
       memcpy( key_ref.data(), key_ref_bytes.data(), 32 );
+
+      if ( tag == PQ_SIGNATURE_ABSENT_TAG ) {
+         v = graphene::protocol::pq_signature_type( PQ_SIGNATURE_ABSENT_TAG, key_ref, {} );
+         return;
+      }
 
       uint32_t sig_size = 0;
       switch ( tag ) {

@@ -133,4 +133,23 @@ BOOST_AUTO_TEST_CASE( block_database_uses_the_format_provider )
    bdb.close();
 }
 
+BOOST_AUTO_TEST_CASE( empty_witness_pq_signature_round_trips )
+{
+   // A witness without a PQ signing key produces an empty witness_pq_signature.
+   // Under current format this must pack as absent-tag (0xFF) with no sig bytes
+   // and unpack back to the same empty state, so block storage does not abort.
+   signed_block_header header;
+   header.timestamp = fc::time_point_sec( 1600000000 );
+   header.witness = witness_id_type( 1 );
+   header.state_anchor.value = fc::sha256::hash( "anchor", 6 );
+
+   fc::raw::scoped_pq_format current( fc::raw::pq_format::current );
+   auto packed = fc::raw::pack( header );
+   auto back = fc::raw::unpack< signed_block_header >( packed );
+   BOOST_CHECK( back.witness_pq_signature.value.sig().empty() );
+   BOOST_CHECK_EQUAL( back.witness_pq_signature.value.which(),
+                      fc::raw::PQ_SIGNATURE_ABSENT_TAG );
+   BOOST_CHECK_EQUAL( back.state_anchor.value, header.state_anchor.value );
+}
+
 BOOST_AUTO_TEST_SUITE_END()
