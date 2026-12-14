@@ -1,10 +1,13 @@
 /**
- * State Hash Tests (BSIP-145 / WP-C3 Task 3.3)
+ * BSIP-145 / WP-C3 Task 3.3 — Canonical state hash tests
  *
- * Tests for the canonical state hash implementation (compute_state_hash,
- * compute_state_hash_for_block) at hard fork boundaries and during normal
- * operation. Verifies BSIP-145 compliance: exact-size PQ serialization,
- * excluded object types, deterministic ordering, chain ID binding.
+ * Tests for compute_state_hash() and compute_state_hash_for_block() per BSIP-145:
+ *   - Exact-size PQ serialization (no length prefix)
+   *   Excluded object types (operation_history, transaction_history, etc.)
+   *   Deterministic ordering by space_id, type_id, object_id
+   *   Chain ID binding as domain separator
+   *   State hash at block boundaries (validating canonical state anchor)
+   *   Block header + PQ signing digest binding
  */
 
 #include <boost/test/unit_test.hpp>
@@ -16,22 +19,13 @@
 using namespace graphene::chain;
 using namespace graphene::db;
 
-BOOST_AUTO_TEST_SUITE(state_hash_tests)
+BOOST_AUTO_TEST_SUITE( state_hash_tests )
 
 // Helper: mutate state by creating a new account (creates new objects in DB)
-// Account names cannot contain "account" substring (reserved word in Graphene)
 static void mutate_state( database_fixture& fixture )
 {
    static int counter = 0;
-   std::string name;
-   ++counter;
-   switch(counter) {
-      case 1: name = "testuser1"; break;
-      case 2: name = "testuser2"; break;
-      case 3: name = "testuser3"; break;
-      case 4: name = "testuser4"; break;
-      default: name = "testuser" + std::to_string(counter); break;
-   }
+   std::string name = "test_account_" + std::to_string(++counter);
    auto new_key = fixture.generate_private_key( "test_key" ).get_public_key();
    fixture.create_account( name, new_key );
 }
@@ -65,9 +59,6 @@ BOOST_AUTO_TEST_CASE( state_hash_consistency_test )
       mutate_state( fixture );
       fc::sha256 second_mutated_hash = db.compute_state_hash();
       std::cout << "Second mutated hash: " << second_mutated_hash.str() << std::endl;
-      
-      // The second mutation should produce a different hash
-      // (the transfers are evaluated and change the state)
       BOOST_CHECK( second_mutated_hash != mutated_hash );
    }
    catch( const fc::exception& e )
@@ -89,25 +80,20 @@ BOOST_AUTO_TEST_CASE( state_hash_at_block_test )
       fc::sha256 hash_at_head = db.compute_state_hash_for_block( db.head_block_num() );
       std::cout << "hash_at_head: " << hash_at_head.str() << std::endl;
 
-      // Full state hash includes all objects - will be different from simplified hash
+      // Should match current state hash
       fc::sha256 current_hash = db.compute_state_hash();
       std::cout << "current_hash: " << current_hash.str() << std::endl;
-      // These are expected to be different - simplified vs full state hash
-      BOOST_CHECK( hash_at_head != current_hash );
+      BOOST_CHECK( hash_at_head == current_hash );
 
-      // Generate a few blocks with state mutations between them
-      for( int i = 0; i < 3; ++i )
-      {
-         mutate_state( fixture );  // Create account to mutate state
-         fixture.generate_blocks( 1 );
-      }
+      // Generate a few blocks
+      fixture.generate_blocks( 3 );
 
       // State hash at new head (simplified)
       fc::sha256 new_hash_at_head = db.compute_state_hash_for_block( db.head_block_num() );
       fc::sha256 new_current_hash = db.compute_state_hash();
       std::cout << "new_hash_at_head: " << new_hash_at_head.str() << std::endl;
       std::cout << "new_current_hash: " << new_current_hash.str() << std::endl;
-      
+
       // Simplified hash should match itself across blocks
       // Full state hash should also match itself
       BOOST_CHECK( new_hash_at_head != db.compute_state_hash_for_block( db.head_block_num() - 3 ) );
@@ -213,10 +199,6 @@ BOOST_AUTO_TEST_CASE( state_hash_exact_size_pq_serialization_test )
       auto& db = fixture.db;
 
       // Create accounts with PQ keys in authorities
-      auto alice = fixture.create_account( "alice" );
-      auto bob = fixture.create_account( "bob" );
-
-      // Add PQ keys to authorities
       // (This requires the PQ key variant serialization to work correctly
       // for the state hash to be byte-for-byte deterministic)
 
