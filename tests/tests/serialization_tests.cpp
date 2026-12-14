@@ -253,16 +253,22 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_operation_serialization_test )
       account_migrate_pq_operation op;
       op.fee = asset(100);
       op.account = account_id_type(1);
+      op.owner = optional<authority>();
+      op.active = optional<authority>();
 
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
-      pq_public_key_type mldsa_key( 1, mldsa_data );
+      pq_public_key_type mldsa_key( 0, mldsa_data ); // tag 0 = ML-DSA-87
       op.new_memo_key = mldsa_key;
+      op.migrate_address_auths = false;
+      op.address_keys.clear();
 
       // Raw serialization round-trip
       auto packed = fc::raw::pack( op );
       account_migrate_pq_operation unpacked = fc::raw::unpack<account_migrate_pq_operation>( packed );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
       BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
+      BOOST_CHECK( unpacked.migrate_address_auths == false );
+      BOOST_CHECK( unpacked.address_keys.empty() );
    }
    catch ( const fc::exception& e )
    {
@@ -289,12 +295,22 @@ BOOST_AUTO_TEST_CASE( pq_nested_exact_size_serialization_test )
       std::vector<pq_public_key_type> keys{ key };
       BOOST_CHECK_EQUAL( fc::raw::pack_size( keys ), 1 + 1 + key_data.size() );
 
-      // Authority: threshold(8) || 3 empty maps(3) || pq_key_auths count(1)
-      //            || tag(1) || data(2592) || weight(2)
+      // Authority is dual-format: legacy emits a uint16 threshold and three
+      // empty maps (2 + 3 bytes); current emits a uint64 threshold, three
+      // empty maps, then pq_key_auths count(1) || tag(1) || data || weight(2).
       authority auth;
       auth.set_weight_threshold( 1 );
       auth.add_authority( key, 1 );
-      BOOST_CHECK_EQUAL( fc::raw::pack_size( auth ), 8 + 1 + 1 + 1 + 1 + 1 + key_data.size() + 2 );
+      {
+         fc::raw::scoped_pq_format legacy_scope( fc::raw::pq_format::legacy );
+         BOOST_CHECK_EQUAL( fc::raw::pack_size( auth ), 2 + 1 + 1 + 1 );
+      }
+      {
+         fc::raw::scoped_pq_format current_scope( fc::raw::pq_format::current );
+         BOOST_CHECK_EQUAL(
+               fc::raw::pack_size( auth ),
+               8 + 1 + 1 + 1 + 1 + 1 + key_data.size() + 2 );
+      }
 
       // Nested signature: vector count(1) || tag(1) || key_ref(32) || sig(4627)
       std::vector<char> sig_data( 4627, 0x42 );
