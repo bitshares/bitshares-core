@@ -110,6 +110,8 @@ BOOST_AUTO_TEST_CASE( block_database_uses_the_format_provider )
    signed_block block;
    block.timestamp = fc::time_point_sec( 1600000000 );
    block.state_anchor.value = fc::sha256::hash( "anchor", 6 );
+   block.witness_pq_signature.value =
+      pq_signature_type( 0, fc::sha256(), std::vector<char>( 4627, 0x42 ) );
    block.transaction_merkle_root = fc::ripemd160::hash( "merkle", 6 );
 
    block_id_type id;
@@ -118,6 +120,7 @@ BOOST_AUTO_TEST_CASE( block_database_uses_the_format_provider )
       id = block.id();
    }
    bdb.store( id, block );
+   bdb.flush();
 
    optional<signed_block> fetched = bdb.fetch_by_number( block_header::num_from_id( id ) );
    BOOST_REQUIRE( fetched.valid() );
