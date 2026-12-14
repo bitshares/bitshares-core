@@ -88,9 +88,11 @@ void pq_signature_store::add( const pq_signature_type& sig )
       FC_THROW_EXCEPTION( pq_signature_count_exceeded,
                           "PQ signature store count cap ${c} exceeded", ("c", _max_count) );
 
-   // Byte cap check.
+   // Byte cap check. A zero budget means "no per-block signature-byte budget
+   // enforced" (chain_parameters documents the getter that way and returns 0
+   // when the extension is unset), so zero must accept rather than reject all.
    uint64_t sig_bytes = 1 + 32 + sig.sig().size();  // tag + key_ref + sig
-   if ( _total_bytes + sig_bytes > _max_bytes )
+   if ( _max_bytes != 0 && _total_bytes + sig_bytes > _max_bytes )
       FC_THROW_EXCEPTION( pq_signature_byte_budget_exceeded,
                           "PQ signature store byte budget ${b} exceeded", ("b", _max_bytes) );
 
@@ -107,8 +109,9 @@ std::array<unsigned char, 48> pq_signature_store::hybrid_leg_digest(
    const fc::sha384& key_ref )
 {
    // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id)
+   static const char domain[] = "BTS-PQ-HYBRID/v1";
    fc::sha384::encoder e;
-   e.write( "BTS-PQ-HYBRID/v1", 16 );
+   e.write( domain, static_cast<uint32_t>( sizeof( domain ) - 1 ) );
    e.write( chain_id.data(), fc::sha384::data_size() );
    e.write( tx_digest.data(), fc::sha384::data_size() );
    e.write( classical_sig.data(), classical_sig.size() );

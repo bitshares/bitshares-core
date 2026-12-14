@@ -50,7 +50,8 @@ namespace graphene { namespace protocol {
 class pq_signature_store
 {
    public:
-      // Construction with budget limits.
+      // Construction with budget limits. max_bytes == 0 means no byte budget
+      // is enforced (matches chain_parameters::get_maximum_signature_data_size).
       pq_signature_store( uint32_t max_count = 10000,
                           uint64_t max_bytes = 1000000 );
 
