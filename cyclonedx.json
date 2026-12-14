@@ -3,7 +3,7 @@
   "specVersion": "1.4",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-13T00:00:00Z",
+    "timestamp": "2026-12-14T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
