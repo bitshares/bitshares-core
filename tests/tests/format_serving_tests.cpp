@@ -62,4 +62,26 @@ BOOST_AUTO_TEST_CASE( maintenance_promotion_stamps_the_activation_height )
    BOOST_CHECK( db.serialization_format_for_block( activation - 1 ) == fc::raw::pq_format::legacy );
 }
 
+BOOST_AUTO_TEST_CASE( post_activation_block_survives_storage_round_trip )
+{
+   // The next generated block is the first current-format block. It carries a
+   // state anchor, which is a pq_gated field. Storage must pack it under the
+   // block's own format and fetch must unpack the same way, or the anchor is
+   // silently dropped and the recomputed id differs from the stored id.
+   const uint32_t activation = db.head_block_num() + 1;
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.parameters.extensions.value.pq_activation_block_num = activation;
+   });
+
+   signed_block generated = generate_block();
+   BOOST_CHECK_EQUAL( generated.block_num(), activation );
+   BOOST_CHECK( generated.state_anchor.value != fc::sha256() );
+
+   optional<signed_block> fetched = db.fetch_block_by_number( generated.block_num() );
+   BOOST_REQUIRE( fetched.valid() );
+   BOOST_CHECK( fetched->state_anchor.value == generated.state_anchor.value );
+   BOOST_CHECK( fetched->id() == generated.id() );
+}
+
 BOOST_AUTO_TEST_SUITE_END()

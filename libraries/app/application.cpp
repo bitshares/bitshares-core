@@ -830,6 +830,11 @@ message application_impl::get_item(const item_id& id)
               ("id", id.item_hash)("id2", _chain_db->get_block_id_for_num(block_header::num_from_id(id.item_hash))));
       FC_ASSERT( opt_block.valid() );
       // ilog("Serving up block #${num}", ("num", opt_block->block_num()));
+      // Serve the block in the format it was produced in. A peer recomputes
+      // the id from the served bytes, so re-packing a legacy block under the
+      // current format makes the block unlinkable.
+      fc::raw::scoped_pq_format fmt(
+         _chain_db->serialization_format_for_block( block_header::num_from_id( id.item_hash ) ) );
       return block_message(std::move(*opt_block));
    }
    return trx_message( _chain_db->get_recent_transaction( id.item_hash ) );

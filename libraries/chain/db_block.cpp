@@ -71,9 +71,13 @@ block_id_type  database::get_block_id_for_num( uint32_t block_num )const
 optional<signed_block> database::fetch_block_by_id( const block_id_type& id )const
 {
    auto b = _fork_db.fetch_block( id );
-   if( !b )
-      return _block_id_to_block.fetch_optional(id);
-   return b->data;
+   if( b )
+      return b->data;
+   // Stored blocks are packed in the format of their own height. Unpack under
+   // the same format or gated fields vanish and the id no longer matches.
+   fc::raw::scoped_pq_format fmt(
+      serialization_format_for_block( block_header::num_from_id( id ) ) );
+   return _block_id_to_block.fetch_optional(id);
 }
 
 optional<signed_block> database::fetch_block_by_number( uint32_t num )const
@@ -81,8 +85,8 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
    auto results = _fork_db.fetch_block_by_number(num);
    if( results.size() == 1 )
       return results[0]->data;
-   else
-      return _block_id_to_block.fetch_by_number(num);
+   fc::raw::scoped_pq_format fmt( serialization_format_for_block( num ) );
+   return _block_id_to_block.fetch_by_number(num);
 }
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
@@ -207,9 +211,11 @@ bool database::_push_block(const signed_block& new_block)
                optional<fc::exception> except;
                try {
                   undo_database::session session = _undo_db.start_undo_session();
+                  fc::raw::scoped_pq_format fmt(
+                     serialization_format_for_block( (*ritr)->data.block_num() ) );
                   apply_block( (*ritr)->data, skip );
                   update_witnesses( **ritr );
-                  _block_id_to_block.store( (*ritr)->id, (*ritr)->data );
+                  _block_id_to_block.store( (*ritr)->data.id(), (*ritr)->data );
                   session.commit();
                }
                catch ( const fc::exception& e ) { except = e; }
@@ -239,8 +245,10 @@ bool database::_push_block(const signed_block& new_block)
                   {
                      ilog( "pushing block #${n} ${id}", ("n",(*ritr2)->data.block_num())("id",(*ritr2)->id) );
                      auto session = _undo_db.start_undo_session();
+                     fc::raw::scoped_pq_format fmt(
+                        serialization_format_for_block( (*ritr2)->data.block_num() ) );
                      apply_block( (*ritr2)->data, skip );
-                     _block_id_to_block.store( (*ritr2)->id, (*ritr2)->data );
+                     _block_id_to_block.store( (*ritr2)->data.id(), (*ritr2)->data );
                      session.commit();
                   }
                   throw *except;
@@ -253,6 +261,7 @@ bool database::_push_block(const signed_block& new_block)
 
    try {
       auto session = _undo_db.start_undo_session();
+      fc::raw::scoped_pq_format fmt( serialization_format_for_block( new_block.block_num() ) );
       apply_block(new_block, skip);
       if( new_block.timestamp.sec_since_epoch() > now - 86400 )
          update_witnesses( *new_head );
@@ -456,6 +465,7 @@ signed_block database::_generate_block(
    )
 {
    try {
+   fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
    uint32_t skip = get_node_properties().skip_flags;
    uint32_t slot_num = get_slot_at_time( when );
    FC_ASSERT( slot_num > 0 );
@@ -584,6 +594,7 @@ signed_block database::_generate_block(
    )
 {
    try {
+   fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
    uint32_t skip = get_node_properties().skip_flags;
    uint32_t slot_num = get_slot_at_time( when );
    FC_ASSERT( slot_num > 0 );
