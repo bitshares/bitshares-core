@@ -76,6 +76,15 @@ if(FC_PQ_FUZZ_TESTS)
     -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g)
   target_link_options(pq_codec_fuzz PRIVATE
     -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+
+  # HF visitor fuzz test (HF-05): validates operation round-trip for all 80 tags
+  add_executable(hf_visitor_fuzz fuzz/hf_visitor_fuzz.cpp)
+  target_link_libraries(hf_visitor_fuzz PRIVATE graphene_protocol fc)
+  target_compile_options(hf_visitor_fuzz PRIVATE
+    -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g)
+  target_link_options(hf_visitor_fuzz PRIVATE
+    -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+
 endif()
 
 add_subdirectory( generate_empty_blocks )
