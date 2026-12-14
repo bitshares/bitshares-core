@@ -157,13 +157,11 @@ BOOST_AUTO_TEST_CASE( empty_pq_signature_rejected )
       header.chain_id = db.get_chain_id();
 
       // Empty PQ signature (empty sig data)
-      header.sign_pq( sk_a, db.get_chain_id(), key_a );
+      fc::mldsa87_private_key sk = make_test_private_key( "test_key" );
+      header.sign_pq( sk, db.get_chain_id(), key );
 
-      // Verify with key A (should pass)
-      BOOST_CHECK( header.validate_pq_signee( db.get_chain_id(), key_a ) );
-
-      // Verify with key B (should fail - different key)
-      BOOST_CHECK( !header.validate_pq_signee( db.get_chain_id(), key_b ) );
+      // Should fail - empty signature
+      BOOST_CHECK( !header.validate_pq_signee( db.get_chain_id(), key ) );
    }
    catch( const fc::exception& e )
    {

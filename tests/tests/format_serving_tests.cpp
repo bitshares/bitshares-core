@@ -1,0 +1,65 @@
+/*
+ * BTS-PQ-1 RF-004: block serving format decision.
+ *
+ * A block must be served in the wire format it was produced in. The decision
+ * is keyed by the PQ activation height recorded when the one-way
+ * pq_serialization_active latch is promoted at maintenance, not by the
+ * compile-time hardfork constant. These tests pin the height recording and the
+ * per-block decision.
+ */
+#include <boost/test/unit_test.hpp>
+
+#include <graphene/chain/database.hpp>
+#include <graphene/chain/global_property_object.hpp>
+#include <graphene/protocol/chain_parameters.hpp>
+
+#include "../common/database_fixture.hpp"
+
+using namespace graphene::chain;
+using namespace graphene::chain::test;
+using namespace graphene::protocol;
+
+BOOST_FIXTURE_TEST_SUITE( format_serving_tests, database_fixture )
+
+BOOST_AUTO_TEST_CASE( default_chain_has_no_activation_height )
+{
+   chain_parameters params;
+   BOOST_CHECK_EQUAL( params.get_pq_activation_block_num(), 0u );
+   BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_activation_block_num(), 0u );
+   BOOST_CHECK( db.serialization_format_for_block( db.head_block_num() ) == fc::raw::pq_format::legacy );
+   BOOST_CHECK( db.serialization_format_for_block( 0 ) == fc::raw::pq_format::legacy );
+}
+
+BOOST_AUTO_TEST_CASE( activation_height_switches_the_format )
+{
+   const uint32_t activation = 100;
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.parameters.extensions.value.pq_activation_block_num = activation;
+   });
+
+   BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_activation_block_num(), activation );
+   BOOST_CHECK( db.serialization_format_for_block( activation - 1 ) == fc::raw::pq_format::legacy );
+   BOOST_CHECK( db.serialization_format_for_block( activation ) == fc::raw::pq_format::current );
+   BOOST_CHECK( db.serialization_format_for_block( activation + 1 ) == fc::raw::pq_format::current );
+}
+
+BOOST_AUTO_TEST_CASE( maintenance_promotion_stamps_the_activation_height )
+{
+   db.modify( db.get_global_properties(), []( global_property_object& p ) {
+      chain_parameters next = p.parameters;
+      next.extensions.value.pq_serialization_active = true;
+      p.pending_parameters = next;
+   });
+
+   generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
+
+   const uint32_t activation =
+      db.get_global_properties().parameters.get_pq_activation_block_num();
+   BOOST_REQUIRE( activation != 0 );
+   BOOST_CHECK( activation <= db.head_block_num() );
+   BOOST_CHECK( db.serialization_format_for_block( activation ) == fc::raw::pq_format::current );
+   BOOST_CHECK( db.serialization_format_for_block( activation - 1 ) == fc::raw::pq_format::legacy );
+}
+
+BOOST_AUTO_TEST_SUITE_END()
