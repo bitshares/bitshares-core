@@ -105,6 +105,26 @@ namespace fc { namespace raw {
       v = graphene::protocol::pq_signature_type( tag, key_ref, sig );
    }
 
+   // Route the reflected-dispatch path back to the exact-size codec so nested
+   // signatures (transactions, blocks, vectors) do not gain a vector length
+   // prefix (BSIP-137: tag || key_ref(32) || sig, no length prefix).
+   namespace detail {
+      template<>
+      struct if_enum<graphene::protocol::pq_signature_type, void>
+      {
+         template<typename Stream>
+         static void pack( Stream& s, const graphene::protocol::pq_signature_type& v, uint32_t _max_depth )
+         {
+            fc::raw::pack( s, v, _max_depth );
+         }
+         template<typename Stream>
+         static void unpack( Stream& s, graphene::protocol::pq_signature_type& v, uint32_t _max_depth )
+         {
+            fc::raw::unpack( s, v, _max_depth );
+         }
+      };
+   }
+
    inline size_t pack_size( const graphene::protocol::pq_signature_type& v )
    {
       return 1 + 32 + v.sig().size();

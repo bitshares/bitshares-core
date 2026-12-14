@@ -230,6 +230,28 @@ namespace fc { namespace raw {
       }
    }
 
+   // The reflected dispatch (detail::if_reflected -> detail::if_enum) would
+   // otherwise serialize the canonical fields only, ignoring the legacy format
+   // switch. Route the reflected path through this dual-format codec so an
+   // authority nested inside an operation, optional or static_variant keeps the
+   // same bytes as a top-level authority.
+   namespace detail {
+      template<>
+      struct if_enum<graphene::protocol::authority, void>
+      {
+         template<typename Stream>
+         static void pack( Stream& s, const graphene::protocol::authority& v, uint32_t _max_depth )
+         {
+            fc::raw::pack( s, v, _max_depth );
+         }
+         template<typename Stream>
+         static void unpack( Stream& s, graphene::protocol::authority& v, uint32_t _max_depth )
+         {
+            fc::raw::unpack( s, v, _max_depth );
+         }
+      };
+   }
+
    inline size_t pack_size( const graphene::protocol::authority& v )
    {
       if( fc::raw::get_pq_format() == fc::raw::pq_format::current )

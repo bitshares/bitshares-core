@@ -392,3 +392,12 @@ FC_REFLECT_ENUM(graphene::protocol::asset_issuer_permission_flags,
                 (disable_collateral_bidding)
                )
 
+
+// Include the exact-size PQ key codec here so every translation unit that
+// includes the fundamental protocol types also sees its fc::raw overloads and
+// the reflected-dispatch specialization. Without this, a nested
+// pq_public_key_type (map value, pair member, static_variant alternative)
+// would serialize through the reflected member layout (length-prefixed
+// vector<char>) instead of the exact-size BSIP-137 format. pq_key.hpp includes
+// this header first, so the include guard makes the ordering safe.
+#include <graphene/protocol/pq_key.hpp>

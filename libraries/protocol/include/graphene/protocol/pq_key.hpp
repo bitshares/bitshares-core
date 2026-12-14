@@ -65,6 +65,29 @@ namespace fc { namespace raw {
       v = graphene::protocol::pq_public_key_type( tag, data );
    }
 
+   // The generic fc::raw pack template dispatches reflected types through
+   // detail::if_reflected -> detail::if_enum, which would apply the reflected
+   // member layout (tag byte plus a length-prefixed vector<char>) instead of
+   // the exact-size wire format. Route nested pack/unpack back to the
+   // exact-size codec above so a pq_public_key_type inside a map, pair or
+   // static_variant serializes identically to a top-level key (BSIP-137).
+   namespace detail {
+      template<>
+      struct if_enum<graphene::protocol::pq_public_key_type, void>
+      {
+         template<typename Stream>
+         static void pack( Stream& s, const graphene::protocol::pq_public_key_type& v, uint32_t _max_depth )
+         {
+            fc::raw::pack( s, v, _max_depth );
+         }
+         template<typename Stream>
+         static void unpack( Stream& s, graphene::protocol::pq_public_key_type& v, uint32_t _max_depth )
+         {
+            fc::raw::unpack( s, v, _max_depth );
+         }
+      };
+   }
+
    inline size_t pack_size( const graphene::protocol::pq_public_key_type& v )
    {
       return 1 + v.data().size();

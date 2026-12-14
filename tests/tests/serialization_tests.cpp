@@ -271,6 +271,44 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_operation_serialization_test )
    }
 }
 
+BOOST_AUTO_TEST_CASE( pq_nested_exact_size_serialization_test )
+{
+   // BSIP-137 requires exact-size PQ values with no length prefix. Verify the
+   // nested path (map value, pair member, vector element) matches the
+   // top-level path; the reflected dispatch used to add a vector length prefix
+   // here, which broke core/JS wire equality (AX-J1).
+   try
+   {
+      std::vector<char> key_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x11 );
+      pq_public_key_type key( 0, key_data );
+
+      // Top-level key: tag(1) || data(2592)
+      BOOST_CHECK_EQUAL( fc::raw::pack_size( key ), 1 + key_data.size() );
+
+      // Nested in a vector: count(1) || key
+      std::vector<pq_public_key_type> keys{ key };
+      BOOST_CHECK_EQUAL( fc::raw::pack_size( keys ), 1 + 1 + key_data.size() );
+
+      // Authority: threshold(8) || 3 empty maps(3) || pq_key_auths count(1)
+      //            || tag(1) || data(2592) || weight(2)
+      authority auth;
+      auth.set_weight_threshold( 1 );
+      auth.add_authority( key, 1 );
+      BOOST_CHECK_EQUAL( fc::raw::pack_size( auth ), 8 + 1 + 1 + 1 + 1 + 1 + key_data.size() + 2 );
+
+      // Nested signature: vector count(1) || tag(1) || key_ref(32) || sig(4627)
+      std::vector<char> sig_data( 4627, 0x42 );
+      pq_signature_type sig( 0, fc::sha256(), sig_data );
+      std::vector<pq_signature_type> sigs{ sig };
+      BOOST_CHECK_EQUAL( fc::raw::pack_size( sigs ), 1 + 1 + 32 + sig_data.size() );
+   }
+   catch ( const fc::exception& e )
+   {
+      edump((e.to_detail_string()));
+      throw;
+   }
+}
+
 BOOST_AUTO_TEST_CASE( operation_tags_are_append_only )
 {
    // Tags 0-77 must remain frozen; new ops only at 78+
