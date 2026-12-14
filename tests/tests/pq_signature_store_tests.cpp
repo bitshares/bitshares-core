@@ -12,6 +12,7 @@
 #include <graphene/protocol/pq_signature.hpp>
 
 #include <fc/crypto/sha256.hpp>
+#include <fc/time.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -122,6 +123,41 @@ BOOST_AUTO_TEST_CASE( accessors_stable )
    BOOST_CHECK_EQUAL( store.signatures().size(), 3u );
    BOOST_CHECK( store.find_signature( make_sig( 1, 0x42, 1 ).key_ref() ) != nullptr );
    BOOST_CHECK( store.find_signature( make_sig( 1, 0x44, 1 ).key_ref() ) == nullptr );
+}
+
+BOOST_AUTO_TEST_CASE( ten_thousand_rejected_cheaply )
+{
+   pq_signature_store store( 20000, 1000000000 );
+   store.add( make_sig( 0, 0x51, 4627 ) );
+
+   auto start = fc::time_point::now();
+   for( int i = 0; i < 50000; ++i )
+      expect_sig_exception<pq_signature_over_length>( [&]{ store.add( make_sig( 0, 0x52, 4626 ) ); } );
+   auto elapsed = fc::time_point::now() - start;
+
+   BOOST_CHECK_EQUAL( store.size(), 1u );        // no accepted growth
+   BOOST_CHECK( elapsed.count() < 1000000 );     // under one second in microseconds
+}
+
+BOOST_AUTO_TEST_CASE( hybrid_leg_digest_binding )
+{
+   fc::sha384 chain_id; std::fill( chain_id.data(), chain_id.data() + chain_id.data_size(), 0x61 );
+   fc::sha384 tx_digest; std::fill( tx_digest.data(), tx_digest.data() + tx_digest.data_size(), 0x62 );
+   fc::sha384 key_ref; std::fill( key_ref.data(), key_ref.data() + key_ref.data_size(), 0x63 );
+   std::vector<char> classical( 65, 0x64 );
+
+   auto base = pq_signature_store::hybrid_leg_digest( chain_id, tx_digest, classical, key_ref );
+   auto again = pq_signature_store::hybrid_leg_digest( chain_id, tx_digest, classical, key_ref );
+   BOOST_CHECK( base == again );
+
+   auto flipped = classical; flipped[0] = static_cast<char>( flipped[0] ^ 0x01 );
+   BOOST_CHECK( base != pq_signature_store::hybrid_leg_digest( chain_id, tx_digest, flipped, key_ref ) );
+
+   auto other_key = key_ref; other_key.data()[0] = static_cast<unsigned char>( other_key.data()[0] ^ 0x01 );
+   BOOST_CHECK( base != pq_signature_store::hybrid_leg_digest( chain_id, tx_digest, classical, other_key ) );
+
+   auto other_tx = tx_digest; other_tx.data()[0] = static_cast<unsigned char>( other_tx.data()[0] ^ 0x01 );
+   BOOST_CHECK( base != pq_signature_store::hybrid_leg_digest( chain_id, other_tx, classical, key_ref ) );
 }
 
 BOOST_AUTO_TEST_SUITE_END()
