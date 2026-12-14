@@ -31,6 +31,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
+#include <graphene/protocol/pq_key.hpp>
 
 #include <fc/crypto/hex.hpp>
 #include <fc/rpc/api_connection.hpp>
@@ -2751,6 +2752,22 @@ chain::pq_migration_stats database_api::get_pq_migration_stats()const
    return my->get_pq_migration_stats();
 }
 
+signed_transaction database_api::create_witness_pq( const string& owner_account,
+                                                     const string& url,
+                                                     const string& pq_signing_key,
+                                                     bool broadcast )const
+{
+   return my->create_witness_pq( owner_account, url, pq_signing_key, broadcast );
+}
+
+signed_transaction database_api::update_witness_pq( const string& witness_name,
+                                                     const string& url,
+                                                     const string& pq_signing_key,
+                                                     bool broadcast )const
+{
+   return my->update_witness_pq( witness_name, url, pq_signing_key, broadcast );
+}
+
 chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
 {
    vector<protocol::authority> authorities;
@@ -2772,6 +2789,63 @@ chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
 
    return chain::get_pq_migration_stats( authorities );
 }
+
+signed_transaction database_api_impl::create_witness_pq( const string& owner_account,
+                                                          const string& url,
+                                                          const string& pq_signing_key,
+                                                          bool broadcast )const
+{ try {
+   const account_object* witness_account = get_account_from_string( owner_account, true );
+   FC_ASSERT( witness_account, "No such account: '${a}'", ("a", owner_account) );
+
+   // Reject if account is already a witness
+   const account_id_type acct_id = account_id_type( witness_account->id );
+   const auto& witness_by_account = _db.get_index_type<witness_index>().indices().get<by_account>();
+   FC_ASSERT( witness_by_account.find( acct_id ) == witness_by_account.end(),
+              "Account ${owner_account} is already a witness", ("owner_account", owner_account) );
+
+   witness_create_operation witness_create_op;
+   witness_create_op.witness_account = witness_account->id;
+   witness_create_op.url = url;
+   // Legacy block_signing_key left empty (frozen); PQ key is the authority
+   if( !pq_signing_key.empty() )
+      witness_create_op.new_pq_signing_key.value = pq_public_key_type::from_string( pq_signing_key );
+
+   signed_transaction tx;
+   tx.operations.push_back( witness_create_op );
+   _db.get_global_properties().parameters.get_current_fees().set_fee( tx.operations.back() );
+   tx.validate();
+
+   return tx;
+} FC_CAPTURE_AND_RETHROW( (owner_account)(url)(pq_signing_key)(broadcast) ) }
+
+signed_transaction database_api_impl::update_witness_pq( const string& witness_name,
+                                                          const string& url,
+                                                          const string& pq_signing_key,
+                                                          bool broadcast )const
+{ try {
+   fc::optional<witness_object> wit_opt = get_witness_by_account( witness_name );
+   FC_ASSERT( wit_opt.valid(), "No such witness: '${w}'", ("w", witness_name) );
+   const witness_object& wit = *wit_opt;
+   const account_object* witness_account = _db.find( wit.witness_account );
+   FC_ASSERT( witness_account, "No such account: '${a}'", ("a", wit.witness_account) );
+
+   witness_update_operation witness_update_op;
+   witness_update_op.witness = wit.id;
+   witness_update_op.witness_account = witness_account->id;
+   if( url != "" )
+      witness_update_op.new_url = url;
+   // Legacy new_signing_key left unchanged; PQ key is the authority
+   if( !pq_signing_key.empty() )
+      witness_update_op.new_pq_signing_key.value = pq_public_key_type::from_string( pq_signing_key );
+
+   signed_transaction tx;
+   tx.operations.push_back( witness_update_op );
+   _db.get_global_properties().parameters.get_current_fees().set_fee( tx.operations.back() );
+   tx.validate();
+
+   return tx;
+} FC_CAPTURE_AND_RETHROW( (witness_name)(url)(pq_signing_key)(broadcast) ) }
 
 bool database_api_impl::verify_account_authority( const string& account_name_or_id,
       const flat_set<public_key_type>& keys )const

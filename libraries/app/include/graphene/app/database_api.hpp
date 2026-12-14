@@ -1354,6 +1354,44 @@ class database_api
       chain::pq_migration_stats get_pq_migration_stats()const;
 
       /**
+       * @brief Construct a witness_create operation with a PQ signing key.
+       *
+       * PQ-first convenience: the legacy block_signing_key field is left empty
+       * (frozen), and only new_pq_signing_key is populated. The returned
+       * transaction is unsigned — the caller must sign it with the account's
+       * active key before broadcasting.
+       *
+       * @param owner_account name or ID of the account registering as witness
+       * @param url witness URL
+       * @param pq_signing_key base58-encoded PQ public key (BTSMLD prefix)
+       * @param broadcast whether to broadcast immediately (database_api does not sign)
+       * @return signed_transaction containing the witness_create operation
+       */
+      signed_transaction create_witness_pq( const string& owner_account,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
+
+      /**
+       * @brief Construct a witness_update operation with a PQ signing key.
+       *
+       * PQ-first convenience: the legacy new_signing_key field is left
+       * unchanged, and only new_pq_signing_key is populated. The returned
+       * transaction is unsigned — the caller must sign it with the account's
+       * active key before broadcasting.
+       *
+       * @param witness_name name of the witness to update
+       * @param url new witness URL (empty to leave unchanged)
+       * @param pq_signing_key base58-encoded PQ public key (BTSMLD prefix)
+       * @param broadcast whether to broadcast immediately (database_api does not sign)
+       * @return signed_transaction containing the witness_update operation
+       */
+      signed_transaction update_witness_pq( const string& witness_name,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
+
+      /**
        * @brief Validates a transaction against the current state without broadcasting it on the network
        * @param trx a transaction to be validated
        * @return a processed_transaction object if the transaction passes the validation,
@@ -1635,6 +1673,8 @@ FC_API(graphene::app::database_api,
    (get_witness_by_account)
    (lookup_witness_accounts)
    (get_witness_count)
+   (create_witness_pq)
+   (update_witness_pq)
 
    // Committee members
    (get_committee_members)

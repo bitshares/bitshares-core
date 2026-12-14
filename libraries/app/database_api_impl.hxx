@@ -164,6 +164,14 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       map<string, witness_id_type, std::less<>> lookup_witness_accounts(
             const string& lower_bound_name, uint32_t limit )const;
       uint64_t get_witness_count()const;
+      signed_transaction create_witness_pq( const string& owner_account,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
+      signed_transaction update_witness_pq( const string& witness_name,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
 
       // Committee members
       vector<optional<committee_member_object>> get_committee_members(

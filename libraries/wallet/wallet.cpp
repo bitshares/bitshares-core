@@ -1413,9 +1413,9 @@ void wallet_api::lock()const
 void wallet_api::unlock( const string& password )const
 { try {
    FC_ASSERT(password.size() > 0);
-   // Entropy floor: 12 characters minimum (Spec §7.2 light tier)
-   FC_ASSERT( fc::entropy_meets_floor( password, 0 ),
-              "Password does not meet entropy floor (minimum 12 characters)" );
+   // Entropy floor: 60 bits for light tier (Spec §7.2 light tier minimum)
+   FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
+              "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
    // Derive key via Argon2id with account-bound salt
    // Use empty string for account if no accounts exist yet (new wallet)
    auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
@@ -1444,8 +1444,8 @@ void wallet_api::set_password( const string& password )const
 {
    if( !is_new() )
       FC_ASSERT( !is_locked(), "The wallet must be unlocked before the password can be set" );
-   FC_ASSERT( fc::entropy_meets_floor( password, 0 ),
-              "Password does not meet entropy floor (minimum 12 characters)" );
+   FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
+              "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
    // Derive key via Argon2id with account-bound salt
    // Use empty string for account if no accounts exist yet (new wallet)
    auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
