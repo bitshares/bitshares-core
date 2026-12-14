@@ -134,15 +134,15 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
       public_key_type unpacked_legacy = fc::raw::unpack<public_key_type>( packed_legacy );
       BOOST_CHECK( legacy_key == unpacked_legacy );
 
-      // Test ML-DSA-87 public key (tag 1) via pq_public_key_type
+      // Test ML-DSA-87 public key (tag 0) via pq_public_key_type
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
-      pq_public_key_type mldsa_key( 1, mldsa_data );
+      pq_public_key_type mldsa_key( 0, mldsa_data );
 
       // Raw serialization round-trip
       auto packed_mldsa = fc::raw::pack( mldsa_key );
       pq_public_key_type unpacked_mldsa = fc::raw::unpack<pq_public_key_type>( packed_mldsa );
       BOOST_CHECK( mldsa_key == unpacked_mldsa );
-      BOOST_CHECK( unpacked_mldsa._tag == 1 ); // tag 1
+      BOOST_CHECK( unpacked_mldsa._tag == 0 ); // tag 0
 
       // Test SLH-DSA public key (tag 2) via pq_public_key_type
       // Wire format: [tag][parameter-set byte][key bytes]
@@ -222,7 +222,10 @@ BOOST_AUTO_TEST_CASE( authority_variant_serialization_test )
 {
    try
    {
-      // Authority with mixed key types (legacy + ML-DSA)
+      // Authority with mixed key types (legacy + ML-DSA). Canonical fields are
+      // serialized only in current PQ format; legacy format reads the
+      // weight_threshold_legacy / *_legacy fields instead.
+      fc::raw::scoped_pq_format current_scope( fc::raw::pq_format::current );
       authority auth;
       auth.set_weight_threshold(1);
 
