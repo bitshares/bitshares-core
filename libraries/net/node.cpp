@@ -65,6 +65,7 @@
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/sha384.hpp>
+#include <fc/crypto/hmac.hpp>
 #include <fc/crypto/hybrid.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/network/resolve.hpp>
@@ -73,6 +74,7 @@
 #include <graphene/net/peer_database.hpp>
 #include <graphene/net/peer_connection.hpp>
 #include <graphene/net/stcp_socket.hpp>
+#include <graphene/net/core_messages.hpp>
 #include <graphene/net/config.hpp>
 #include <graphene/net/exceptions.hpp>
 
@@ -2224,6 +2226,18 @@ namespace graphene { namespace net { namespace detail {
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
             originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
+
+            // Send PQ key confirmation: HMAC-SHA-256(pq_session_secret, "confirm")
+            fc::hmac_sha256 hmac;
+            std::string confirm_str = "confirm";
+            fc::sha256 hmac_result = hmac.digest(
+                reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
+                confirm_str.c_str(), confirm_str.size() );
+            std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
+            pq_key_confirmation_message confirm_msg;
+            confirm_msg.confirmation = confirm_data;
+            originating_peer->send_message( confirm_msg );
+
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer}",
                   ("peer", originating_peer->get_remote_endpoint()) );
          }
@@ -2361,6 +2375,18 @@ namespace graphene { namespace net { namespace detail {
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
             originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
+
+            // Send PQ key confirmation: HMAC-SHA-256(pq_session_secret, "confirm")
+            fc::hmac_sha256 hmac;
+            std::string confirm_str = "confirm";
+            fc::sha256 hmac_result = hmac.digest(
+                reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
+                confirm_str.c_str(), confirm_str.size() );
+            std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
+            pq_key_confirmation_message confirm_msg;
+            confirm_msg.confirmation = confirm_data;
+            originating_peer->send_message( confirm_msg );
+
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (responder side)",
                   ("peer", originating_peer->get_remote_endpoint()) );
          }

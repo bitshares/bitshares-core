@@ -24,7 +24,10 @@
 #pragma once
 #include <fc/network/tcp_socket.hpp>
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <array>
+#include <cstdint>
 
 namespace graphene { namespace net {
 
@@ -58,9 +61,17 @@ class stcp_socket : public virtual fc::iostream
     fc::sha512       get_shared_secret() const { return _shared_secret; }
 
     /// Rekey the socket with a PQ-derived session secret (32 bytes).
-    /// Replaces the current AES-256-GCM keys with keys derived from the
+    /// Replaces the current AES-256-CBC keys with AES-256-GCM keys derived from the
     /// PQ session secret established by the bidirectional KEM handshake.
+    /// After rekey, all records are encrypted with AES-256-GCM using per-record
+    /// nonces derived from an incrementing counter.
     void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+
+    /// Returns true if the socket has been rekeyed with a PQ session secret.
+    bool has_pq_session_secret() const { return _using_pq_gcm; }
+
+    /// Returns the PQ session secret (for key confirmation HMAC verification).
+    const std::array<unsigned char, 32>& get_pq_session_secret() const { return _pq_gcm_key; }
   private:
     void do_key_exchange();
 
@@ -75,6 +86,11 @@ class stcp_socket : public virtual fc::iostream
     bool _read_buffer_in_use;
     bool _write_buffer_in_use;
 #endif
+    // PQ AES-256-GCM record layer (active after rekey_with_pq_secret).
+    std::array<unsigned char, 32> _pq_gcm_key;
+    uint64_t                      _send_nonce_counter = 0;
+    uint64_t                      _recv_nonce_counter = 0;
+    bool                          _using_pq_gcm = false;
 };
 
 typedef std::shared_ptr<stcp_socket> stcp_socket_ptr;

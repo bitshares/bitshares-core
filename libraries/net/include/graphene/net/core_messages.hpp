@@ -88,6 +88,7 @@ namespace graphene { namespace net {
     check_firewall_reply_message_type            = 5015,
     get_current_connections_request_message_type = 5016,
     get_current_connections_reply_message_type   = 5017,
+    pq_key_confirmation_message_type             = 5098,
     core_message_type_last                       = 5099
   };
 
@@ -286,6 +287,18 @@ namespace graphene { namespace net {
     fc::optional< std::string > pq_kem_ct_to_responder;
 
     address_request_message() {}
+  };
+
+  struct pq_key_confirmation_message
+  {
+    static const core_message_type_enum type;
+
+    // BTS-PQ-1 Task 3.2: key confirmation after bidirectional KEM handshake.
+    // Payload = HMAC-SHA-256(pq_session_secret, "confirm"), proves both peers
+    // derived the same PQ session secret.
+    std::vector<char> confirmation;
+
+    pq_key_confirmation_message() {}
   };
 
   enum class peer_connection_direction { unknown, inbound, outbound };
@@ -497,6 +510,7 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::hello_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::connection_accepted_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::connection_rejected_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_request_message )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::pq_key_confirmation_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_info )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::closing_connection_message )

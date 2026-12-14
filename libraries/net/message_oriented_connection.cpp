@@ -27,10 +27,12 @@
 #include <fc/thread/future.hpp>
 #include <fc/log/logger.hpp>
 #include <fc/io/enum_type.hpp>
+#include <fc/crypto/hmac.hpp>
 
 #include <graphene/net/message_oriented_connection.hpp>
 #include <graphene/net/stcp_socket.hpp>
 #include <graphene/net/config.hpp>
+#include <graphene/net/core_messages.hpp>
 
 #include <atomic>
 
@@ -257,8 +259,36 @@ namespace graphene { namespace net {
 
           try
           {
-            // message handling errors are warnings...
-            _delegate->on_message(_self, m);
+            // Handle PQ key confirmation message locally (don't forward to delegate)
+            if( m.msg_type.value() == static_cast<uint32_t>(pq_key_confirmation_message_type) )
+            {
+              try
+              {
+                const auto& confirm_msg = m.as<pq_key_confirmation_message>();
+                if( _sock.has_pq_session_secret() )
+                {
+                  fc::hmac_sha256 hmac;
+                  std::string confirm_str = "confirm";
+                  fc::sha256 hmac_result = hmac.digest(
+                      reinterpret_cast<const char*>(_sock.get_pq_session_secret().data()), 32,
+                      confirm_str.c_str(), confirm_str.size() );
+                  std::vector<char> expected( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
+                  if( confirm_msg.confirmation == expected )
+                    ilog( "PQ key confirmation verified" );
+                  else
+                    wlog( "PQ key confirmation mismatch" );
+                }
+              }
+              catch( const fc::exception& e )
+              {
+                wlog( "Failed to process PQ key confirmation: ${e}", ("e", e.to_detail_string()) );
+              }
+            }
+            else
+            {
+              // message handling errors are warnings...
+              _delegate->on_message(_self, m);
+            }
           }
           /// Dedicated catches needed to distinguish from general fc::exception
           catch ( const fc::canceled_exception& e ) { throw; }
@@ -342,18 +372,32 @@ namespace graphene { namespace net {
         size_t size_of_message_and_header = sizeof(message_header) + message_to_send.size.value();
         if( message_to_send.size.value() > MAX_MESSAGE_SIZE )
            elog("Trying to send a message larger than MAX_MESSAGE_SIZE. This probably won't work...");
-        //pad the message we send to a multiple of 16 bytes
-        size_t size_with_padding = 16 * ((size_of_message_and_header + 15) / 16);
-        std::vector<char> padded_message( size_with_padding );
 
-        memcpy( padded_message.data(), (const char*)&message_to_send, sizeof(message_header) );
-        memcpy( padded_message.data() + sizeof(message_header), message_to_send.data.data(),
-                message_to_send.size.value() );
-        char* padding_space = padded_message.data() + sizeof(message_header) + message_to_send.size.value();
-        memset(padding_space, 0, size_with_padding - size_of_message_and_header);
-        _sock.write( padded_message.data(), size_with_padding );
-        _sock.flush();
-        _bytes_sent += size_with_padding;
+        if( _sock.has_pq_session_secret() )
+        {
+          std::vector<char> plaintext( size_of_message_and_header );
+          memcpy( plaintext.data(), (const char*)&message_to_send, sizeof(message_header) );
+          memcpy( plaintext.data() + sizeof(message_header), message_to_send.data.data(),
+                  message_to_send.size.value() );
+          _sock.writesome( plaintext.data(), plaintext.size() );
+          _sock.flush();
+          _bytes_sent += plaintext.size();
+        }
+        else
+        {
+          //pad the message we send to a multiple of 16 bytes
+          size_t size_with_padding = 16 * ((size_of_message_and_header + 15) / 16);
+          std::vector<char> padded_message( size_with_padding );
+
+          memcpy( padded_message.data(), (const char*)&message_to_send, sizeof(message_header) );
+          memcpy( padded_message.data() + sizeof(message_header), message_to_send.data.data(),
+                  message_to_send.size.value() );
+          char* padding_space = padded_message.data() + sizeof(message_header) + message_to_send.size.value();
+          memset(padding_space, 0, size_with_padding - size_of_message_and_header);
+          _sock.write( padded_message.data(), size_with_padding );
+          _sock.flush();
+          _bytes_sent += size_with_padding;
+        }
         _last_message_sent_time = fc::time_point::now();
       } FC_RETHROW_EXCEPTIONS( warn, "unable to send message" )
     }

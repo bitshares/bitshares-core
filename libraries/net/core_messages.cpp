@@ -49,6 +49,7 @@ namespace graphene { namespace net {
   const core_message_type_enum check_firewall_reply_message::type            = core_message_type_enum::check_firewall_reply_message_type;
   const core_message_type_enum get_current_connections_request_message::type = core_message_type_enum::get_current_connections_request_message_type;
   const core_message_type_enum get_current_connections_reply_message::type   = core_message_type_enum::get_current_connections_reply_message_type;
+  const core_message_type_enum pq_key_confirmation_message::type             = core_message_type_enum::pq_key_confirmation_message_type;
 
 } } // graphene::net
 
@@ -96,6 +97,8 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_rejected_message, BOOS
                                                    (reason_string))
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_request_message, BOOST_PP_SEQ_NIL,
                                                    (pq_kem_ct_to_responder) )
+FC_REFLECT_DERIVED( graphene::net::pq_key_confirmation_message, BOOST_PP_SEQ_NIL,
+                                                   (confirmation) )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_info, BOOST_PP_SEQ_NIL,
                                     (remote_endpoint)
                                     (last_seen_time)
@@ -149,6 +152,7 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::hello_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::connection_accepted_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::connection_rejected_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::address_request_message )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::pq_key_confirmation_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::address_info )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::address_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::closing_connection_message )
