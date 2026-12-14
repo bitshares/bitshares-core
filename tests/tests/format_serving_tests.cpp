@@ -54,12 +54,22 @@ BOOST_AUTO_TEST_CASE( maintenance_promotion_stamps_the_activation_height )
 
    generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
 
+   const uint32_t maintenance_block = db.head_block_num();
    const uint32_t activation =
       db.get_global_properties().parameters.get_pq_activation_block_num();
    BOOST_REQUIRE( activation != 0 );
-   BOOST_CHECK( activation <= db.head_block_num() );
+
+   // The block that promoted the latch was produced and stored under legacy, so
+   // the activation height is the block after it.
+   BOOST_CHECK_EQUAL( activation, maintenance_block + 1 );
+   BOOST_CHECK( db.serialization_format_for_block( maintenance_block ) == fc::raw::pq_format::legacy );
    BOOST_CHECK( db.serialization_format_for_block( activation ) == fc::raw::pq_format::current );
-   BOOST_CHECK( db.serialization_format_for_block( activation - 1 ) == fc::raw::pq_format::legacy );
+
+   // The maintenance block must still round-trip: its stored bytes are legacy
+   // even though chain state now says the next block is current.
+   optional<signed_block> fetched = db.fetch_block_by_number( maintenance_block );
+   BOOST_REQUIRE( fetched.valid() );
+   BOOST_CHECK( fetched->id() == db.get_block_id_for_num( maintenance_block ) );
 }
 
 BOOST_AUTO_TEST_CASE( post_activation_block_survives_storage_round_trip )

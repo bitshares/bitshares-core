@@ -1515,13 +1515,15 @@ void database::perform_chain_maintenance( const signed_block& next_block )
       {
          p.parameters = std::move(*p.pending_parameters);
          p.pending_parameters.reset();
-         // Stamp the block at which the one-way PQ serialization latch becomes
-         // effective. Serving and storage use this height to pick the wire
-         // format per block; without it a node cannot tell legacy blocks from
+         // Stamp the first block produced under the one-way PQ serialization
+         // latch. This block (next_block) was generated and stored under the
+         // previous parameters, so the first current-format block is the next
+         // one. Serving and storage use this height to pick the wire format per
+         // block; without it a node cannot tell legacy blocks from
          // current-format blocks after activation.
          if( p.parameters.get_pq_serialization_active() &&
              p.parameters.get_pq_activation_block_num() == 0 )
-            p.parameters.extensions.value.pq_activation_block_num = next_block.block_num();
+            p.parameters.extensions.value.pq_activation_block_num = next_block.block_num() + 1;
       }
    });
 
