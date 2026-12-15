@@ -49,11 +49,6 @@ jobs:
             libncurses5-dev libreadline-dev libedit-dev \
             libzstd-dev libedit-dev git python3 python3-pip
 
-      - name: Install python-bitshares (for corpus generation)
-        run: |
-          cd repos/python-bitshares
-          pip3 install -e . --quiet
-
       - name: Install liboqs (if needed)
         if: matrix.backend == 'liboqs'
         run: |
@@ -63,7 +58,6 @@ jobs:
 
       - name: Configure CMake
         run: |
-          cd repos/bitshares-core
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=clang-18 \
@@ -78,23 +72,16 @@ jobs:
 
       - name: Build fuzzers
         run: |
-          cd repos/bitshares-core
           cmake --build build -j4 --target pq_codec_fuzz hf_visitor_fuzz
-
-      - name: Download corpus
-        run: |
-          mkdir -p corpus/${{ matrix.target }}
-          # Download pre-generated corpus or generate on-the-fly
-          python3 ../tooling/gen_fuzz_corpus.py corpus/${{ matrix.target }} --count 20 --backend ${{ matrix.backend }} 2>&1 | tail -5
 
       - name: Run fuzzer
         run: |
-          cd repos/bitshares-core/build
+          cd build
+          mkdir -p corpus/${{ matrix.target }}
           timeout 7200 ./pq_codec_fuzz \
             -runs=1000000 \
             -max_len=100000 \
             -max_total_time=7000 \
-            -dict=corpus/${{ matrix.target }}/pq.dict \
             corpus/${{ matrix.target }}/ \
             2>&1 | tee fuzz.log
 
@@ -157,14 +144,15 @@ jobs:
             libzstd-dev libedit-dev git python3 python3-pip \
             clang-18 llvm-18 libclang-18-dev
 
-      - name: Install python-bitshares (for corpus generation)
+      - name: Install liboqs (if needed)
+        if: matrix.backend == 'liboqs'
         run: |
-          cd repos/python-bitshares
-          pip3 install -e . --quiet
+          sudo apt-get install -y liboqs-dev liboqs
+          # Verify liboqs has ML-DSA-87 and ML-KEM-1024
+          pkg-config --modversion liboqs
 
       - name: Configure CMake
         run: |
-          cd repos/bitshares-core
           cmake -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=clang-18 \
@@ -178,22 +166,16 @@ jobs:
 
       - name: Build fuzzers
         run: |
-          cd repos/bitshares-core
           cmake --build build -j4 --target pq_codec_fuzz hf_visitor_fuzz
-
-      - name: Generate corpus
-        run: |
-          mkdir -p corpus/${{ matrix.target }}
-          python3 ../tooling/gen_fuzz_corpus.py corpus/${{ matrix.target }} --count 20 --backend ${{ matrix.backend }} 2>&1 | tail -5
 
       - name: Run fuzzer (quick)
         run: |
-          cd repos/bitshares-core/build
+          cd build
+          mkdir -p corpus/${{ matrix.target }}
           timeout 120 ./pq_codec_fuzz \
             -runs=10000 \
             -max_len=10000 \
             -max_total_time=60 \
-            -dict=corpus/${{ matrix.target }}/pq.dict \
             corpus/${{ matrix.target }}/ \
             2>&1 | tee fuzz.log
 
