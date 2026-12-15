@@ -36,8 +36,6 @@
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 
-#include <openssl/evp.h>
-
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
@@ -588,18 +586,14 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
       std::vector<char> key_bytes = o.new_memo_key->data();
 
       // Compute SHA-384 fingerprint of the public key bytes.
-      unsigned char md[ EVP_MAX_MD_SIZE ];
-      unsigned int  md_len = 0;
-      EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-      EVP_DigestInit_ex( ctx, EVP_sha384(), nullptr );
-      EVP_DigestUpdate( ctx, key_bytes.data(), key_bytes.size() );
-      EVP_DigestFinal_ex( ctx, md, &md_len );
-      EVP_MD_CTX_free( ctx );
+      // Use fc::sha384::hash instead of OpenSSL EVP directly (R0-CE-02).
+      fc::sha384 fingerprint_hash = fc::sha384::hash(
+         key_bytes.data(), key_bytes.size() );
 
       std::stringstream ss;
       ss << std::hex << std::setfill( '0' );
-      for( unsigned int i = 0; i < md_len; ++i )
-         ss << std::setw( 2 ) << static_cast<unsigned>( md[i] );
+      for( unsigned int i = 0; i < fingerprint_hash.data_size(); ++i )
+         ss << std::setw( 2 ) << static_cast<unsigned>( fingerprint_hash.data()[i] );
       std::string fingerprint = ss.str();
 
       // Upsert registry object for this account.
@@ -688,8 +682,6 @@ void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitmen
 
 void_result recovery_commitment_evaluator::do_apply( const recovery_commitment_operation& o )
 { try {
-   database& d = db();
-
    // Create a recovery commitment object that will be tracked
    // The actual recovery resolution happens through the recovery_request_operation
    // or via the contest period expiry
