@@ -2222,6 +2222,9 @@ namespace graphene { namespace net { namespace detail {
                _node_configuration.pq_encapsulation_key->data(),
                responder_ek.data(),
                transcript_vec );
+            FC_ASSERT( session_key.size() == 32,
+                       "PQ session key must be exactly 32 bytes, got ${s}",
+                       ("s", session_key.size()) );
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
@@ -2371,6 +2374,9 @@ namespace graphene { namespace net { namespace detail {
                originating_peer->pq_peer_encapsulation_key,
                _node_configuration.pq_encapsulation_key->data(),
                transcript_vec );
+            FC_ASSERT( session_key.size() == 32,
+                       "PQ session key must be exactly 32 bytes, got ${s}",
+                       ("s", session_key.size()) );
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
