@@ -1,6 +1,7 @@
 // BTS-PQ-1 Post-Quantum hardfork
 // Defines the gate time for the PQ hard fork activation.
 // This is a dummy date until a hardfork date is scheduled via governance.
+// Must match PQ_HARDFORK_BTS_PQ_1_TIME_SEC in libraries/protocol/chain_parameters.cpp.
 #ifndef HARDFORK_BTS_PQ_1_TIME
 #define HARDFORK_BTS_PQ_1_TIME (fc::time_point_sec( 1924992000 )) // Jan 1 2031, midnight
 #define HARDFORK_BTS_PQ_1_PASSED(head_block_time) (head_block_time >= HARDFORK_BTS_PQ_1_TIME)

@@ -6,10 +6,11 @@
 namespace graphene { namespace protocol {
 
 namespace {
-   // PQ activation = HARDFORK_BTS_PQ_1_TIME (Jan 1 2030, 1893456000).
+   // PQ activation = HARDFORK_BTS_PQ_1_TIME (Jan 1 2031, 1924992000).
+   // Must match CORE_PQ_1.hf definition of HARDFORK_BTS_PQ_1_TIME.
    // Spec section 4.11: the authority deadline D must be no earlier than
    // activation plus two years; witnesses deschedule at activation plus six months.
-   static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1893456000u;
+   static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
    static constexpr uint32_t PQ_AUTHORITY_DEADLINE_MIN_SEC = PQ_HARDFORK_BTS_PQ_1_TIME_SEC + 2u * 365u * 86400u; // activation + 2 years
    static constexpr uint32_t PQ_WITNESS_DEADLINE_MIN_SEC   = PQ_HARDFORK_BTS_PQ_1_TIME_SEC + 182u * 86400u;        // activation + ~6 months
 }
