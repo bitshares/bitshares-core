@@ -532,7 +532,7 @@ namespace graphene { namespace wallet { namespace detail {
          {
             elog( "Caught exception while broadcasting tx ${id}:  ${e}",
                   ("id", tx.id().str())("e", e.to_detail_string()) );
-            FC_THROW( "Caught exception while broadcasting tx" );
+            throw;
          }
       }
 
