@@ -444,8 +444,11 @@ namespace graphene { namespace wallet { namespace detail {
       // 5. Sign the message deterministically (RFC 6979)
       fc::ecc::compact_signature sig = sk.sign_compact( fc::sha256::hash( CANARY_MESSAGE.c_str(), CANARY_MESSAGE.size() ) );
 
-      // 6. Compare with published signature
-      string computed_sig_hex = fc::to_hex( (const char*)sig.data(), sig.size() );
+      // 6. Compare with published signature.
+      // compact_signature is 65 bytes: [1-byte header][32-byte r][32-byte s].
+      // CANARY_SIGNATURE_HEX is 64-byte r||s (no header byte). Compare only
+      // the first 64 bytes (r||s), skipping the header byte at offset 0.
+      string computed_sig_hex = fc::to_hex( (const char*)sig.data() + 1, 64 );
       return computed_sig_hex == CANARY_SIGNATURE_HEX;
    }
 
