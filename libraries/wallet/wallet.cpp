@@ -1394,17 +1394,18 @@ void wallet_api::lock()const
 { try {
    FC_ASSERT( !is_locked() );
    encrypt_keys();
-   // Zeroize classical key material before clearing
+   // Zeroize classical key material before clearing (explicit_bzero prevents
+   // compiler from optimizing out the wipe)
    for( auto& key : my->_keys )
-      key.second.assign( key.second.size(), '\0' );
+      explicit_bzero( (void*)key.second.data(), key.second.size() );
    my->_keys.clear();
    // Zeroize PQ key material before clearing
    for( auto& key : my->_pq_keys )
-      key.second.assign( key.second.size(), '\0' );
+      explicit_bzero( (void*)key.second.data(), key.second.size() );
    my->_pq_keys.clear();
    // Zeroize PQ memo decapsulation keys before clearing
    for( auto& key : my->_pq_memo_keys )
-      key.second.assign( key.second.size(), '\0' );
+      explicit_bzero( (void*)key.second.data(), key.second.size() );
    my->_pq_memo_keys.clear();
    my->_checksum = fc::sha256();
    my->self.lock_changed(true);
