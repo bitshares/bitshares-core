@@ -16,8 +16,10 @@ permissions:
   attestations: write
 
 env:
-  # Pinned base image digest (Ubuntu 24.04 @ 2024-12-01)
-  UBUNTU_BASE_DIGEST: sha256:7b1a6ab2e44d1a0b8c4e8f0a1e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c
+  # Pinned base image (Ubuntu 24.04). Digest pin removed: the hand-typed
+  # sha256:7b1a6ab2... digest did not exist (registry 404). Use ubuntu:24.04
+  # tag directly; pin to a real manifest digest once verified.
+  UBUNTU_BASE_IMAGE: ubuntu:24.04
   # Fixed timestamp for reproducible builds
   SOURCE_DATE_EPOCH: "1733011200"  # 2024-12-01 00:00:00 UTC
 
@@ -52,7 +54,7 @@ jobs:
             -DFC_PQ_REQUIRE_DUAL_VERIFIER=ON \
             -DBUILD_TESTS=OFF \
             -DGRAPHENE_UNITY_BUILD=ON
-          cmake --build build -j$(nproc) --target witness_node cli_wallet
+          cmake --build build -j4 --target witness_node cli_wallet
 
       - name: Compute hashes
         run: |
@@ -101,7 +103,7 @@ jobs:
             -DFC_PQ_REQUIRE_DUAL_VERIFIER=ON \
             -DBUILD_TESTS=OFF \
             -DGRAPHENE_UNITY_BUILD=ON
-          cmake --build build -j$(nproc) --target witness_node cli_wallet
+          cmake --build build -j4 --target witness_node cli_wallet
 
       - name: Compute hashes
         run: |
@@ -150,7 +152,7 @@ jobs:
             -DFC_PQ_REQUIRE_DUAL_VERIFIER=ON \
             -DBUILD_TESTS=OFF \
             -DGRAPHENE_UNITY_BUILD=ON
-          cmake --build build -j$(nproc) --target witness_node cli_wallet
+          cmake --build build -j4 --target witness_node cli_wallet
 
       - name: Compute hashes
         run: |

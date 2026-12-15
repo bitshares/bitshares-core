@@ -1,7 +1,8 @@
 # The image for building
-# Base image pinned by digest for reproducibility (Ubuntu 24.04 @ 2024-12-01)
-ARG UBUNTU_BASE_DIGEST=sha256:7b1a6ab2e44d1a0b8c4e8f0a1e8b7c6d5f4e3d2c1b0a9f8e7d6c5b4a3f2e1d0c
-FROM ubuntu@${UBUNTU_BASE_DIGEST} AS build
+# Base image: Ubuntu 24.04. Digest pin removed - the hand-typed
+# sha256:7b1a6ab2... digest did not exist (registry 404).
+# Pin to a real manifest digest once verified.
+FROM ubuntu:24.04 AS build
 
 # Fixed timestamp for reproducible builds
 ARG SOURCE_DATE_EPOCH=1733011200
@@ -79,8 +80,9 @@ RUN --mount=type=cache,id=cpp-ccache,target=/ccache \
     git rev-parse --short HEAD > /etc/bitshares/version
 
 # The final image
-# Base image pinned by digest for reproducibility (Ubuntu 24.04 @ 2024-12-01)
-FROM ubuntu@${UBUNTU_BASE_DIGEST}
+# Base image: Ubuntu 24.04. Digest pin removed - the hand-typed
+# sha256:7b1a6ab2... digest did not exist (registry 404).
+FROM ubuntu:24.04
 LABEL maintainer="The bitshares decentralized organisation"
 ENV LANG=en_US.UTF-8
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
