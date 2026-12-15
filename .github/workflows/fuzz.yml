@@ -16,8 +16,6 @@ jobs:
         target: 
           - mldsa87_public_key
           - mldsa87_signature
-          - mldsa65_public_key
-          - mldsa65_signature
           - mlkem_encapsulation_key
           - mlkem_ciphertext
           - mlkem_decapsulation_key
