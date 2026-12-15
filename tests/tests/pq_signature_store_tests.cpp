@@ -50,7 +50,7 @@ static void expect_sig_exception( Fn fn )
 
 BOOST_AUTO_TEST_CASE( valid_ml_dsa_87_accepted )
 {
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x01, 4627 ) );
    BOOST_CHECK_EQUAL( store.size(), 1u );
    BOOST_CHECK_EQUAL( store.total_bytes(), 1u + 32u + 4627u );
@@ -84,18 +84,19 @@ BOOST_AUTO_TEST_CASE( long_payload_rejected )
 BOOST_AUTO_TEST_CASE( tag1_and_tag3_exact_length )
 {
    pq_signature_store store;
-   store.add( make_sig( 1, 0x06, 3309 ) );
+   // Tag 1 (ML-DSA-65) is reserved per Independent algorithm guard;
+   // it must be rejected, not accepted.
+   expect_sig_exception<pq_signature_invalid_tag>( [&]{ store.add( make_sig( 1, 0x06, 3309 ) ); } );
+   // Tag 3 (hybrid) is valid at exact length.
    store.add( make_sig( 3, 0x07, 4692 ) );
-   BOOST_CHECK_EQUAL( store.size(), 2u );
-   expect_sig_exception<pq_signature_over_length>( [&]{ store.add( make_sig( 1, 0x08, 3308 ) ); } );
-   expect_sig_exception<pq_signature_over_length>( [&]{ store.add( make_sig( 1, 0x09, 3310 ) ); } );
+   BOOST_CHECK_EQUAL( store.size(), 1u );
    expect_sig_exception<pq_signature_over_length>( [&]{ store.add( make_sig( 3, 0x0a, 4691 ) ); } );
    expect_sig_exception<pq_signature_over_length>( [&]{ store.add( make_sig( 3, 0x0b, 4693 ) ); } );
 }
 
 BOOST_AUTO_TEST_CASE( slh_dsa_parameter_sets )
 {
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 2, 0x11, 7856, 0x03 ) );
    store.add( make_sig( 2, 0x12, 29792, 0x07 ) );
    store.add( make_sig( 2, 0x13, 7856, 0x03 ) );
@@ -112,7 +113,7 @@ BOOST_AUTO_TEST_CASE( slh_dsa_parameter_sets )
 
 BOOST_AUTO_TEST_CASE( duplicate_key_ref_rejected )
 {
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x05, 4627 ) );
    expect_sig_exception<pq_signature_duplicate_key_ref>( [&]{ store.add( make_sig( 0, 0x05, 4627 ) ); } );
    BOOST_CHECK_EQUAL( store.size(), 1u );
@@ -120,7 +121,7 @@ BOOST_AUTO_TEST_CASE( duplicate_key_ref_rejected )
 
 BOOST_AUTO_TEST_CASE( duplicate_key_ref_is_tag_independent )
 {
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x71, 4627 ) );
    expect_sig_exception<pq_signature_duplicate_key_ref>( [&]{ store.add( make_sig( 1, 0x71, 3309 ) ); } );
    BOOST_CHECK_EQUAL( store.size(), 1u );
@@ -128,7 +129,7 @@ BOOST_AUTO_TEST_CASE( duplicate_key_ref_is_tag_independent )
 
 BOOST_AUTO_TEST_CASE( rejected_add_does_not_block_a_valid_one )
 {
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    expect_sig_exception<pq_signature_over_length>( [&]{ store.add( make_sig( 0, 0x81, 4626 ) ); } );
    store.add( make_sig( 0, 0x82, 4627 ) );
    BOOST_CHECK_EQUAL( store.size(), 1u );
@@ -164,21 +165,21 @@ BOOST_AUTO_TEST_CASE( byte_budget_equality_is_accepted )
    expect_sig_exception<pq_signature_byte_budget_exceeded>( [&]{ store.add( make_sig( 0, 0x33, 4627 ) ); } );
 }
 
-BOOST_AUTO_TEST_CASE( zero_byte_budget_means_unlimited )
+BOOST_AUTO_TEST_CASE( zero_byte_budget_rejects_all )
 {
-   // chain_parameters documents a zero maximum_signature_data_size as "no
-   // per-block signature-byte budget enforced", and db_block constructs the
-   // store from that getter. A zero budget must therefore accept signatures.
+   // A zero maximum_signature_data_size means no PQ signature bytes are
+   // allowed (the chain param is unset/zero). Only an explicit non-zero
+   // budget permits PQ signatures.
    pq_signature_store store( 10000, 0 );
-   store.add( make_sig( 0, 0x91, 4627 ) );
-   store.add( make_sig( 1, 0x92, 3309 ) );
-   BOOST_CHECK_EQUAL( store.size(), 2u );
-   BOOST_CHECK_EQUAL( store.total_bytes(), (1u + 32u + 4627u) + (1u + 32u + 3309u) );
+   expect_sig_exception<pq_signature_byte_budget_exceeded>( [&]{ store.add( make_sig( 0, 0x91, 4627 ) ); } );
+   expect_sig_exception<pq_signature_byte_budget_exceeded>( [&]{ store.add( make_sig( 1, 0x92, 3309 ) ); } );
+   BOOST_CHECK_EQUAL( store.size(), 0u );
+   BOOST_CHECK_EQUAL( store.total_bytes(), 0u );
 }
 
 BOOST_AUTO_TEST_CASE( accessors_stable )
 {
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x41, 4627 ) );
    store.add( make_sig( 1, 0x42, 3309 ) );
    store.add( make_sig( 3, 0x43, 4692 ) );
@@ -268,7 +269,7 @@ BOOST_AUTO_TEST_CASE( empty_signature_round_trip )
    pq_signature_type absent( fc::raw::PQ_SIGNATURE_ABSENT_TAG, key_ref, {} );
    BOOST_CHECK( absent.sig().empty() );
 
-   pq_signature_store store;
+   pq_signature_store store( 10000, 1000000 );
    store.add( absent );
    BOOST_CHECK_EQUAL( store.size(), 1u );
    BOOST_CHECK_EQUAL( store.total_bytes(), 1u + 32u );   // tag + key_ref, no sig

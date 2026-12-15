@@ -662,15 +662,12 @@ void_result recovery_commitment_evaluator::do_apply( const recovery_commitment_o
    // For now, we just validate and notify. The commitment hash is stored
    // in the operation itself and can be referenced by the recovery process.
 
-   // Notify the account object that a recovery commitment exists
+   // Notify the account object that a recovery commitment exists.
    // (In a full implementation, this would create a recovery_commitment_object
-   //  with the commitment hash, expiration, and guardian approvals)
-
-   d.modify( o.account(d), [&]( account_object& a ) {
-      // The protected profile already tracks recovery state.
-      // Here we could add a recovery_commitment field to account_options.
-      // For BTS-PQ-1, we emit the notification.
-   });
+   //  with the commitment hash, expiration, and guardian approvals.)
+   // BTS-PQ-1: no account_options change yet; the commitment hash lives in
+   // the operation itself and is referenced by the recovery process.
+   // No-op modify removed to avoid a dead undo record.
 
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to apply recovery commitment for '${a}'", ("a",o.account) ) }
