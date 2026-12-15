@@ -279,6 +279,41 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
 
    acnt = &o.account(d);
 
+    // BTS-PQ-1: Prevent undoing PQ migration. Once an account has PQ keys,
+    // a classical-only replacement is not permitted before sunset — this
+    // would strand PQ-only authority and defeat the migration.
+    // (R2-HF-10)
+    if( d.is_pq_serialization_active() || d.get_global_properties().parameters.get_pq_emergency_sunset() )
+    {
+       if( o.owner && acnt->owner.pq_key_auths.value.valid() &&
+           !acnt->owner.pq_key_auths.value.empty() &&
+           o.owner->pq_key_auths.value.valid() &&
+           o.owner->pq_key_auths.value.empty() )
+          FC_THROW_EXCEPTION( fc::exception,
+                              "Cannot remove all PQ keys from owner authority "
+                              "for account '${a}' — PQ migration is irreversible "
+                              "before sunset.",
+                              ("a", acnt->name) );
+
+       if( o.active && acnt->active.pq_key_auths.value.valid() &&
+           !acnt->active.pq_key_auths.value.empty() &&
+           o.active->pq_key_auths.value.valid() &&
+           o.active->pq_key_auths.value.empty() )
+          FC_THROW_EXCEPTION( fc::exception,
+                              "Cannot remove all PQ keys from active authority "
+                              "for account '${a}' — PQ migration is irreversible "
+                              "before sunset.",
+                              ("a", acnt->name) );
+
+       if( o.new_options && acnt->options.pq_memo_key.value.valid() &&
+           acnt->options.pq_memo_key.value.valid() &&
+           !o.new_options->pq_memo_key.value.valid() )
+          FC_THROW_EXCEPTION( fc::exception,
+                              "Cannot remove PQ memo key for account '${a}' "
+                              "before sunset.",
+                              ("a", acnt->name) );
+    }
+
    // BTS-PQ-1: Protected Profile owner-change delay (BSIP-150, Fork 2).
    // When pq_protected_profile_active is set and the account has a
    // protected profile, owner authority changes cannot take effect
