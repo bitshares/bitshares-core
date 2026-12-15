@@ -241,16 +241,15 @@ message(STATUS "Boost version: ${Boost_VERSION} (floor 1.83 for BTS-PQ-1)")
 
 # ---------------------------------------------------------------------------
 # FC_PQ_IMPL: post-quantum crypto backend selection (BTS-PQ-1 WP-C0, step 5)
-#   liboqs   - liboqs (CONSTANT-TIME, production default for consensus)
-#   openssl  - OpenSSL 3.5 native ML-KEM/ML-DSA (fallback/compatibility)
+#   openssl  - OpenSSL 3.5 native ML-KEM/ML-DSA (default for consensus)
+#   liboqs   - liboqs (agility/interop only; secondary backend for dual verification)
 #   aws-lc   - AWS-LC (FIPS 3.1 CMVP-validated ML-KEM; FIPS 4.x ML-DSA)
 # ---------------------------------------------------------------------------
-# SECURITY: liboqs is the default because it provides verified constant-time
-# implementations for ML-DSA-87 and ML-KEM-1024, which is required for
-# side-channel resistance in consensus-critical paths. OpenSSL is kept as
-# a fallback for compatibility. liboqs passes dudect timing tests (p > 0.01).
+# SECURITY: OpenSSL 3.5 is the default backend because it is the FIPS-aligned,
+# audited reference implementation for BTS-PQ-1. liboqs is the agility/interop
+# slot and secondary dual-verifier backend, not the production default (spec §8.3).
 # ---------------------------------------------------------------------------
-option(FC_PQ_IMPL "Post-quantum crypto backend: liboqs (default), openssl, or aws-lc" liboqs)
+option(FC_PQ_IMPL "Post-quantum crypto backend: openssl (default), liboqs, or aws-lc" openssl)
 set(FC_PQ_IMPL_VALUES openssl aws-lc liboqs)
 if(NOT FC_PQ_IMPL IN_LIST FC_PQ_IMPL_VALUES)
   message(FATAL_ERROR "FC_PQ_IMPL must be one of ${FC_PQ_IMPL_VALUES}, got '${FC_PQ_IMPL}'")
