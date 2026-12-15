@@ -276,7 +276,10 @@ namespace graphene { namespace net {
                   if( confirm_msg.confirmation == expected )
                     ilog( "PQ key confirmation verified" );
                   else
-                    wlog( "PQ key confirmation mismatch" );
+                  {
+                    wlog( "PQ key confirmation mismatch — closing connection" );
+                    _self->close_connection();
+                  }
                 }
               }
               catch( const fc::exception& e )
