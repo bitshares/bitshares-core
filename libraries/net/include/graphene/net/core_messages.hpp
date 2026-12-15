@@ -301,6 +301,8 @@ namespace graphene { namespace net {
     pq_key_confirmation_message() {}
   };
 
+  FC_REFLECT_TYPENAME( graphene::net::pq_key_confirmation_message )
+
   enum class peer_connection_direction { unknown, inbound, outbound };
   enum class firewalled_state { unknown, firewalled, not_firewalled };
 

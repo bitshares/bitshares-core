@@ -99,6 +99,7 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_request_message, BOOST_PP
                                                    (pq_kem_ct_to_responder) )
 FC_REFLECT_DERIVED( graphene::net::pq_key_confirmation_message, BOOST_PP_SEQ_NIL,
                                                    (confirmation) )
+FC_REFLECT_TYPENAME( graphene::net::pq_key_confirmation_message )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::address_info, BOOST_PP_SEQ_NIL,
                                     (remote_endpoint)
                                     (last_seen_time)
