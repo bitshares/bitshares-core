@@ -505,7 +505,19 @@ namespace graphene { namespace wallet { namespace detail {
       auto dyn_props = get_dynamic_global_properties();
       tx.set_reference_block( dyn_props.head_block_id );
       uint32_t expiration_time_offset = 0;
-      tx.set_expiration( dyn_props.time + fc::seconds(30 + expiration_time_offset) );
+
+      // BTS-PQ-1 / upstream: duplicate-transaction avoidance. If we have recently
+      // generated this exact transaction id, bump the expiration time by one second
+      // and regenerate to avoid submitting a duplicate transaction id.
+      auto tx_id = tx.id();
+      auto itr = _recently_generated_transactions.find( tx_id );
+      if ( itr != _recently_generated_transactions.end() )
+      {
+         expiration_time_offset = 1;
+         tx.set_expiration( dyn_props.time + fc::seconds( 30 + expiration_time_offset ) );
+         tx.set_reference_block( dyn_props.head_block_id );
+         tx_id = tx.id();
+      }
 
       for( const public_key_type& key : approving_key_set )
          tx.sign( get_private_key(key), _chain_id );
@@ -523,6 +535,20 @@ namespace graphene { namespace wallet { namespace detail {
             FC_THROW( "Caught exception while broadcasting tx" );
          }
       }
+
+      // Record the transaction id for duplicate-transaction avoidance
+      _recently_generated_transactions.insert(
+         recently_generated_transaction_record{
+            dyn_props.time,
+            tx_id
+         }
+      );
+
+      // Prune old entries (older than 5 minutes)
+      auto& time_index = _recently_generated_transactions.get<timestamp_index>();
+      auto cutoff = dyn_props.time - fc::seconds( 300 );
+      while ( !time_index.empty() && time_index.begin()->generation_time < cutoff )
+         time_index.erase( time_index.begin() );
 
       return tx;
    }
