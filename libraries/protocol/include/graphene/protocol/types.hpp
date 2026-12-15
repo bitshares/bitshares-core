@@ -172,6 +172,8 @@ struct public_key_type
    explicit operator std::string() const;
 
    uint8_t which() const { return 0; }  // Always tag 0 (legacy secp256k1)
+
+   static bool is_valid( const std::string& base58str, const std::string& prefix = GRAPHENE_ADDRESS_PREFIX );
 };
 
 inline bool operator == ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key == p2._key; }
