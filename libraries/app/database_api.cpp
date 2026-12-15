@@ -2781,11 +2781,9 @@ chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
    }
 
    // Also include witness and committee authorities if they differ
-   const auto& witness_idx = _db.get_index_type<witness_index>().indices().get<by_id>();
-   for( const auto& wit : witness_idx )
-   {
-      // Witness authority is just the signing key, not a full authority object
-   }
+   // Witness signing keys are not full authority objects and are not
+   // included in migration stats (they are tracked separately via
+   // witness pq_signing_key on the witness_object).
 
    return chain::get_pq_migration_stats( authorities );
 }
