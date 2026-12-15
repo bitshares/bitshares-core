@@ -10,9 +10,10 @@ The classical secp256k1/ECDSA signature scheme is deprecated and will be sunset 
 ## What Witnesses Must Do Before Upgrading
 
 ### 1. Generate PQ Signing Key (REQUIRED)
+
 ```bash
-# Build the release first (see Verification below)
-./build/programs/witness_node/witness_node --create-pq-key
+# Generate a PQ signing key using the PQ key generation tool
+# (create-pq-key CLI flag not yet available; use the PQ keygen utility)
 
 # Output example:
 # PQ Public Key:  BTSMLD7K4J2X9V8N3M5Q7W6E4R5T7Y8U9I0O1P2A3S4D5F6G7H8J9K0L
@@ -20,21 +21,25 @@ The classical secp256k1/ECDSA signature scheme is deprecated and will be sunset 
 ```
 
 ### 2. Update `config.ini`
+
 ```ini
 # REMOVE or comment out legacy witness-id:
 # witness-id = "1.6.123"
 
-# ADD PQ signing key:
+# PQ signing key — set this to your generated PQ public key (BTSMLD...)
+# Note: pq-signing-key config option is wired through the witness plugin;
+# verify it is accepted by your build before upgrading.
 pq-signing-key = BTSMLD7K4J2X9V8N3M5Q7W6E4R5T7Y8U9I0O1P2A3S4D5F6G7H8J9K0L
 ```
 
 ### 3. Register PQ Key On-Chain
+
 ```bash
 ./build/programs/cli_wallet/cli_wallet -u ws://localhost:8090
 
 # In wallet:
 >>> unlock "your-password"
->>> create_witness_pq "your-witness-account" "BTSMLD7K4J2X9V8N3M5Q7W6E4R5T7Y8U9I0O1P2A3S4D5F6G7H8J9K0L" true
+>>> create_witness_pq "your-witness-account" "https://your-witness-url" "BTSMLD7K4J2X9V8N3M5Q7W6E4R5T7Y8U9I0O1P2A3S4D5F6G7H8J9K0L" true
 ```
 
 ### 4. Verify Binary Integrity (MANDATORY)
@@ -81,11 +86,11 @@ See [Reproducible Builds Verification](docs/operations/reproducible-builds.md) f
 
 ## P2P Network Changes
 
-- **Bidirectional ML-KEM-1024 handshake** — Peers now exchange KEM ciphertexts both directions
+- **Bidirectional ML-KEM-1024 handshake** — Peers exchange KEM ciphertexts both directions
 - **AES-256-GCM session keys** — Derived from hybrid ECDH + ML-KEM shared secrets via HKDF-SHA-384
-- **Protocol version byte** — Message frames now include version (1=legacy, 2=PQ)
-- **Downgrade protection** — ML-DSA-87 transcript signatures prevent MITM downgrade
-- **Legacy peer compatibility** — Classical ECDH peers still work (no PQ rekey)
+- **Protocol version byte** — Message frames include version (1=legacy, 2=PQ)
+- **Downgrade protection** — Planned via ML-DSA-87 transcript signatures (not yet enforced in this release)
+- **Legacy peer compatibility** — Classical ECDH peers can still connect; PQ rekey only occurs between PQ-capable peers
 
 No configuration changes needed for P2P — it's automatic.
 
@@ -131,12 +136,12 @@ wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/wi
 sha256sum -c witness_node.sha256
 # Output: witness_node: OK
 
-# Cosign signature verification (optional)
-wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/verified-hashes.txt"
-wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/verified-hashes.txt.sig"
-wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/verified-hashes.txt.crt"
-cosign verify-blob --signature verified-hashes.txt.sig --certificate verified-hashes.txt.crt verified-hashes.txt
-sha256sum -c verified-hashes.txt
+# Cosign signature verification (future — pipeline not yet available)
+# wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/verified-hashes.txt"
+# wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/verified-hashes.txt.sig"
+# wget "https://github.com/bitshares/bitshares-core/releases/download/v2.0.0-PQ/verified-hashes.txt.crt"
+# cosign verify-blob --signature verified-hashes.txt.sig --certificate verified-hashes.txt.crt verified-hashes.txt
+# sha256sum -c verified-hashes.txt
 ```
 
 See [docs/operations/reproducible-builds.md](docs/operations/reproducible-builds.md) for full details.
@@ -181,7 +186,7 @@ See [docs/operations/reproducible-builds.md](docs/operations/reproducible-builds
 | 1. Verify binary | `sha256sum -c witness_node.sha256` | ☐ |
 | 2. Generate PQ key | `witness_node --create-pq-key` | ☐ |
 | 3. Update config.ini | Add `pq-signing-key` | ☐ |
-| 4. Register on-chain | `create_witness_pq "account" "BTSMLD..." true` | ☐ |
+| 4. Register on-chain | `create_witness_pq "account" "url" "BTSMLD..." true` | ☐ |
 | 5. Restart node | `systemctl restart bitshares-witness` | ☐ |
 | 6. Verify block production | Check logs for PQ signatures | ☐ |
 | 7. Monitor migration stats | `get_pq_migration_stats` | ☐ |
@@ -208,11 +213,11 @@ See [docs/operations/reproducible-builds.md](docs/operations/reproducible-builds
 - `witness_node.sha256` — SHA256 hash
 - `cli_wallet` — CLI wallet binary
 - `cli_wallet.sha256` — SHA256 hash
-- `verified-hashes.txt` — Cosign-signed hash manifest
-- `verified-hashes.txt.sig` — Cosign signature
-- `verified-hashes.txt.crt` — Cosign certificate
+- `verified-hashes.txt` — Cosign-signed hash manifest (future — pipeline not yet available)
+- `verified-hashes.txt.sig` — Cosign signature (future — pipeline not yet available)
+- `verified-hashes.txt.crt` — Cosign certificate (future — pipeline not yet available)
 - `sbom.cdx.json` — CycloneDX SBOM
-- `release_signatures/` — Dual LMS + ML-DSA signatures (when available)
+- `release_signatures/` — Dual LMS + ML-DSA signatures (future — not yet available)
 
 ---
 
