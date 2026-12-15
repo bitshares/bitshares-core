@@ -121,19 +121,21 @@ BOOST_AUTO_TEST_CASE( extension_serialization_test )
    }
 }
 
-BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
+BOOST_AUTO_TEST_CASE( public_key_type_legacy_wire_serialization_test )
 {
    try
    {
-      // Test legacy secp256k1 public key
+      // Test legacy secp256k1 public key (33-byte fixed size)
       fc::ecc::public_key_data legacy_key_data;
       memset( legacy_key_data.data(), 0x42, legacy_key_data.size() );
       public_key_type legacy_key( legacy_key_data );
+      BOOST_CHECK_EQUAL( legacy_key_data.size(), 33 );
 
       // Raw serialization round-trip
       auto packed_legacy = fc::raw::pack( legacy_key );
       public_key_type unpacked_legacy = fc::raw::unpack<public_key_type>( packed_legacy );
       BOOST_CHECK( legacy_key == unpacked_legacy );
+      BOOST_CHECK_EQUAL( packed_legacy.size(), 33 );
 
       // Test ML-DSA-87 public key (tag 0) via pq_public_key_type
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
@@ -189,19 +191,21 @@ BOOST_AUTO_TEST_CASE( public_key_type_variant_serialization_test )
    }
 }
 
-BOOST_AUTO_TEST_CASE( signature_type_variant_serialization_test )
+BOOST_AUTO_TEST_CASE( signature_type_legacy_wire_serialization_test )
 {
    try
    {
-      // Test compact signature (tag 0)
+      // Test compact signature (65-byte fixed size)
       fc::ecc::compact_signature compact_sig;
       memset( compact_sig.data(), 0x42, compact_sig.size() );
       signature_type legacy_sig( compact_sig );
+      BOOST_CHECK_EQUAL( compact_sig.size(), 65 );
 
       // Raw serialization round-trip
       auto packed_legacy = fc::raw::pack( legacy_sig );
       signature_type unpacked_legacy = fc::raw::unpack<signature_type>( packed_legacy );
       BOOST_CHECK( legacy_sig == unpacked_legacy );
+      BOOST_CHECK_EQUAL( packed_legacy.size(), 65 );
 
       // Test hybrid signature
       std::vector<char> hybrid_data( fc::HYBRID_SIGNATURE_SIZE, 0x43 );
@@ -219,7 +223,7 @@ BOOST_AUTO_TEST_CASE( signature_type_variant_serialization_test )
    }
 }
 
-BOOST_AUTO_TEST_CASE( authority_variant_serialization_test )
+BOOST_AUTO_TEST_CASE( authority_legacy_wire_serialization_test )
 {
    try
    {
