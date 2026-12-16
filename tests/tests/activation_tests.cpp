@@ -21,6 +21,10 @@
  * THE SOFTWARE.
  */
 
+// BTS-PQ-1 activation behaviour: the serialization latch, the time floor and
+// the emergency sunset override. See BSIP-147 (canonical encoding) and
+// BSIP-141 (confidential-op deprecation) for the rules under test.
+
 #include <boost/test/unit_test.hpp>
 
 #include <graphene/protocol/chain_parameters.hpp>
@@ -28,159 +32,105 @@
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/proposal.hpp>
 #include <graphene/chain/exceptions.hpp>
+#include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/proposal_object.hpp>
-#include "../common/database_fixture.hpp"
+#include <graphene/chain/global_property_object.hpp>
+#include "../common/pq_governance_fixture.hpp"
 
 using namespace graphene::chain;
 using namespace graphene::chain::test;
 
-BOOST_FIXTURE_TEST_SUITE( activation_tests, database_fixture )
+BOOST_FIXTURE_TEST_SUITE( activation_tests, pq_governance_fixture )
 
 // The pq_serialization_active chain parameter is a one-way latch: once true it
 // can never be cleared. committee_member_update_global_parameters_evaluator
-// enforces this in do_evaluate, but only when the operation runs as a proposed
-// transaction (_is_proposed_trx == true), i.e. through push_proposal.
+// enforces this in do_evaluate, and only for operations that run as part of a
+// proposal (push_proposal), which is what this test exercises.
 BOOST_AUTO_TEST_CASE( committee_cannot_clear_serialization_latch )
 {
-   // 1. Propose to set pq_serialization_active = true.
+   // 1. Propose pq_serialization_active = true.
+   chain_parameters params = db.get_global_properties().parameters;
+   params.extensions.value.pq_serialization_active = true;
+
    committee_member_update_global_parameters_operation set_true_op;
-   set_true_op.new_parameters = db.get_global_properties().parameters;
-   set_true_op.new_parameters.extensions.value.pq_serialization_active = true;
+   set_true_op.new_parameters = params;
+   const proposal_object& set_true_prop =
+      propose( set_true_op, GRAPHENE_TEMP_ACCOUNT, PQ_GOV_TIMEOUT, PQ_GOV_REVIEW_PERIOD );
+   approve_proposal( set_true_prop );
 
-   const proposal_object& set_true_proposal =
-      propose( set_true_op, GRAPHENE_TEMP_ACCOUNT, 300, 60 );
-
-   // Authorize the proposal with the committee and execute it directly so the
-   // inner operation runs with _is_proposed_trx == true.
-   {
-      proposal_update_operation puo;
-      puo.proposal = set_true_proposal.id;
-      puo.fee_paying_account = GRAPHENE_TEMP_ACCOUNT;
-      puo.active_approvals_to_add = {
-         get_account( "init0" ).get_id(),
-         get_account( "init1" ).get_id(),
-         get_account( "init2" ).get_id(),
-         get_account( "init3" ).get_id(),
-         get_account( "init4" ).get_id(),
-         get_account( "init5" ).get_id(),
-         get_account( "init6" ).get_id(),
-         get_account( "init7" ).get_id()
-      };
-      trx.operations.clear();
-      trx.operations.push_back( puo );
-      sign( trx, init_account_priv_key );
-      PUSH_TX( db, trx, ~0 );
-      trx.clear();
-   }
-
-   // Execute the proposal directly. The evaluator sets the latch to true.
-   db.push_proposal( set_true_proposal );
+   db.push_proposal( set_true_prop );
+   apply_pending_parameters();
    BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_serialization_active(), true );
+   BOOST_CHECK_EQUAL( db.is_pq_serialization_active(), true );
 
-   // 2. Propose to clear pq_serialization_active back to false.
+   // 2. Propose to clear the latch. Constructing the operation is legal; the
+   //    evaluator rejects it when the proposal executes.
+   chain_parameters params2 = db.get_global_properties().parameters;
+   params2.extensions.value.pq_serialization_active = false;
+
    committee_member_update_global_parameters_operation set_false_op;
-   set_false_op.new_parameters = db.get_global_properties().parameters;
-   set_false_op.new_parameters.extensions.value.pq_serialization_active = false;
+   set_false_op.new_parameters = params2;
+   const proposal_object& set_false_prop =
+      propose( set_false_op, GRAPHENE_TEMP_ACCOUNT, PQ_GOV_TIMEOUT, PQ_GOV_REVIEW_PERIOD );
+   approve_proposal( set_false_prop );
 
-   const proposal_object& set_false_proposal =
-      propose( set_false_op, GRAPHENE_TEMP_ACCOUNT, 300, 60 );
+   // 3. Clearing the latch must throw pq_serialization_latch.
+   BOOST_CHECK_THROW( db.push_proposal( set_false_prop ), pq_serialization_latch );
 
-   {
-      proposal_update_operation puo;
-      puo.proposal = set_false_proposal.id;
-      puo.fee_paying_account = GRAPHENE_TEMP_ACCOUNT;
-      puo.active_approvals_to_add = {
-         get_account( "init0" ).get_id(),
-         get_account( "init1" ).get_id(),
-         get_account( "init2" ).get_id(),
-         get_account( "init3" ).get_id(),
-         get_account( "init4" ).get_id(),
-         get_account( "init5" ).get_id(),
-         get_account( "init6" ).get_id(),
-         get_account( "init7" ).get_id()
-      };
-      trx.operations.clear();
-      trx.operations.push_back( puo );
-      sign( trx, init_account_priv_key );
-      PUSH_TX( db, trx, ~0 );
-      trx.clear();
-   }
-
-   // 3. Attempting to clear the latch must throw pq_serialization_latch.
-   BOOST_CHECK_THROW( db.push_proposal( set_false_proposal ), pq_serialization_latch );
-
-   // 4. The latch remains true.
+   // 4. The latch is still true and PQ serialization is still active.
    BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_serialization_active(), true );
+   BOOST_CHECK_EQUAL( db.is_pq_serialization_active(), true );
 }
 
-// Before the PQ activation floor, the chain serves legacy format. The
-// serialization latch has not been set, so pq_serialization_active is unset
-// and the chain stays in legacy format.
+// Before the PQ activation floor, with the latch unset and no sunset, the chain
+// serves legacy format.
 BOOST_AUTO_TEST_CASE( unset_parameter_before_floor_stays_legacy )
 {
-   // Set head block time before the PQ activation floor
-   generate_blocks( fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME - 1 ) );
    BOOST_CHECK( db.head_block_time() < HARDFORK_BTS_PQ_1_TIME );
-
-   // Before the floor, with the latch unset, chain serves legacy format
    BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_serialization_active(), false );
+   BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_emergency_sunset(), false );
    BOOST_CHECK_EQUAL( db.is_pq_serialization_active(), false );
+   BOOST_CHECK( db.serialization_format_for_block( db.head_block_num() + 1 )
+                == fc::raw::pq_format::legacy );
 }
 
-// Blocks served before the activation floor use legacy format. Even though
-// is_pq_serialization_active() falls back to the time floor, blocks generated
-// before HARDFORK_BTS_PQ_1_TIME are legacy.
+// A block produced before the floor, while the latch is unset, is legacy format.
 BOOST_AUTO_TEST_CASE( activation_window_block_serves_legacy_before_latch )
 {
-   // Set head block time before the PQ activation floor
-   generate_blocks( fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME - 1 ) );
-   BOOST_CHECK( db.head_block_time() < HARDFORK_BTS_PQ_1_TIME );
-
-   // Before the floor, PQ serialization is not active: blocks serve legacy format
    BOOST_CHECK_EQUAL( db.is_pq_serialization_active(), false );
 
-   // Generate a block at the pre-floor time; it must be legacy format
    generate_block();
-   BOOST_CHECK( db.head_block_time() <= HARDFORK_BTS_PQ_1_TIME );
+
+   BOOST_CHECK( db.head_block_time() < HARDFORK_BTS_PQ_1_TIME );
    BOOST_CHECK_EQUAL( db.is_pq_serialization_active(), false );
+   BOOST_CHECK( db.serialization_format_for_block( db.head_block_num() )
+                == fc::raw::pq_format::legacy );
 }
 
-// Emergency sunset explicitly forces PQ serialization active even when the
-// serialization latch has not been set. A mismatch between the sunset flag
-// and the latch is resolved in favor of PQ (explicit override).
+// Emergency sunset forces PQ serialization active even though the serialization
+// latch is unset. When the two disagree the chain resolves to PQ.
 BOOST_AUTO_TEST_CASE( mismatched_fingerprint_is_explicit )
 {
-   // pq_serialization_active latch is NOT set; emergency sunset IS set
+   chain_parameters params = db.get_global_properties().parameters;
+   params.extensions.value.pq_emergency_sunset = true;
+
    committee_member_update_global_parameters_operation op;
-   op.new_parameters = db.get_global_properties().parameters;
-   op.new_parameters.extensions.value.pq_emergency_sunset = true;
+   op.new_parameters = params;
    const proposal_object& proposal =
-      propose( op, GRAPHENE_TEMP_ACCOUNT, 300, 60 );
+      propose( op, GRAPHENE_TEMP_ACCOUNT, PQ_GOV_TIMEOUT, PQ_GOV_REVIEW_PERIOD );
+   approve_proposal( proposal );
 
-   {
-      proposal_update_operation puo;
-      puo.proposal = proposal.id;
-      puo.fee_paying_account = GRAPHENE_TEMP_ACCOUNT;
-      puo.active_approvals_to_add = {
-         get_account( "init0" ).get_id(), get_account( "init1" ).get_id(),
-         get_account( "init2" ).get_id(), get_account( "init3" ).get_id(),
-         get_account( "init4" ).get_id(), get_account( "init5" ).get_id(),
-         get_account( "init6" ).get_id(), get_account( "init7" ).get_id()
-      };
-      trx.operations.clear();
-      trx.operations.push_back( puo );
-      sign( trx, init_account_priv_key );
-      PUSH_TX( db, trx, ~0 );
-      trx.clear();
-   }
    db.push_proposal( proposal );
+   apply_pending_parameters();
 
-   // Emergency sunset forces PQ serialization active even though the latch
-   // is not set. This explicit override means a format mismatch (sunset on,
-   // latch off) is resolved to PQ.
    BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_emergency_sunset(), true );
    BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_serialization_active(), false );
    BOOST_CHECK_EQUAL( db.is_pq_serialization_active(), true );
+
+   // Blocks from this point must be served in the format they were produced in,
+   // and production uses PQ format because the sunset is active.
+   BOOST_CHECK( db.serialization_format_for_block( db.head_block_num() + 1 )
+                == fc::raw::pq_format::current );
 }
 
 BOOST_AUTO_TEST_SUITE_END()
