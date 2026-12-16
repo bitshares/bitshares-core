@@ -1147,17 +1147,20 @@ const witness_object& database::validate_block_header( uint32_t skip, const sign
 
    if( 0 == (skip&skip_witness_signature) )
    {
-      FC_ASSERT( next_block.validate_signee( static_cast<fc::ecc::public_key>(witness.signing_key) ) );
-
-      // Spec M.4: a witness registered with a PQ signing key must produce a valid
-      // ML-DSA-87 block signature. A classically signed block from a PQ-registered
-      // witness is rejected once PQ serialization is active.
+      // Arena R3-API-06: PQ-only witness path. When PQ serialization is active
+      // and the witness has a PQ signing key, the classical signature check is
+      // skipped (the PQ signature below is the authority). Otherwise, classical
+      // signature validation is required.
       if( witness.pq_signing_key.valid() && is_pq_serialization_active() )
       {
          FC_ASSERT( !next_block.witness_pq_signature.value.sig().empty(),
                     "PQ-registered witness produced a block without a PQ signature" );
          FC_ASSERT( next_block.validate_pq_signee( get_chain_id(), *witness.pq_signing_key ),
                     "Invalid PQ block signature" );
+      }
+      else
+      {
+         FC_ASSERT( next_block.validate_signee( static_cast<fc::ecc::public_key>(witness.signing_key) ) );
       }
 
       // Spec M.6 / R2-HF-04: validate state_anchor when PQ serialization is active.
