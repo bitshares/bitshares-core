@@ -2895,10 +2895,12 @@ bool database_api_impl::verify_account_authority_pq( const string& account_name_
    std::vector<operation> ops;
    ops.emplace_back(op);
 
-   // Use the PQ-aware verify_authority with the PQ signatures
-   // We need to construct a pq_signature_store from the signers
-   // For now, we create a minimal verification that checks if the PQ keys
-   // have sufficient weight in the authority
+   // Build a PQ signature store from the provided signers
+   // Note: This is a verification-only check - we can't verify actual signatures
+   // without a signed transaction, but we can check if the provided keys have
+   // sufficient weight in the authority.
+   // For full signature verification, use verify_authority() on a signed transaction.
+
    const auto* acnt = get_account_from_string(account_name_or_id);
    const authority* auth = &acnt->active;
 
