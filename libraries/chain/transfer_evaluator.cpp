@@ -83,10 +83,12 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
                   "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", to_account.name) );
       }
 
-      // BTS-PQ-1: Migration ladder (spec 4.11). At activation plus six months,
-      // a classical-only authority can no longer be the recipient of a transfer.
-      // Senders see the rejection before signing, when a human is present.
-      if( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME + fc::seconds( 182 * 86400 ) )
+      // BTS-PQ-1: Migration ladder (spec 4.11). At the committee-configured
+      // pq_witness_deadline (activation + 6 months by default), a classical-only
+      // authority can no longer be the recipient of a transfer. Senders see
+      // the rejection before signing, when a human is present.
+      uint32_t witness_deadline = d.get_global_properties().parameters.get_pq_witness_deadline();
+      if( witness_deadline != 0 && d.head_block_time() >= fc::time_point_sec( witness_deadline ) )
       {
          const auto& to_auth = to_account.active;
          bool to_has_pq = false;
@@ -95,7 +97,7 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
          if( !to_has_pq )
             FC_THROW_EXCEPTION( fc::exception,
                                 "Transfer to account '${a}' is rejected: its active authority is classical-only "
-                                "and cannot receive transfers after the PQ migration ladder activation-plus-six-months point. "
+                                "and cannot receive transfers after the PQ witness deadline. "
                                 "Add a PQ key to the account's active authority.",
                                 ("a", to_account.name) );
       }
