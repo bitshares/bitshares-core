@@ -242,6 +242,8 @@ namespace graphene { namespace net {
     // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
     // ML-DSA-87 signature over connection_accepted transcript
     fc::optional< std::string > pq_transcript_signature;
+    // BTS-PQ-1 Arena R4-PT-08: responder's PQ format fingerprint
+    fc::optional< std::string > pq_format;
 
     connection_accepted_message() {}
   };

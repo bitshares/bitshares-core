@@ -1529,7 +1529,7 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       // BTS-PQ-1: Include PQ format fingerprint in hello user_data
       // Peers can use this to detect format mismatches
       // Value must match CORE_PQ_1.hf HARDFORK_BTS_PQ_1_TIME (1924992000 = Jan 1 2031).
-      user_data["pq_format"] = _delegate->get_block_time(head_block_id) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC) ? "current" : "legacy";
+      user_data["pq_format"] = _delegate->get_block_time(head_block_id) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC) ? "pq1" : "legacy";
 
       // BTS-PQ-1 Task 3.2: Include PQ memo key in hello user_data for P2P KEM handshake
       if( _node_configuration.pq_encapsulation_key.valid() )
@@ -1686,7 +1686,7 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       {
          const std::string our_format =
             _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC)
-               ? "current" : "legacy";
+               ? "pq1" : "legacy";
          const std::string peer_format = hello_message_received.user_data.contains( "pq_format" )
                ? hello_message_received.user_data["pq_format"].as_string() : "legacy";
          if( peer_format != our_format )
@@ -2069,6 +2069,8 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                conn_accepted.pq_identity_key = fc::to_base58(
                   std::vector<char>( identity_pub.data().begin(), identity_pub.data().end() ) );
             }
+            // Arena R4-PT-08: responder's PQ format fingerprint
+            conn_accepted.pq_format = _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC) ? "pq1" : "legacy";
 
             if( !originating_peer->pq_peer_encapsulation_key.empty() )
             {
@@ -2125,6 +2127,31 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
          wlog( "Received an unexpected connection_accepted message from ${peer}",
                ("peer", originating_peer->get_remote_endpoint()) );
          return;
+      }
+
+      // Arena R4-PT-08: Check responder's PQ format fingerprint from connection_accepted
+      // user_data. Both initiator and responder must agree on format to avoid
+      // serving blocks under mismatched serialization formats.
+      if( _node_configuration.pq_required )
+      {
+         const std::string our_format =
+            _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC)
+               ? "pq1" : "legacy";
+         const std::string peer_format = conn_accepted.pq_format.valid()
+               ? *conn_accepted.pq_format : "legacy";
+         if( peer_format != our_format )
+         {
+            wlog( "PQ format mismatch with peer ${peer}: ours ${ours}, theirs ${theirs}",
+                  ("peer", originating_peer->get_remote_endpoint())("ours", our_format)("theirs", peer_format) );
+            connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                            *originating_peer->get_remote_endpoint(),
+                                                            rejection_reason_code::unspecified,
+                                                            "pq_format_mismatch" );
+            originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+            originating_peer->send_message( message(connection_rejected) );
+            disconnect_from_peer( originating_peer, "PQ format mismatch" );
+            return;
+         }
       }
 
       // BTS-PQ-1 Task 3.2: verify the responder's ML-DSA-87 transcript signature.
