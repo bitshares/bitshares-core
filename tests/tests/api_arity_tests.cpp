@@ -32,24 +32,24 @@ static_assert(
    std::is_same<
       decltype(+[](const std::vector<pq_public_key_type>& keys)
                -> std::vector<flat_set<account_id_type>> { return {}; }),
-      get_key_references_pq_fn
-   >::value,
-   "get_key_references_pq arity mismatch"
+   get_key_references_pq_fn
+>::value,
+"get_key_references_pq arity mismatch"
 );
 
 // get_required_signatures_pq: transaction + set<pq_public_key_type> -> set<pq_public_key_type>
 using get_required_signatures_pq_fn =
    std::set<pq_public_key_type> (*)(const signed_transaction&,
-                                     const std::set<pq_public_key_type>&);
+                                    const std::set<pq_public_key_type>&);
 
 static_assert(
    std::is_same<
       decltype(+[](const signed_transaction& trx,
                    const std::set<pq_public_key_type>& keys)
                -> std::set<pq_public_key_type> { return {}; }),
-      get_required_signatures_pq_fn
-   >::value,
-   "get_required_signatures_pq arity mismatch"
+   get_required_signatures_pq_fn
+>::value,
+"get_required_signatures_pq arity mismatch"
 );
 
 // get_potential_signatures_pq: transaction -> set<pq_public_key_type>
@@ -60,9 +60,9 @@ static_assert(
    std::is_same<
       decltype(+[](const signed_transaction& trx)
                -> std::set<pq_public_key_type> { return {}; }),
-      get_potential_signatures_pq_fn
-   >::value,
-   "get_potential_signatures_pq arity mismatch"
+   get_potential_signatures_pq_fn
+>::value,
+"get_potential_signatures_pq arity mismatch"
 );
 
 // verify_account_authority: string + authority -> bool
@@ -72,9 +72,9 @@ static_assert(
    std::is_same<
       decltype(+[](const std::string& account, const authority& auth)
                -> bool { return true; }),
-      verify_account_authority_fn
-   >::value,
-   "verify_account_authority arity mismatch"
+   verify_account_authority_fn
+>::value,
+"verify_account_authority arity mismatch"
 );
 
 // verify_account_authority_pq: string + authority -> bool
@@ -84,9 +84,9 @@ static_assert(
    std::is_same<
       decltype(+[](const std::string& account, const authority& auth)
                -> bool { return true; }),
-      verify_account_authority_pq_fn
-   >::value,
-   "verify_account_authority_pq arity mismatch"
+   verify_account_authority_pq_fn
+>::value,
+"verify_account_authority_pq arity mismatch"
 );
 
 BOOST_AUTO_TEST_SUITE( api_arity_tests )
