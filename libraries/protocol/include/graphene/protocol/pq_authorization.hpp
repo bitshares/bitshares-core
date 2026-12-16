@@ -53,7 +53,8 @@ class pq_signature_store
       // Construction with budget limits. max_bytes == 0 means no byte budget
       // is enforced (matches chain_parameters::get_maximum_signature_data_size).
       pq_signature_store( uint32_t max_count = 10000,
-                          uint64_t max_bytes = 1000000 );
+                          uint64_t max_bytes = 1000000,
+                          uint32_t disabled_pq_schemes = 0 );
 
       // Add a PQ signature envelope to the store. Performs cheap rejection
       // checks before accepting: tag validity, exact length, count cap,
@@ -90,6 +91,7 @@ class pq_signature_store
       uint32_t _max_count;
       uint64_t _max_bytes;
       uint64_t _total_bytes;
+      uint32_t _disabled_pq_schemes;
       std::vector<pq_signature_type> _sigs;
       std::set<fc::sha256> _key_refs;
 

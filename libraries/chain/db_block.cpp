@@ -953,7 +953,8 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
       const auto& chain_params = get_global_properties().parameters;
       graphene::protocol::pq_signature_store pq_sigs(
           10000,  // max_count (default)
-          chain_params.get_maximum_signature_data_size()  // max_bytes from chain parameters
+          chain_params.get_maximum_signature_data_size(),  // max_bytes from chain parameters
+          chain_params.get_disabled_pq_schemes()  // disabled PQ scheme tags (R3-CA-02)
       );
 
       // Add PQ signatures from transaction to the store (if in current format)

@@ -28,8 +28,10 @@ FC_IMPLEMENT_DERIVED_EXCEPTION(
 // pq_signature_store
 //------------------------------------------------------------------------------
 
-pq_signature_store::pq_signature_store( uint32_t max_count, uint64_t max_bytes )
-   : _max_count( max_count ), _max_bytes( max_bytes ), _total_bytes( 0 )
+pq_signature_store::pq_signature_store( uint32_t max_count, uint64_t max_bytes,
+                                         uint32_t disabled_pq_schemes )
+   : _max_count( max_count ), _max_bytes( max_bytes ), _total_bytes( 0 ),
+     _disabled_pq_schemes( disabled_pq_schemes )
 {}
 
 uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
@@ -54,6 +56,15 @@ void pq_signature_store::add( const pq_signature_type& sig )
    if ( sig.which() == 1 )
       FC_THROW_EXCEPTION( pq_signature_invalid_tag,
                           "PQ signature tag 1 (ML-DSA-65) is reserved and not implemented" );
+
+    // Arena R3-CA-02: reject signatures whose tag is in the disabled set.
+    // committee_member_update_global_parameters_evaluator sets disabled_pq_schemes
+    // via chain parameters; any signature carrying a disabled tag must be
+    // refused at the store boundary so no transaction can carry it into a block.
+    if ( _disabled_pq_schemes & ( 1u << sig.which() ) )
+       FC_THROW_EXCEPTION( pq_signature_invalid_tag,
+                           "PQ signature tag ${t} is disabled by chain parameters",
+                           ("t", sig.which()) );
 
    // Tag validity check. The absent-signature tag carries no sig bytes.
    uint32_t expected_size = expected_sig_size( sig.which() );
