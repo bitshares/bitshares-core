@@ -147,6 +147,38 @@ namespace {
             FC_THROW_EXCEPTION( fc::exception,
                                 "pq_witness_deadline must be no earlier than PQ activation plus six months" );
       }
+
+      // GLM F5: bounds on PQ parameters
+      if( extensions.value.pq_signature_data_fee.valid() )
+      {
+         // Cap at 100000 to prevent a fee so high it bricks all PQ transactions
+         // (0xFFFFFFFF would make even a single byte of PQ signature data cost
+         // more than the maximum possible transaction fee).
+         if( *extensions.value.pq_signature_data_fee > 100000 )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "pq_signature_data_fee must not exceed 100000" );
+      }
+
+      if( extensions.value.maximum_signature_data_size.valid() )
+      {
+         // A zero budget disables PQ signature byte enforcement entirely,
+         // allowing unlimited PQ signature data per block. Require a minimum
+         // non-zero budget of 4660 bytes (one ML-DSA-87 signature) when set.
+         if( *extensions.value.maximum_signature_data_size != 0 &&
+             *extensions.value.maximum_signature_data_size < 4660 )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "maximum_signature_data_size must be 0 (unlimited) or at least 4660 bytes" );
+      }
+
+      if( extensions.value.pq_exit_window_seconds.valid() )
+      {
+         // BSIP-141: exit window must be at least 365 days to give users
+         // adequate time to migrate to PQ authorities before confidential
+         // operations are disabled.
+         if( *extensions.value.pq_exit_window_seconds < 365u * 86400u )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "pq_exit_window_seconds must be at least 365 days (31536000 seconds)" );
+      }
    }
 
    uint16_t chain_parameters::get_market_fee_network_percent() const
