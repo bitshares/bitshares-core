@@ -2234,10 +2234,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             originating_peer->has_pq_session_secret = true;
             originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
 
-            // Send PQ key confirmation: HMAC-SHA-256(pq_session_secret, "confirm")
-            fc::hmac_sha256 hmac;
+            // Send PQ key confirmation: HMAC-SHA-384(pq_session_secret, "confirm")
+            fc::hmac<fc::sha384> hmac;
             std::string confirm_str = "confirm";
-            fc::sha256 hmac_result = hmac.digest(
+            fc::sha384 hmac_result = hmac.digest(
                 reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
                 confirm_str.c_str(), confirm_str.size() );
             std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
@@ -2386,10 +2386,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             originating_peer->has_pq_session_secret = true;
             originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
 
-            // Send PQ key confirmation: HMAC-SHA-256(pq_session_secret, "confirm")
-            fc::hmac_sha256 hmac;
+            // Send PQ key confirmation: HMAC-SHA-384(pq_session_secret, "confirm")
+            fc::hmac<fc::sha384> hmac;
             std::string confirm_str = "confirm";
-            fc::sha256 hmac_result = hmac.digest(
+            fc::sha384 hmac_result = hmac.digest(
                 reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
                 confirm_str.c_str(), confirm_str.size() );
             std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
