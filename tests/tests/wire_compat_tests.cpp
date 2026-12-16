@@ -176,4 +176,35 @@ BOOST_AUTO_TEST_CASE( pq_signature_wire_size_legacy )
    BOOST_CHECK_EQUAL( fc::raw::pack_size( gated_sig ), 0u ); // zero bytes in legacy
 }
 
+//------------------------------------------------------------------------------
+// Test: legacy format bytes unchanged when PQ field populated (GLM F15 / R2-LC-05)
+// Packing the same structure with and without a PQ field, both under legacy
+// format, must produce byte-identical output. The PQ field must emit zero bytes.
+BOOST_AUTO_TEST_CASE( legacy_bytes_unchanged_with_pq_field_populated )
+{
+   // Build a signed_block_header with a PQ signature
+   signed_block_header with_pq;
+   with_pq.previous = block_id_type();
+   with_pq.timestamp = fc::time_point_sec( 1600000000 );
+   with_pq.witness = witness_id_type( 1 );
+   with_pq.witness_pq_signature.value =
+      pq_signature_type( 0, fc::sha256::hash( "test" ), std::vector<char>( 4627, 0x42 ) );
+
+   // Build the same header without a PQ signature
+   signed_block_header without_pq;
+   without_pq.previous = block_id_type();
+   without_pq.timestamp = fc::time_point_sec( 1600000000 );
+   without_pq.witness = witness_id_type( 1 );
+
+   // Both must pack identically under legacy format (PQ field emits zero bytes)
+   {
+      scoped_pq_format fmt( pq_format::legacy );
+      auto packed_with = fc::raw::pack( with_pq );
+      auto packed_without = fc::raw::pack( without_pq );
+      BOOST_CHECK_EQUAL_COLLECTIONS(
+         packed_with.begin(), packed_with.end(),
+         packed_without.begin(), packed_without.end() );
+   }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
