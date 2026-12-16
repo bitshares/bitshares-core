@@ -119,7 +119,9 @@ void snapshot_plugin::plugin_initialize(const boost::program_options::variables_
    ilog("snapshot plugin: plugin_initialize() end");
 } FC_LOG_AND_RETHROW() }
 
-static void create_snapshot( const graphene::chain::database& db, const fc::path& dest )
+static void create_snapshot( const graphene::chain::database& db, const fc::path& dest,
+                              const graphene::chain::block_id_type& block_id,
+                              const fc::sha256& state_anchor )
 {
    ilog("snapshot plugin: creating snapshot");
    fc::ofstream out;
@@ -132,6 +134,13 @@ static void create_snapshot( const graphene::chain::database& db, const fc::path
       wlog( "Failed to open snapshot destination: ${ex}", ("ex",e) );
       return;
    }
+   // Commit snapshot to block id + state_hash so the PQ signature binds to a
+   // specific chain state. New nodes can verify the snapshot was produced at
+   // this exact block and that the state hash matches.
+   out << "BTS_PQ_SNAPSHOT_V1\n";
+   out << "block_id: " << fc::to_string(block_id) << "\n";
+   out << "state_anchor: " << state_anchor.str() << "\n";
+   out << "---\n";
    for( uint32_t space_id = 0; space_id < 256; space_id++ )
       for( uint32_t type_id = 0; type_id < 256; type_id++ )
       {
@@ -158,20 +167,24 @@ void snapshot_plugin::check_snapshot( const graphene::chain::signed_block& b )
     if( (last_block < snapshot_block && snapshot_block <= current_block)
            || (last_time < snapshot_time && snapshot_time <= b.timestamp) )
     {
-        create_snapshot( database(), dest );
+        create_snapshot( database(), dest, b.id(), b.state_anchor.value );
         if( pq_sign )
-            create_snapshot_pq_sign( dest );
+            create_snapshot_pq_sign( dest, b.id(), b.state_anchor.value );
     }
     last_block = current_block;
     last_time = b.timestamp;
 } FC_LOG_AND_RETHROW() }
 
-void snapshot_plugin::create_snapshot_pq_sign( const fc::path& snapshot_path )
+void snapshot_plugin::create_snapshot_pq_sign( const fc::path& snapshot_path,
+                                                const graphene::chain::block_id_type& block_id,
+                                                const fc::sha256& state_anchor )
 { try {
     // BTS-PQ-1 (WP-C6 item 6): Sign snapshot with ML-DSA-87 so new nodes can
     // verify the snapshot was produced by a trusted key. Replay protection:
     // the signature binds the snapshot content to the signing key; any
-    // modification invalidates it.
+    // modification invalidates it. The signature commits to block_id +
+    // state_anchor so the snapshot cannot be replayed at a different chain
+    // state.
 
     // Read the snapshot file content
     std::ifstream in( snapshot_path.preferred_string(), std::ios::binary );
@@ -179,8 +192,15 @@ void snapshot_plugin::create_snapshot_pq_sign( const fc::path& snapshot_path )
     std::vector<char> content( (std::istreambuf_iterator<char>(in) ), std::istreambuf_iterator<char>() );
     in.close();
 
+    // Build the signed payload: block_id || state_anchor || content
+    std::vector<char> payload;
+    payload.reserve( 32 + 32 + content.size() );
+    payload.insert( payload.end(), block_id._hash[0].data(), block_id._hash[0].data() + 32 );
+    payload.insert( payload.end(), state_anchor.data(), state_anchor.data() + 32 );
+    payload.insert( payload.end(), content.begin(), content.end() );
+
     // Sign with ML-DSA-87 (hedged signing per FIPS 204)
-    auto signature = pq_signing_key.sign( content );
+    auto signature = pq_signing_key.sign( payload );
 
     // Write the signature to the signature file
     fc::ofstream out;
@@ -190,3 +210,36 @@ void snapshot_plugin::create_snapshot_pq_sign( const fc::path& snapshot_path )
 
     ilog( "snapshot plugin: wrote PQ signature to ${p}", ("p", pq_signature_dest.preferred_string()) );
 } FC_CAPTURE_AND_RETHROW( (snapshot_path) ) }
+
+bool snapshot_plugin::verify_snapshot( const fc::path& snapshot_path,
+                                        const fc::path& signature_path,
+                                        const graphene::chain::block_id_type& block_id,
+                                        const fc::sha256& state_anchor,
+                                        const fc::mldsa87_public_key& signing_key )const
+{
+   // Read snapshot content
+   std::ifstream in( snapshot_path.preferred_string(), std::ios::binary );
+   FC_ASSERT( in.is_open(), "Cannot open snapshot file: ${p}", ("p", snapshot_path.preferred_string()) );
+   std::vector<char> content( (std::istreambuf_iterator<char>(in) ), std::istreambuf_iterator<char>() );
+   in.close();
+
+   // Read signature
+   std::ifstream sig_in( signature_path.preferred_string(), std::ios::binary );
+   FC_ASSERT( sig_in.is_open(), "Cannot open signature file: ${p}", ("p", signature_path.preferred_string()) );
+   std::string sig_str( (std::istreambuf_iterator<char>(sig_in) ), std::istreambuf_iterator<char>() );
+   sig_in.close();
+
+   // Parse signature from JSON
+   fc::variant sig_variant = fc::json::from_string( sig_str );
+   std::vector<char> signature = sig_variant.as< std::vector<char> >();
+
+   // Rebuild the signed payload: block_id || state_anchor || content
+   std::vector<char> payload;
+   payload.reserve( 32 + 32 + content.size() );
+   payload.insert( payload.end(), block_id._hash[0].data(), block_id._hash[0].data() + 32 );
+   payload.insert( payload.end(), state_anchor.data(), state_anchor.data() + 32 );
+   payload.insert( payload.end(), content.begin(), content.end() );
+
+   // Verify with ML-DSA-87
+   return fc::mldsa87_verify( signing_key, payload, signature );
+}

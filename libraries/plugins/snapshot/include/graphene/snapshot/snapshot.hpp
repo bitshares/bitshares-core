@@ -50,7 +50,16 @@ class snapshot_plugin : public graphene::app::plugin {
 
    private:
        void check_snapshot( const graphene::chain::signed_block& b);
-       void create_snapshot_pq_sign( const fc::path& snapshot_path );
+       void create_snapshot_pq_sign( const fc::path& snapshot_path,
+                                     const graphene::chain::block_id_type& block_id,
+                                     const fc::sha256& state_anchor );
+       /** Verify a snapshot PQ signature: recompute payload = block_id || state_anchor || content,
+        *  then call pq_dual_verify. Returns true if the signature is valid. */
+       bool verify_snapshot( const fc::path& snapshot_path,
+                             const fc::path& signature_path,
+                             const graphene::chain::block_id_type& block_id,
+                             const fc::sha256& state_anchor,
+                             const fc::mldsa87_public_key& signing_key )const;
 
        uint32_t           snapshot_block = -1, last_block = 0;
        fc::time_point_sec snapshot_time = fc::time_point_sec::maximum(), last_time = fc::time_point_sec(1);
