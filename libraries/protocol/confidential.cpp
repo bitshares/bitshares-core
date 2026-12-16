@@ -158,7 +158,7 @@ void unblind_to_pq_account_operation::validate()const
 
 share_type unblind_to_pq_account_operation::calculate_fee( const fee_params_t& k )const
 {
-    return k.fee;
+    return k.fee + calculate_data_fee( fc::raw::pack_size(*this), k.price_per_kbyte );
 }
 
 /**

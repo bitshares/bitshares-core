@@ -270,6 +270,7 @@ struct unblind_to_pq_account_operation : public base_operation
 {
    struct fee_params_t {
       uint64_t fee = 5 * GRAPHENE_BLOCKCHAIN_PRECISION;
+      uint32_t price_per_kbyte = GRAPHENE_BLOCKCHAIN_PRECISION;
    };
 
    asset                 fee;
@@ -315,7 +316,7 @@ FC_REFLECT( graphene::protocol::transfer_from_blind_operation::fee_params_t, (fe
 FC_REFLECT( graphene::protocol::blind_transfer_operation::fee_params_t, (fee)(price_per_output) )
 FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation,
             (fee)(amount)(inputs)(to)(pq_memo_key)(blinding_factor) )
-FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation::fee_params_t, (fee)(price_per_kbyte) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_to_blind_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_from_blind_operation::fee_params_t )

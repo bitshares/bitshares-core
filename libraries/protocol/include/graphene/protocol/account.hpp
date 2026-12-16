@@ -389,6 +389,7 @@ namespace graphene { namespace protocol {
 
       account_id_type fee_payer()const { return account; }
       void        validate()const;
+      share_type  calculate_fee( const fee_params_t& k )const;
    };
 
 } } // graphene::protocol

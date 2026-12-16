@@ -24,6 +24,7 @@
 #include <graphene/protocol/witness.hpp>
 
 #include <fc/io/raw.hpp>
+#include <fc/crypto/mldsa.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -31,6 +32,17 @@ void witness_create_operation::validate() const
 {
    FC_ASSERT(fee.amount >= 0);
    FC_ASSERT(url.size() < GRAPHENE_MAX_URL_LENGTH );
+
+   // Arena R3-PV-07: validate new_pq_signing_key when set.
+   // Only ML-DSA-87 (tag 0) with exactly ML_DSA_87_PUBLIC_KEY_SIZE bytes is accepted.
+   // Tags 2/3 keys would cause blocks to be rejected after activation with no error at registration.
+   if( new_pq_signing_key.value.valid() )
+   {
+      FC_ASSERT( new_pq_signing_key.value->which() == 0,
+                 "witness PQ signing key must be ML-DSA-87 (tag 0)" );
+      FC_ASSERT( new_pq_signing_key.value->data().size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE,
+                 "witness PQ signing key must be exactly ML_DSA_87_PUBLIC_KEY_SIZE bytes" );
+   }
 }
 
 void witness_update_operation::validate() const
@@ -38,6 +50,15 @@ void witness_update_operation::validate() const
    FC_ASSERT(fee.amount >= 0);
    if( new_url.valid() )
        FC_ASSERT(new_url->size() < GRAPHENE_MAX_URL_LENGTH );
+
+   // Arena R3-PV-07: validate new_pq_signing_key when set.
+   if( new_pq_signing_key.value.valid() )
+   {
+      FC_ASSERT( new_pq_signing_key.value->which() == 0,
+                 "witness PQ signing key must be ML-DSA-87 (tag 0)" );
+      FC_ASSERT( new_pq_signing_key.value->data().size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE,
+                 "witness PQ signing key must be exactly ML_DSA_87_PUBLIC_KEY_SIZE bytes" );
+   }
 }
 
 } } // graphene::protocol

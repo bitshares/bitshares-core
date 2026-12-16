@@ -183,6 +183,11 @@ void recovery_commitment_operation::validate() const
               "Recovery commitment may have at most 7 guardian approvals" );
 }
 
+share_type recovery_commitment_operation::calculate_fee( const fee_params_t& k )const
+{
+   return k.fee + calculate_data_fee( fc::raw::pack_size(*this), k.price_per_kbyte );
+}
+
 share_type account_create_operation::calculate_fee( const fee_params_t& k )const
 {
    auto core_fee_required = k.basic_fee;
@@ -275,7 +280,7 @@ void account_update_operation::validate()const
 
 share_type account_migrate_pq_operation::calculate_fee( const fee_params_t& k )const
 {
-   return k.fee;
+   return k.fee + calculate_data_fee( fc::raw::pack_size(*this), k.price_per_kbyte );
 }
 
 void account_migrate_pq_operation::validate()const
