@@ -537,6 +537,19 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
       // Memo key change requires active authority (checked at verify_authority)
    }
 
+   // GLM F12: when both owner and active have address_auths and
+   // migrate_address_auths is true, the same address_keys list is applied to
+   // both authorities. Without separate replacement lists, we cannot guarantee
+   // per-key correspondence. Refuse the operation to avoid silently applying
+   // the wrong keys to one authority.
+   if( o.migrate_address_auths && o.owner && o.active &&
+       o.owner->address_auths.size() > 0 && o.active->address_auths.size() > 0 )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+                          "account_migrate_pq: both owner and active have address_auths; "
+                          "separate replacement key lists are required for each authority" );
+   }
+
    // BTS-PQ-1: After fork or emergency sunset, migration authority must include PQ keys
    if( d.is_pq_serialization_active() )
    {
