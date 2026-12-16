@@ -230,6 +230,14 @@ namespace graphene { namespace wallet { namespace detail {
    {
       FC_ASSERT( !self.is_locked() );
 
+      // Arena R4-PM-02: PQ memos are only valid when PQ serialization is active.
+      // Before activation, the gated pq_ciphertext field emits zero bytes,
+      // which would lose the memo text forever.
+      const auto& params = get_global_properties().parameters;
+      FC_ASSERT( params.get_pq_serialization_active(),
+                 "PQ memos are only supported when PQ serialization is active. "
+                 "Use classical memos before PQ activation." );
+
       memo_data md = memo_data();
 
       // Get sender's PQ memo key (must have one)
