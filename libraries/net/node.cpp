@@ -92,6 +92,10 @@
 namespace graphene { namespace net { namespace detail {
 
 
+// BTS-PQ-1 R3-CA-03: PQ activation time for P2P fingerprint.
+// Must match CORE_PQ_1.hf HARDFORK_BTS_PQ_1_TIME (1924992000 = Jan 1 2031).
+static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
+
    // BTS-PQ-1 D12: canonical handshake transcript for P2P PQ downgrade protection.
    // Packs hello_message (upstream field order), user_data without the
    // pq_transcript_sig entry, then the connection_accepted fields that precede
@@ -1524,8 +1528,8 @@ namespace graphene { namespace net { namespace detail {
 
       // BTS-PQ-1: Include PQ format fingerprint in hello user_data
       // Peers can use this to detect format mismatches
-      // HARDFORK_BTS_PQ_1_TIME = fc::time_point_sec(1893456000) // Jan 1 2030
-      user_data["pq_format"] = _delegate->get_block_time(head_block_id) >= fc::time_point_sec(1893456000) ? "current" : "legacy";
+      // Value must match CORE_PQ_1.hf HARDFORK_BTS_PQ_1_TIME (1924992000 = Jan 1 2031).
+      user_data["pq_format"] = _delegate->get_block_time(head_block_id) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC) ? "current" : "legacy";
 
       // BTS-PQ-1 Task 3.2: Include PQ memo key in hello user_data for P2P KEM handshake
       if( _node_configuration.pq_encapsulation_key.valid() )
@@ -1681,7 +1685,7 @@ namespace graphene { namespace net { namespace detail {
       if( _node_configuration.pq_required )
       {
          const std::string our_format =
-            _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(1893456000)
+            _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC)
                ? "current" : "legacy";
          const std::string peer_format = hello_message_received.user_data.contains( "pq_format" )
                ? hello_message_received.user_data["pq_format"].as_string() : "legacy";
