@@ -340,15 +340,22 @@ struct proposal_operation_hardfork_visitor
       }
    }
 
-   // BTS-PQ-1: PQ operations are gated behind the hardfork
+   // BTS-PQ-1: PQ operations are gated behind the hardfork. Tags 78-80 are
+   // unknown to pre-fork nodes, so a proposal that carried them early would
+   // produce an undecodable block. R2-CB-01.
    void operator()(const graphene::chain::account_migrate_pq_operation &) const {
       FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
-         "account_migrate_pq_operation is not enabled until the BTS-PQ-1 hardfork" );
+         "account_migrate_pq operation is not enabled before the BTS-PQ-1 hardfork" );
    }
 
    void operator()(const graphene::chain::unblind_to_pq_account_operation &) const {
       FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
-         "unblind_to_pq_account_operation is not enabled until the BTS-PQ-1 hardfork" );
+         "unblind_to_pq_account operation is not enabled before the BTS-PQ-1 hardfork" );
+   }
+
+   void operator()(const graphene::chain::recovery_commitment_operation &) const {
+      FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
+         "recovery_commitment operation is not enabled before the BTS-PQ-1 hardfork" );
    }
 };
 
