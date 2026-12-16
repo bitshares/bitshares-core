@@ -72,6 +72,9 @@ class stcp_socket : public virtual fc::iostream
 
     /// Returns the PQ session secret (for key confirmation HMAC verification).
     const std::array<unsigned char, 32>& get_pq_session_secret() const { return _pq_gcm_key; }
+
+    /// Returns the PQ confirmation key (for HMAC-SHA-384 key confirmation).
+    const std::array<unsigned char, 32>& get_pq_confirm_key() const { return _pq_confirm_key; }
   private:
     void do_key_exchange();
 
@@ -88,6 +91,8 @@ class stcp_socket : public virtual fc::iostream
 #endif
     // PQ AES-256-GCM record layer (active after rekey_with_pq_secret).
     std::array<unsigned char, 32> _pq_gcm_key;
+    // PQ HMAC-SHA-384 confirmation key (active after rekey_with_pq_secret).
+    std::array<unsigned char, 32> _pq_confirm_key;
     uint64_t                      _send_nonce_counter = 0;
     uint64_t                      _recv_nonce_counter = 0;
     bool                          _using_pq_gcm = false;

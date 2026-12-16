@@ -31,6 +31,7 @@
 #include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/city.hpp>
 #include <fc/crypto/hmac.hpp>
+#include <fc/crypto/hybrid.hpp>
 #include <fc/log/logger.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/exception/exception.hpp>
@@ -251,8 +252,18 @@ void stcp_socket::accept()
 
 void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
 {
-  // Store the PQ session secret as the AES-256-GCM key.
-  memcpy( _pq_gcm_key.data(), pq_secret.data(), 32 );
+  // Derive separate keys via HKDF-SHA-384 with distinct info labels
+  // (Arena R4-PT-07: key separation between record encryption and confirmation).
+  std::vector<char> ikm( pq_secret.data(), pq_secret.data() + 32 );
+  const char* record_label = "BTS-PQ-P2P/record-key";
+  const char* confirm_label = "BTS-PQ-P2P/confirm-key";
+  std::vector<char> record_info( record_label, record_label + std::strlen( record_label ) );
+  std::vector<char> confirm_info( confirm_label, confirm_label + std::strlen( confirm_label ) );
+  std::vector<char> record_key_vec = fc::hkdf_sha384( ikm, {}, record_info, 32 );
+  std::vector<char> confirm_key_vec = fc::hkdf_sha384( ikm, {}, confirm_info, 32 );
+
+  memcpy( _pq_gcm_key.data(), record_key_vec.data(), 32 );
+  memcpy( _pq_confirm_key.data(), confirm_key_vec.data(), 32 );
 
   // Reset nonce counters for the new session.
   _send_nonce_counter = 0;
@@ -261,7 +272,7 @@ void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_
   // Switch to PQ AES-256-GCM record layer.
   _using_pq_gcm = true;
 
-  ilog( "PQ session key rekey completed: switched to AES-256-GCM record layer" );
+  ilog( "PQ session key rekey completed: separate record and confirmation keys derived via HKDF-SHA-384" );
 }
 
 

@@ -267,10 +267,10 @@ namespace graphene { namespace net {
                 const auto& confirm_msg = m.as<pq_key_confirmation_message>();
                 if( _sock.has_pq_session_secret() )
                 {
-                  fc::hmac_sha256 hmac;
+                  fc::hmac<fc::sha384> hmac;
                   std::string confirm_str = "confirm";
-                  fc::sha256 hmac_result = hmac.digest(
-                      reinterpret_cast<const char*>(_sock.get_pq_session_secret().data()), 32,
+                  fc::sha384 hmac_result = hmac.digest(
+                      reinterpret_cast<const char*>(_sock.get_pq_confirm_key().data()), 32,
                       confirm_str.c_str(), confirm_str.size() );
                   std::vector<char> expected( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
                   if( confirm_msg.confirmation == expected )
