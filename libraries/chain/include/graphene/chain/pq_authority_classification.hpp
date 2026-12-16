@@ -14,10 +14,10 @@ using share_type = graphene::protocol::share_type;
 // Task 2.5: Authority Classification and Gate G2 Metric
 //
 // Authorities are classified into four classes based on their key composition:
-//   classical_only: only classical secp256k1 keys, no PQ keys
-//   mixed:          both classical and PQ keys (separate, either/or)
-//   pq_only:        only PQ keys, no classical keys
-//   and_hybrid:     hybrid authority (both classical AND PQ required together)
+//   classical_only: classical alone >= threshold (PQ keys irrelevant or absent)
+//   mixed:          both classical AND PQ alone each >= threshold (either/or)
+//   pq_only:        PQ alone >= threshold (regardless of classical presence)
+//   and_hybrid:     neither alone >= threshold, but combined >= threshold
 //------------------------------------------------------------------------------
 enum class authority_pq_class
 {

@@ -38,39 +38,34 @@ authority_pq_classification classify_authority( const graphene::protocol::author
 
    result.total_weight = result.classical_weight + result.pq_weight;
 
-   // Determine classification
-   if( result.has_pq_keys && result.has_classical_keys )
+   // Determine classification per BTS-PQ-1 spec:
+   //   classical_only: classical alone >= threshold (no PQ keys or PQ irrelevant)
+   //   mixed:          both classical AND PQ alone each >= threshold (either/or)
+   //   pq_only:        PQ alone >= threshold (regardless of classical presence)
+   //   and_hybrid:     neither alone >= threshold, but combined >= threshold
+   //
+   // Gate G2: pq_only + and_hybrid value counts as migrated.
+   if( result.pq_weight >= auth.weight_threshold() )
    {
-      // Both classical and PQ keys present
-      // If either classical alone OR pq alone can meet threshold → mixed
-      // If need both together → and_hybrid
-      if( result.classical_weight >= auth.weight_threshold() &&
-          result.pq_weight >= auth.weight_threshold() )
-      {
-         result.pq_class = authority_pq_class::mixed;
-      }
-      else if( result.classical_weight < auth.weight_threshold() &&
-               result.pq_weight < auth.weight_threshold() &&
-               result.total_weight >= auth.weight_threshold() )
-      {
-         result.pq_class = authority_pq_class::and_hybrid;
-      }
+      // PQ alone can satisfy the threshold
+      if( result.classical_weight >= auth.weight_threshold() )
+         result.pq_class = authority_pq_class::mixed;   // both can satisfy independently
       else
-      {
-         result.pq_class = authority_pq_class::mixed;
-      }
+         result.pq_class = authority_pq_class::pq_only; // only PQ can satisfy
    }
-   else if( result.has_pq_keys && !result.has_classical_keys )
+   else if( result.classical_weight >= auth.weight_threshold() )
    {
-      result.pq_class = authority_pq_class::pq_only;
-   }
-   else if( result.has_classical_keys && !result.has_pq_keys )
-   {
+      // Only classical can satisfy the threshold
       result.pq_class = authority_pq_class::classical_only;
+   }
+   else if( result.total_weight >= auth.weight_threshold() )
+   {
+      // Neither alone, but combined they can satisfy
+      result.pq_class = authority_pq_class::and_hybrid;
    }
    else
    {
-      // No keys at all - treat as classical_only (empty authority)
+      // Not enough weight at all - treat as classical_only (empty/insufficient authority)
       result.pq_class = authority_pq_class::classical_only;
    }
 
