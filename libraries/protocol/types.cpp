@@ -87,4 +87,13 @@ void from_variant( const variant& var, graphene::protocol::public_key_type& vo, 
     vo = graphene::protocol::public_key_type( var.as_string() );
 }
 
+// from_variant for shared_ptr<const fee_schedule>: allocate on first use, then
+// delegate to the non-const fee_schedule overload. Do not decrement max_depth
+// because the nested object is deserialized by the delegated call.
+void from_variant( const fc::variant& var, std::shared_ptr<const graphene::protocol::fee_schedule>& vo,
+                   uint32_t max_depth ) {
+    if( !vo ) vo = std::make_shared<const graphene::protocol::fee_schedule>();
+    from_variant( var, const_cast<graphene::protocol::fee_schedule&>(*vo), max_depth );
+}
+
 } // fc
