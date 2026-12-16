@@ -2726,13 +2726,27 @@ bool database_api::verify_authority( const signed_transaction& trx )const
 bool database_api_impl::verify_authority( const signed_transaction& trx )const
 {
    bool allow_non_immediate_owner = ( _db.head_block_time() >= HARDFORK_CORE_584_TIME );
+
+   // Build PQ signature store from transaction's PQ signatures so that
+   // PQ-key authorities can be verified (Arena R3-API-03).
+   const auto& chain_params = _db.get_global_properties().parameters;
+   graphene::protocol::pq_signature_store pq_sigs(
+       10000,  // max_count
+       chain_params.get_maximum_signature_data_size(),  // max_bytes
+       chain_params.get_disabled_pq_schemes()  // disabled PQ scheme tags
+   );
+   for( const auto& pq_sig : trx.pq_signatures.value )
+      pq_sigs.add( pq_sig );
+
    trx.verify_authority( _db.get_chain_id(),
                          [this]( account_id_type id ){ return &id(_db).active; },
                          [this]( account_id_type id ){ return &id(_db).owner; },
                          [this]( account_id_type id, const operation& op, rejected_predicate_map* rejects ) {
                            return _db.get_viable_custom_authorities(id, op, rejects); },
                          allow_non_immediate_owner,
-                         _db.get_global_properties().parameters.max_authority_depth );
+                         _db.get_global_properties().parameters.max_authority_depth,
+                         GRAPHENE_MAX_SIG_CHECK_DEPTH,
+                         &pq_sigs );
    return true;
 }
 

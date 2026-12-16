@@ -28,6 +28,9 @@
 #include <graphene/chain/hardfork.hpp>
 
 #include <graphene/protocol/restriction_predicate.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
+#include <fc/io/raw.hpp>
+#include <fc/crypto/sha256.hpp>
 
 namespace graphene { namespace chain {
 
@@ -37,6 +40,21 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
 
    try {
       bool allow_non_immediate_owner = ( db.head_block_time() >= HARDFORK_CORE_584_TIME );
+      // Build PQ signature store from proposed transaction's PQ signatures
+      // (Arena R3-API-03). A plain transaction carries no PQ signatures, so
+      // the store is empty; PQ verification happens at execution time instead.
+      const auto& chain_params = db.get_global_properties().parameters;
+      graphene::protocol::pq_signature_store pq_sigs(
+          10000,
+          chain_params.get_maximum_signature_data_size(),
+          chain_params.get_disabled_pq_schemes() );
+
+      // Compute tx_digest manually since sig_digest() is protected on transaction
+      fc::sha256::encoder enc;
+      fc::raw::pack( enc, db.get_chain_id() );
+      fc::raw::pack( enc, proposed_transaction );
+      fc::sha256 tx_digest = enc.result();
+
       verify_authority( proposed_transaction.operations,
                         available_key_approvals,
                         [&db]( account_id_type id ){ return &id( db ).active; },
@@ -48,7 +66,9 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
                         db.get_global_properties().parameters.max_authority_depth,
                         true, /* allow committee */
                         available_active_approvals,
-                        available_owner_approvals );
+                        available_owner_approvals,
+                        &pq_sigs,
+                        tx_digest );
    } 
    catch ( const fc::exception& e )
    {
