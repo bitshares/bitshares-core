@@ -121,23 +121,28 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
          const auto& account_idx = db().get_index_type<account_index>();
          for( const auto& acnt : account_idx.indices() )
          {
-            const auto& auth = acnt.active;
-            if( auth.pq_key_auths.value.empty() )
-               continue;
-            bool only_disabled_pq_keys = true;
-            for( const auto& ka : auth.pq_key_auths.value )
+            // Check both owner and active authorities. GLM F13: the strand-funds
+            // scan previously only checked active, leaving owner-only PQ keys
+            // stranded when their scheme was disabled.
+            for( const auto& auth : { acnt.owner, acnt.active } )
             {
-               uint8_t tag = ka.first.which();
-               if( !( newly_disabled & (1u << tag) ) )
+               if( auth.pq_key_auths.value.empty() )
+                  continue;
+               bool only_disabled_pq_keys = true;
+               for( const auto& ka : auth.pq_key_auths.value )
                {
-                  only_disabled_pq_keys = false;
-                  break;
+                  uint8_t tag = ka.first.which();
+                  if( !( newly_disabled & (1u << tag) ) )
+                  {
+                     only_disabled_pq_keys = false;
+                     break;
+                  }
                }
-            }
-            if( only_disabled_pq_keys && auth.weight_threshold() > 0 )
-            {
-               FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
-                  "Disabling PQ scheme would strand funds for account " + std::to_string(acnt.id.number) + " - all its PQ keys are of the disabled scheme" );
+               if( only_disabled_pq_keys && auth.weight_threshold() > 0 )
+               {
+                  FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
+                     "Disabling PQ scheme would strand funds for account " + std::to_string(acnt.id.number) + " - all its PQ keys are of the disabled scheme" );
+               }
             }
          }
       }
