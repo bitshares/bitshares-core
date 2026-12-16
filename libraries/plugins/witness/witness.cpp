@@ -500,6 +500,18 @@ block_production_condition::block_production_condition_enum witness_plugin::mayb
          _production_skip_flags
          );
    }
+   else if( witness_pq_key.valid() )
+   {
+      // Arena R3-PV-08: witness has a PQ signing key registered on-chain but
+      // this node does not have the corresponding PQ private key. Producing a
+      // classical-only block would be rejected by validate_block_header once
+      // PQ serialization is active. Log an error and skip this slot.
+      elog( "Witness ${w} has a PQ signing key registered but no local PQ private key; "
+            "skipping block production slot to avoid producing a block that will be rejected.",
+            ("w", scheduled_witness) );
+      capture("scheduled_witness", scheduled_witness);
+      return block_production_condition::not_my_turn;
+   }
    else
    {
       // Classical block signing only
