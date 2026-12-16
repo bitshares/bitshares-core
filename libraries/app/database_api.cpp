@@ -484,8 +484,9 @@ vector<flat_set<account_id_type>> database_api_impl::get_key_references_pq( vect
       // PQ keys are indexed by their SHA-256 hash in account_to_pq_key_hash_memberships
       flat_set<account_id_type> result;
 
-      // Compute SHA-256 hash of the PQ public key (raw wire format)
-      fc::sha256 key_hash = fc::sha256::hash( fc::raw::pack( key ) );
+      // Compute SHA-256 hash of the PQ public key using pq_key_id() = SHA-256(tag || data)
+      // per Spec F.1, consistent with account_object indexing.
+      fc::sha256 key_hash = key.key_id();
       std::string key_hash_str = key_hash.str();
 
       auto itr = refs.account_to_pq_key_hash_memberships.find( key_hash_str );

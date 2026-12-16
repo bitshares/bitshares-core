@@ -139,15 +139,18 @@ set< string > account_member_index::get_pq_key_hash_members(const account_object
 {
    set< string > result;
    // BTS-PQ-1: Extract SHA-256 hashes of PQ public keys (non-secp256k1 variants)
-   // from owner and active authorities plus memo key
-   for( auto auth : a.owner.key_auths )
-      if( auth.first.which() != 0 )
-         result.insert( fc::sha256::hash( fc::raw::pack( auth.first ) ).str() );
-   for( auto auth : a.active.key_auths )
-      if( auth.first.which() != 0 )
-         result.insert( fc::sha256::hash( fc::raw::pack( auth.first ) ).str() );
-   if( a.options.memo_key.which() != 0 )
-      result.insert( fc::sha256::hash( fc::raw::pack( a.options.memo_key ) ).str() );
+   // from owner and active authorities plus memo key.
+   // PQ keys are stored in pq_key_auths (gated flat_map) and pq_memo_key (gated optional),
+   // NOT in key_auths/memo_key which hold only classical secp256k1 keys.
+   // Use pq_key_id() = SHA-256(tag || data) per Spec F.1 for consistent key identity.
+   if( !a.owner.pq_key_auths.value.empty() )
+      for( const auto& ka : a.owner.pq_key_auths.value )
+         result.insert( ka.first.key_id().str() );
+   if( !a.active.pq_key_auths.value.empty() )
+      for( const auto& ka : a.active.pq_key_auths.value )
+         result.insert( ka.first.key_id().str() );
+   if( a.options.pq_memo_key.value.valid() )
+      result.insert( a.options.pq_memo_key.value->key_id().str() );
    return result;
 }
 
