@@ -173,12 +173,6 @@ namespace {
                 *extensions.value.maximum_signature_data_size : 0;
    }
 
-   uint32_t chain_parameters::get_chainbase_schema_version() const
-   {
-      return extensions.value.chainbase_schema_version.valid() ?
-                *extensions.value.chainbase_schema_version : 1;
-   }
-
    uint32_t chain_parameters::get_pq_activation_block_num() const
    {
       return extensions.value.pq_activation_block_num.valid() ?

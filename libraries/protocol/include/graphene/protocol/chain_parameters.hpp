@@ -87,7 +87,6 @@ namespace graphene { namespace protocol {
          optional< uint16_t > maker_fee_discount_percent;
          optional< uint32_t > pq_signature_data_fee;   ///< additional fee per byte of PQ signature data beyond classical 65 bytes
          optional< uint32_t > maximum_signature_data_size; ///< per-block signature-byte budget (bytes)
-         optional< uint32_t > chainbase_schema_version;  ///< chainbase schema version for migration/replay path
          optional< bool > pq_serialization_active;     ///< PQ serialization latched on (one-way, cannot be cleared)
          optional< uint32_t > disabled_pq_schemes;    ///< Bit set over pq_public_key_type tags - disabled PQ schemes
          optional< bool > pq_emergency_sunset;        ///< One-way emergency sunset flag for classical-only
@@ -124,10 +123,6 @@ namespace graphene { namespace protocol {
       /// If @c maximum_signature_data_size in @ref extensions is valid, return the value it contains,
       /// otherwise return 0 (no per-block signature-byte budget enforced)
       uint32_t get_maximum_signature_data_size() const;
-
-      /// If @c chainbase_schema_version in @ref extensions is valid, return the value it contains,
-      /// otherwise return 1 (original schema version)
-      uint32_t get_chainbase_schema_version() const;
 
       /// If @c pq_serialization_active in @ref extensions is valid, return its value,
       /// otherwise return false
@@ -195,7 +190,6 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (maker_fee_discount_percent)
       (pq_signature_data_fee)
       (maximum_signature_data_size)
-      (chainbase_schema_version)
       (pq_serialization_active)
       (disabled_pq_schemes)
       (pq_emergency_sunset)
