@@ -37,7 +37,7 @@ uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
    switch ( tag )
    {
       case 0: return 4627;  // ML-DSA-87
-      case 1: return 3309;  // ML-DSA-65 (reserved)
+      case 1: return 0;     // ML-DSA-65: reserved, never accepted (BTS-PQ-1 A3 F.3)
       case 2: return 0;     // SLH-DSA: variable (7856 for 128s, 29792 for 256s)
       case 3: return 4692;  // Hybrid [65][4627]
       case fc::raw::PQ_SIGNATURE_ABSENT_TAG: return 0;   // absent signature: no sig bytes
@@ -47,6 +47,14 @@ uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
 
 void pq_signature_store::add( const pq_signature_type& sig )
 {
+   // Tag 1 (ML-DSA-65) is reserved. A3 F.3 marks it "Reserved, not
+   // implemented, reject": no verifier exists, so the signature could never
+   // earn weight, and accepting it would let a transaction carry an
+   // unimplemented algorithm into a block.
+   if ( sig.which() == 1 )
+      FC_THROW_EXCEPTION( pq_signature_invalid_tag,
+                          "PQ signature tag 1 (ML-DSA-65) is reserved and not implemented" );
+
    // Tag validity check. The absent-signature tag carries no sig bytes.
    uint32_t expected_size = expected_sig_size( sig.which() );
    if ( sig.which() != fc::raw::PQ_SIGNATURE_ABSENT_TAG &&

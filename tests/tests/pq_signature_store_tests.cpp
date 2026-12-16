@@ -84,8 +84,8 @@ BOOST_AUTO_TEST_CASE( long_payload_rejected )
 BOOST_AUTO_TEST_CASE( tag1_and_tag3_exact_length )
 {
    pq_signature_store store;
-   // Tag 1 (ML-DSA-65) is reserved per Independent algorithm guard;
-   // it must be rejected, not accepted.
+   // Tag 1 (ML-DSA-65) is reserved per A3 F.3; it must be rejected, not
+   // accepted, even at its exact 3309-byte length.
    expect_sig_exception<pq_signature_invalid_tag>( [&]{ store.add( make_sig( 1, 0x06, 3309 ) ); } );
    // Tag 3 (hybrid) is valid at exact length.
    store.add( make_sig( 3, 0x07, 4692 ) );
@@ -121,9 +121,11 @@ BOOST_AUTO_TEST_CASE( duplicate_key_ref_rejected )
 
 BOOST_AUTO_TEST_CASE( duplicate_key_ref_is_tag_independent )
 {
+   // Reuse a key_ref across two different accepted tags: tag 0 then tag 2.
    pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x71, 4627 ) );
-   expect_sig_exception<pq_signature_duplicate_key_ref>( [&]{ store.add( make_sig( 1, 0x71, 3309 ) ); } );
+   expect_sig_exception<pq_signature_duplicate_key_ref>(
+      [&]{ store.add( make_sig( 2, 0x71, 7856, 0x03 ) ); } );
    BOOST_CHECK_EQUAL( store.size(), 1u );
 }
 
@@ -172,7 +174,7 @@ BOOST_AUTO_TEST_CASE( zero_byte_budget_rejects_all )
    // budget permits PQ signatures.
    pq_signature_store store( 10000, 0 );
    expect_sig_exception<pq_signature_byte_budget_exceeded>( [&]{ store.add( make_sig( 0, 0x91, 4627 ) ); } );
-   expect_sig_exception<pq_signature_byte_budget_exceeded>( [&]{ store.add( make_sig( 1, 0x92, 3309 ) ); } );
+   expect_sig_exception<pq_signature_byte_budget_exceeded>( [&]{ store.add( make_sig( 3, 0x92, 4692 ) ); } );
    BOOST_CHECK_EQUAL( store.size(), 0u );
    BOOST_CHECK_EQUAL( store.total_bytes(), 0u );
 }
@@ -181,13 +183,13 @@ BOOST_AUTO_TEST_CASE( accessors_stable )
 {
    pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x41, 4627 ) );
-   store.add( make_sig( 1, 0x42, 3309 ) );
+   store.add( make_sig( 2, 0x42, 7856, 0x03 ) );
    store.add( make_sig( 3, 0x43, 4692 ) );
    BOOST_CHECK_EQUAL( store.size(), 3u );
    BOOST_CHECK_EQUAL( store.key_refs().size(), 3u );
    BOOST_CHECK_EQUAL( store.signatures().size(), 3u );
-   BOOST_CHECK( store.find_signature( make_sig( 1, 0x42, 1 ).key_ref() ) != nullptr );
-   BOOST_CHECK( store.find_signature( make_sig( 1, 0x44, 1 ).key_ref() ) == nullptr );
+   BOOST_CHECK( store.find_signature( make_sig( 2, 0x42, 1 ).key_ref() ) != nullptr );
+   BOOST_CHECK( store.find_signature( make_sig( 2, 0x44, 1 ).key_ref() ) == nullptr );
 }
 
 BOOST_AUTO_TEST_CASE( mass_rejection_leaves_store_unchanged )
