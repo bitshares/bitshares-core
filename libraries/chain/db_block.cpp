@@ -1137,6 +1137,20 @@ const witness_object& database::validate_block_header( uint32_t skip, const sign
          FC_ASSERT( next_block.validate_pq_signee( get_chain_id(), *witness.pq_signing_key ),
                     "Invalid PQ block signature" );
       }
+
+      // Spec M.6 / R2-HF-04: validate state_anchor when PQ serialization is active.
+      // The state_anchor is bound into the PQ signature via pq_signing_digest,
+      // so it must match the recomputed state hash at this block height.
+      if( is_pq_serialization_active() )
+      {
+         if( next_block.state_anchor.value != fc::sha256() )
+         {
+            fc::sha256 expected_anchor = compute_state_hash();
+            FC_ASSERT( next_block.state_anchor.value == expected_anchor,
+                       "Invalid state_anchor: does not match recomputed state hash",
+                       ("expected", expected_anchor)("got", next_block.state_anchor.value) );
+         }
+      }
    }
 
    if( 0 == (skip&skip_witness_schedule_check) )
