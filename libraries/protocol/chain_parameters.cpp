@@ -205,11 +205,12 @@ namespace {
 
    uint32_t chain_parameters::get_pq_sunset_deadline() const
    {
-      // When emergency sunset is active, the deadline is effectively immediate.
-      // Return 1 (one second after epoch) so that any head_block_time >= 1
-      // means sunset has been reached.
-      if( get_pq_emergency_sunset() )
-         return 1u;
+      // When emergency sunset is active but no explicit deadline is set,
+      // return 0 (not configured). The sunset guard in db_block.cpp handles
+      // the emergency sunset case by using head_block_time + maintenance
+      // interval as the effective deadline, giving accounts a grace period
+      // to migrate to PQ keys instead of an immediate cut-off.
+      // R3-CA-04: do not return 1 (immediate cut-off).
       return get_pq_authority_deadline();
    }
 
