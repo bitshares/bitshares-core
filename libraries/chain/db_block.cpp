@@ -1318,7 +1318,10 @@ fc::sha256 database::compute_state_hash_for_block( uint32_t block_num )const
       // Note: For historical block state hash, we would need to reconstruct
       // the state as of that block. This is a simplified version that uses
       // current state for witnesses/committee/assets.
-      // A full implementation would require state reconstruction from undo history.
+      // DEFERRED TO FORK 2 (AX-R10): full canonical state hashing with
+      // SHA-384, canonical ordering, and two-serializer agreement is deferred
+      // to Fork 2. Until then, this returns a placeholder hash and is not
+      // used for any consensus-critical purpose.
 
       // Hash chain ID
       fc::raw::pack( h, get_chain_id() );
