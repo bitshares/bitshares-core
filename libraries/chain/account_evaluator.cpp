@@ -283,9 +283,7 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
     // (R2-HF-10)
     if( d.is_pq_serialization_active() || d.get_global_properties().parameters.get_pq_emergency_sunset() )
     {
-       if( o.owner && acnt->owner.pq_key_auths.value.valid() &&
-           !acnt->owner.pq_key_auths.value.empty() &&
-           o.owner->pq_key_auths.value.valid() &&
+       if( o.owner && !acnt->owner.pq_key_auths.value.empty() &&
            o.owner->pq_key_auths.value.empty() )
           FC_THROW_EXCEPTION( fc::exception,
                               "Cannot remove all PQ keys from owner authority "
@@ -293,9 +291,7 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
                               "before sunset.",
                               ("a", acnt->name) );
 
-       if( o.active && acnt->active.pq_key_auths.value.valid() &&
-           !acnt->active.pq_key_auths.value.empty() &&
-           o.active->pq_key_auths.value.valid() &&
+       if( o.active && !acnt->active.pq_key_auths.value.empty() &&
            o.active->pq_key_auths.value.empty() )
           FC_THROW_EXCEPTION( fc::exception,
                               "Cannot remove all PQ keys from active authority "
