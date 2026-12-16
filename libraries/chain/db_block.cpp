@@ -1009,6 +1009,18 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    // A zero deadline means "not configured": until the committee sets T there is
    // no sunset, so the guard must stay inactive. Treating 0 as "1970" would
    // reject every legacy transaction on a chain that never voted a deadline.
+   //
+   // GLM F1: post-sunset, at least one cryptographically verified PQ signature
+   // is required. When skip_transaction_signatures is not set, verify_authority()
+   // (called above) already verifies all PQ signatures against authorities.
+   // When skip_transaction_signatures IS set (block replay, self-generated
+   // blocks), signature verification is bypassed and the PQ presence check
+   // below is the best available guard.
+   //
+   // Consensus-safe skip flags post-sunset: skip_tapos_check, skip_merkle_check,
+   // skip_transaction_dupe_check, skip_block_size_check.
+   // NOT consensus-safe: skip_transaction_signatures (bypasses PQ signature
+   // verification entirely).
    const auto& chain_params = get_global_properties().parameters;
    const uint32_t sunset_deadline = chain_params.get_pq_sunset_deadline();
    bool sunset_reached = sunset_deadline != 0 &&
