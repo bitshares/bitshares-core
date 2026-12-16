@@ -301,8 +301,6 @@ namespace graphene { namespace net {
     pq_key_confirmation_message() {}
   };
 
-  FC_REFLECT_TYPENAME( graphene::net::pq_key_confirmation_message )
-
   enum class peer_connection_direction { unknown, inbound, outbound };
   enum class firewalled_state { unknown, firewalled, not_firewalled };
 
@@ -489,6 +487,7 @@ FC_REFLECT_TYPENAME( graphene::net::hello_message )
 FC_REFLECT_TYPENAME( graphene::net::connection_accepted_message )
 FC_REFLECT_TYPENAME( graphene::net::connection_rejected_message )
 FC_REFLECT_TYPENAME( graphene::net::address_request_message )
+FC_REFLECT_TYPENAME( graphene::net::pq_key_confirmation_message )
 FC_REFLECT_TYPENAME( graphene::net::address_info )
 FC_REFLECT_TYPENAME( graphene::net::address_message )
 FC_REFLECT_TYPENAME( graphene::net::closing_connection_message )
