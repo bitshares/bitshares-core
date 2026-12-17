@@ -2785,22 +2785,87 @@ signed_transaction database_api::update_witness_pq( const string& witness_name,
 
 chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
 {
-   vector<protocol::authority> authorities;
+   //------------------------------------------------------------------------------
+   // R3-API-05: Rate limiting — reject rapid repeated calls to prevent DoS
+   // via unbounded full-state scans on the API thread.
+   //------------------------------------------------------------------------------
+   fc::time_point_sec now = _db.head_block_time();
+   if( now > _pq_migration_interval_start + PQ_MIGRATION_RATE_INTERVAL_SEC )
+   {
+      // New rate-limiting interval: reset counter
+      _pq_migration_interval_start = now;
+      _pq_migration_call_count = 0;
+   }
+   if( _pq_migration_call_count >= PQ_MIGRATION_MAX_CALLS_PER_INTERVAL )
+   {
+      FC_THROW_EXCEPTION( fc::assert_exception,
+         "get_pq_migration_stats rate limit exceeded: max " +
+         std::to_string(PQ_MIGRATION_MAX_CALLS_PER_INTERVAL) +
+         " calls per " +
+         std::to_string(PQ_MIGRATION_RATE_INTERVAL_SEC) + "s" );
+   }
+   _pq_migration_call_count++;
 
-   // Iterate all accounts and collect their active and owner authorities
+   //------------------------------------------------------------------------------
+   // R3-API-05: Cache — return cached value if within TTL, avoiding per-RPC
+   // O(N) scan of all accounts. Cache refreshed on maintenance sweep
+   // (on_applied_block) or on first call after TTL expiry.
+   //------------------------------------------------------------------------------
+   if( now <= _pq_migration_cache_time + PQ_MIGRATION_CACHE_INTERVAL_SEC &&
+       _pq_migration_cache_time != fc::time_point_sec() )
+   {
+      return _pq_migration_cache;
+   }
+
+   //------------------------------------------------------------------------------
+   // R3-API-05: Recompute using account balances (core_in_balance) as value,
+   // not key weights. Authority classification determines the class; balance
+   // determines the "value" for Gate G2 migration accounting.
+   //------------------------------------------------------------------------------
+   chain::pq_migration_stats stats;
+
    const auto& account_idx = _db.get_index_type<account_index>().indices().get<by_id>();
    for( const auto& account : account_idx )
    {
-      authorities.push_back( account.active );
-      authorities.push_back( account.owner );
+      // Classify both active and owner authorities
+      const authority* auths[2] = { &account.active, &account.owner };
+
+      for( const authority* auth : auths )
+      {
+         auto classification = chain::classify_authority( *auth );
+
+         // R3-API-05: use account core balance as "value", not key weight
+         share_type balance = _db.get_balance( account.get_id(), asset_id_type() ).amount;
+
+         switch( classification.pq_class )
+         {
+            case chain::authority_pq_class::classical_only:
+               stats.classical_only_count++;
+               stats.classical_only_value += balance;
+               break;
+            case chain::authority_pq_class::mixed:
+               stats.mixed_count++;
+               stats.mixed_value += balance;
+               break;
+            case chain::authority_pq_class::pq_only:
+               stats.pq_only_count++;
+               stats.pq_only_value += balance;
+               break;
+            case chain::authority_pq_class::and_hybrid:
+               stats.and_hybrid_count++;
+               stats.and_hybrid_value += balance;
+               break;
+         }
+      }
    }
 
-   // Also include witness and committee authorities if they differ
-   // Witness signing keys are not full authority objects and are not
-   // included in migration stats (they are tracked separately via
-   // witness pq_signing_key on the witness_object).
+   //------------------------------------------------------------------------------
+   // Store result in cache for subsequent RPC calls within TTL.
+   //------------------------------------------------------------------------------
+   _pq_migration_cache = stats;
+   _pq_migration_cache_time = now;
 
-   return chain::get_pq_migration_stats( authorities );
+   return stats;
 }
 
 signed_transaction database_api_impl::create_witness_pq( const string& owner_account,
@@ -2910,7 +2975,7 @@ bool database_api_impl::verify_account_authority_pq( const string& account_name_
       if( signers.find( k.first ) != signers.end() )
       {
          total_weight += k.second;
-         if( total_weight >= auth->weight_threshold() )
+         if( total_weight >= auth->weight_threshold )
             return true;
       }
    }
@@ -2921,7 +2986,7 @@ bool database_api_impl::verify_account_authority_pq( const string& account_name_
       if( signers.find( k.first ) != signers.end() )
       {
          total_weight += k.second;
-         if( total_weight >= owner->weight_threshold() )
+         if( total_weight >= owner->weight_threshold )
             return true;
       }
    }
@@ -3561,6 +3626,12 @@ void database_api_impl::handle_object_changed( bool force_notify,
  */
 void database_api_impl::on_applied_block()
 {
+   //------------------------------------------------------------------------------
+   // R3-API-05: Invalidate PQ migration stats cache on each applied block so
+   // the next RPC call recomputes from current state (maintenance sweep).
+   //------------------------------------------------------------------------------
+   _pq_migration_cache_time = fc::time_point_sec();
+
    if (_block_applied_callback)
    {
       auto capture_this = shared_from_this();

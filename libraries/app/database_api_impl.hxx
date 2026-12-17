@@ -454,6 +454,21 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       const graphene::api_helper_indexes::amount_in_collateral_index* amount_in_collateral_index;
       const graphene::api_helper_indexes::asset_in_liquidity_pools_index* asset_in_liquidity_pools_index;
       const graphene::api_helper_indexes::next_object_ids_index* next_object_ids_index;
+
+      //------------------------------------------------------------------------------
+      // R3-API-05: PQ migration stats rate limiting and caching
+      //------------------------------------------------------------------------------
+      // Cache refreshed on maintenance sweep; RPC calls return cached value to
+      // avoid unbounded O(N) full-state scans on the API thread.
+      mutable chain::pq_migration_stats   _pq_migration_cache;
+      mutable fc::time_point_sec          _pq_migration_cache_time;
+      // Rate limit: max calls per interval to prevent DoS via repeated scans.
+      mutable uint32_t                    _pq_migration_call_count = 0;
+      mutable fc::time_point_sec          _pq_migration_interval_start;
+
+      static constexpr uint32_t PQ_MIGRATION_CACHE_INTERVAL_SEC = 60;   // cache TTL
+      static constexpr uint32_t PQ_MIGRATION_MAX_CALLS_PER_INTERVAL = 10; // rate limit cap
+      static constexpr uint32_t PQ_MIGRATION_RATE_INTERVAL_SEC = 60;     // rate limit window
 };
 
 } } // graphene::app
