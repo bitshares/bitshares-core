@@ -50,7 +50,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_roundtrip )
       op.active = optional<authority>();
 
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_public_key_type mldsa_key( 0, mldsa_data );
+      pq_kem_key_type mldsa_key( mldsa_data );
       op.new_memo_key = mldsa_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();
@@ -84,7 +84,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_address_keys )
       op.active = optional<authority>();
 
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_public_key_type mldsa_key( 0, mldsa_data );
+      pq_kem_key_type mldsa_key( mldsa_data );
       op.new_memo_key = mldsa_key;
       op.migrate_address_auths = true;
 
@@ -133,7 +133,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_authority )
       op.active = active_auth;
 
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_public_key_type mldsa_key( 0, mldsa_data );
+      pq_kem_key_type mldsa_key( mldsa_data );
       op.new_memo_key = mldsa_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();
@@ -168,8 +168,8 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_pq_only_authority )
       authority owner_auth;
       owner_auth.set_weight_threshold(50);
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_public_key_type mldsa_key( 0, mldsa_data );
-      owner_auth.add_authority( mldsa_key, 50 );
+      pq_kem_key_type mldsa_key( mldsa_data );
+      owner_auth.add_authority( pq_public_key_type( 0, mldsa_key.data() ), 50 );
 
       op.owner = owner_auth;
       op.active = optional<authority>();
@@ -206,7 +206,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_weight_budget )
       op.active = authority();
 
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_public_key_type mldsa_key( 0, mldsa_data );
+      pq_kem_key_type mldsa_key( mldsa_data );
       op.new_memo_key = mldsa_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();

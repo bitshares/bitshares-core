@@ -137,7 +137,7 @@ BOOST_AUTO_TEST_CASE( wire_case_9_account_migrate_pq )
    op.fee.amount = c.get<int64_t>( "fields.fee.amount" );
    fc::from_variant( fc::variant( c.get<std::string>( "fields.account" ) ), op.account );
 
-   graphene::protocol::pq_public_key_type memo_key;
+   graphene::protocol::pq_kem_key_type memo_key;
    memo_key._tag = c.get<int>( "fields.new_memo_key.tag" );
    std::string hex = c.get<std::string>( "fields.new_memo_key.data" );
    std::vector<char> data;

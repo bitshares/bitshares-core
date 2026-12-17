@@ -441,7 +441,7 @@ public:
    // PQ private keys (BTS-PQ-1): maps PQ public key -> serialized private key (WIF-like format)
    map<chain::pq_public_key_type, string> _pq_keys;
    // ML-KEM-1024 memo decapsulation keys, keyed by their encapsulation key (hex dk value).
-   map<chain::pq_public_key_type, string> _pq_memo_keys;
+   map<chain::pq_kem_key_type, string> _pq_memo_keys;
    fc::sha256                  _checksum;
 
    chain_id_type           _chain_id;

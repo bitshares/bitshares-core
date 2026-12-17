@@ -762,7 +762,7 @@ bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_h
 
    fc::mlkem_decapsulation_key dk = fc::mlkem_decapsulation_key::from_data( dk_data );
    fc::mlkem_encapsulation_key ek = dk.public_key();
-   chain::pq_public_key_type pq_ek( 0, ek.data() );
+   chain::pq_kem_key_type pq_ek( ek.data() );
    _pq_memo_keys[pq_ek] = dk_hex;
    return true;
 }
@@ -772,7 +772,7 @@ string wallet_api_impl::export_pq_memo_key( const string& account_name_or_id )co
    const account_object& account_data = get_account( account_name_or_id );
    FC_ASSERT( account_data.options.pq_memo_key.value.valid(),
               "Account ${a} has no PQ memo key", ("a", account_name_or_id) );
-   const chain::pq_public_key_type& ek = *account_data.options.pq_memo_key.value;
+   const chain::pq_kem_key_type& ek = *account_data.options.pq_memo_key.value;
    auto it = _pq_memo_keys.find( ek );
    FC_ASSERT( it != _pq_memo_keys.end(),
               "Wallet does not hold the PQ memo key for ${a}", ("a", account_name_or_id) );

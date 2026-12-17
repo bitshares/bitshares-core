@@ -374,7 +374,7 @@ namespace graphene { namespace wallet { namespace detail {
       _pq_memo_keys.clear();
       for( const auto& [ek_hex, dk_hex] : _wallet.pq_memo_keys )
       {
-         auto ek = chain::pq_public_key_type::from_string( ek_hex );
+         auto ek = chain::pq_kem_key_type::from_string( ek_hex );
          _pq_memo_keys[ ek ] = dk_hex;
       }
 

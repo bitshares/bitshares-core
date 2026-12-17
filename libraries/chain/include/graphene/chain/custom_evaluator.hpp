@@ -38,7 +38,16 @@ namespace graphene { namespace chain {
       public:
          typedef custom_operation operation_type;
 
-         void_result do_evaluate( const custom_operation& o ){ return void_result(); }
+         void_result do_evaluate( const custom_operation& o )
+   {
+      // R2-CB-02: Gate registry custom operations behind PQ serialization
+      // activation. Pre-fork nodes must not accept registry_object entries
+      // they cannot parse.
+      if( o.id == graphene::protocol::CUSTOM_OP_TYPE_REGISTRY )
+         FC_ASSERT( db().is_pq_serialization_active(),
+                    "Registry custom operations require PQ serialization to be active" );
+      return void_result();
+   }
 
          void_result do_apply( const custom_operation& o )
          { try {

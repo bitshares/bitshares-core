@@ -124,8 +124,8 @@ BOOST_AUTO_TEST_CASE( account_options_pq_memo_key_legacy_unchanged )
 {
    graphene::protocol::account_options o;
    o.memo_key = graphene::protocol::public_key_type();
-   o.pq_memo_key.value = graphene::protocol::pq_public_key_type(
-      0, std::vector<char>( 2592, 0x42 ) );
+   o.pq_memo_key.value = graphene::protocol::pq_kem_key_type(
+      std::vector<char>( 2592, 0x42 ) );
 
    // Legacy format: pq_memo_key emits zero bytes, so the packed output is
    // byte-for-byte identical to an account with no pq_memo_key set.

@@ -111,7 +111,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       // Act: migrate to a new ML-DSA-87 memo key
       std::vector<char> mldsa_pk_bytes( 2592, 0x42 );
       fc::mldsa87_public_key new_memo_key( mldsa_pk_bytes );
-      pq_public_key_type pq_memo_key( 0, mldsa_pk_bytes );
+      pq_kem_key_type pq_memo_key( mldsa_pk_bytes );
 
       signed_transaction trx;
       account_migrate_pq_operation op;
@@ -179,7 +179,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       // First migration: set ML-DSA-87 memo key
       std::vector<char> key1( 2592, 0x01 );
       fc::mldsa87_public_key pk1( key1 );
-      pq_public_key_type pq_key1( 0, key1 );
+      pq_kem_key_type pq_key1( key1 );
 
       signed_transaction trx1;
       account_migrate_pq_operation op1;
@@ -204,7 +204,7 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       // Second migration: change to different key
       std::vector<char> key2( 2592, 0x02 );
       fc::mldsa87_public_key pk2( key2 );
-      pq_public_key_type pq_key2( 0, key2 );
+      pq_kem_key_type pq_key2( key2 );
 
       signed_transaction trx2;
       account_migrate_pq_operation op2;

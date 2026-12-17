@@ -197,15 +197,13 @@ struct sign_state
          const authority& auth = *au;
 
          uint64_t total_weight = 0;
-         uint64_t total_pq_weight = 0;
          uint64_t verified_pq_weight = 0;
-         bool has_pq_keys = !auth.pq_key_auths.value.empty();
 
          for( const auto& k : auth.key_auths )
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold && !has_pq_keys )
+               if( total_weight >= auth.weight_threshold )
                   return true;
             }
 
@@ -213,14 +211,13 @@ struct sign_state
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold && !has_pq_keys )
+               if( total_weight >= auth.weight_threshold )
                   return true;
             }
 
          for( const auto& k : auth.pq_key_auths.value )
          {
-            total_pq_weight += k.second;
-            if( _pq_sigs && _tx_digest.data()[0] != 0 )
+            if( _pq_sigs )
             {
                fc::sha256 key_ref = k.first.key_id();
                const pq_signature_type* pq_sig = _pq_sigs->find_signature( key_ref );
@@ -254,14 +251,21 @@ struct sign_state
                      if( sig.size() != fc::HYBRID_SIGNATURE_SIZE ) break;
                      fc::hybrid_signature hyb( sig );
                      fc::mldsa87_public_key pk( k.first.data() );
-                     fc::verify_result result = fc::pq_dual_verify(
+                     fc::verify_result pq_result = fc::pq_dual_verify(
                         pk,
                         std::vector<char>( _tx_digest.data(), _tx_digest.data() + 32 ),
                         hyb.mldsa87_signature() );
-                     if( result.verified() )
-                     {
-                        verified_pq_weight += k.second;
-                     }
+                     if( !pq_result.verified() )
+                        break;
+                     // CORE-04: verify the classical leg of the hybrid signature
+                     // Recover the public key from the compact signature and check
+                     // it against the authority's key_auths.
+                     fc::ecc::compact_signature cs;
+                     memcpy( cs.data(), hyb.classical_signature().data(), 65 );
+                     fc::ecc::public_key classical_pk( cs, _tx_digest );
+                     if( auth.key_auths.find( classical_pk ) == auth.key_auths.end() )
+                        break;
+                     verified_pq_weight += k.second;
                      break;
                   }
                   default: break; // unknown tag
@@ -269,10 +273,9 @@ struct sign_state
             }
          }
 
-         // All PQ key_auths must have verified signatures (no partial PQ weight).
-         if( has_pq_keys && verified_pq_weight < total_pq_weight )
-            return false;
-
+         // PQ weight is additive: sum verified PQ key weights, return true
+         // when total (classical + verified PQ) >= threshold. Do not require
+         // every PQ key to verify (CORE-01).
          total_weight += verified_pq_weight;
          if( total_weight >= auth.weight_threshold )
             return true;
