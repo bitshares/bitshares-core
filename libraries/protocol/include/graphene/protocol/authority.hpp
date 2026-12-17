@@ -63,6 +63,11 @@ namespace graphene { namespace protocol {
          return auth_weights < weight_threshold;
       }
 
+      void add_authorities()
+      {
+         // Base case: no more authorities to add
+      }
+
       template<typename AuthType>
       void add_authorities(AuthType k, weight_type w)
       {

@@ -145,6 +145,13 @@ fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, 
    fc::variants result;
    result.reserve(ids.size());
 
+   // R2-HF-08: Wrap serialization in scoped_pq_format so PQ-gated fields
+   // (authorities with pq_key_auths, signed_transaction with pq_signatures)
+   // are included when PQ serialization is active. Without this, RPC clients
+   // reading objects in legacy format would silently drop PQ fields.
+   fc::raw::scoped_pq_format fmt(
+      _db.is_pq_serialization_active() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy );
+
    std::transform(ids.begin(), ids.end(), std::back_inserter(result),
                   [this,to_subscribe](object_id_type id) -> fc::variant {
       if(auto obj = _db.find_object(id))
