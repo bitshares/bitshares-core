@@ -67,11 +67,22 @@ class stcp_socket : public virtual fc::iostream
     /// nonces derived from an incrementing counter.
     void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
 
+    /// Store the PQ session secret without switching to GCM yet.
+    /// Used to defer rekey until both peers have confirmed the session key.
+    void set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
+
+    /// Returns the stored PQ session secret (for deferred rekey after confirmation).
+    const std::array<unsigned char, 32>& get_pq_session_secret() const { return _pq_session_secret; }
+    bool has_pq_session_secret_stored() const { return _pq_session_secret_set; }
+
     /// Returns true if the socket has been rekeyed with a PQ session secret.
     bool has_pq_session_secret() const { return _using_pq_gcm; }
 
-    /// Returns the PQ session secret (for key confirmation HMAC verification).
-    const std::array<unsigned char, 32>& get_pq_session_secret() const { return _pq_gcm_key; }
+    /// Returns the PQ send record key (for key confirmation HMAC verification).
+    const std::array<unsigned char, 32>& get_pq_send_key() const { return _pq_send_key; }
+
+    /// Returns the PQ recv record key.
+    const std::array<unsigned char, 32>& get_pq_recv_key() const { return _pq_recv_key; }
 
     /// Returns the PQ confirmation key (for HMAC-SHA-384 key confirmation).
     const std::array<unsigned char, 32>& get_pq_confirm_key() const { return _pq_confirm_key; }
@@ -90,9 +101,15 @@ class stcp_socket : public virtual fc::iostream
     bool _write_buffer_in_use;
 #endif
     // PQ AES-256-GCM record layer (active after rekey_with_pq_secret).
-    std::array<unsigned char, 32> _pq_gcm_key;
+    // Directional keys: separate keys for send and recv to avoid GCM nonce
+    // reuse across directions (GLM F17).
+    std::array<unsigned char, 32> _pq_send_key;
+    std::array<unsigned char, 32> _pq_recv_key;
     // PQ HMAC-SHA-384 confirmation key (active after rekey_with_pq_secret).
     std::array<unsigned char, 32> _pq_confirm_key;
+    // Stored PQ session secret for deferred rekey after mutual confirmation (R4-PT-05).
+    std::array<unsigned char, 32> _pq_session_secret;
+    bool                          _pq_session_secret_set = false;
     uint64_t                      _send_nonce_counter = 0;
     uint64_t                      _recv_nonce_counter = 0;
     bool                          _using_pq_gcm = false;

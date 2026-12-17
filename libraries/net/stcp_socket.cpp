@@ -36,6 +36,8 @@
 #include <fc/network/ip.hpp>
 #include <fc/exception/exception.hpp>
 
+#include <openssl/evp.h>
+
 #include <graphene/net/stcp_socket.hpp>
 
 namespace graphene { namespace net {
@@ -92,32 +94,60 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
 { try {
     if( _using_pq_gcm )
     {
-      // AES-256-GCM: read nonce (12 bytes) || ciphertext || tag (16 bytes)
-      // We know the plaintext length (len), so wire bytes = len + 12 + 16
-      const std::size_t wire_bytes = len + 12 + 16;
-      if (!_read_buffer)
-        _read_buffer.reset(new char[wire_bytes], [](char* p){ delete[] p; });
+      // AES-256-GCM length-prefixed record (R4-PT-03 / GLM F17):
+      //   uint32_t plaintext_length (4 bytes, little-endian)
+      //   nonce (12 bytes, counter-based)
+      //   ciphertext (plaintext_length bytes)
+      //   tag (16 bytes)
+      // Directional recv key; receiver compares nonce to expected counter.
 
-      // Read nonce (12 bytes) - blocks until all 12 bytes received
+      // Read the 4-byte length prefix.
+      char len_prefix[4];
+      _sock.read( len_prefix, 4 );
+      uint32_t plaintext_len = (uint8_t)len_prefix[0]
+                             | ((uint8_t)len_prefix[1] << 8)
+                             | ((uint8_t)len_prefix[2] << 16)
+                             | ((uint8_t)len_prefix[3] << 24);
+      if( plaintext_len > len )
+      {
+         wlog( "PQ GCM record length ${l} exceeds requested ${n}", ("l", plaintext_len)("n", len) );
+         _sock.close();
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_record_overflow" );
+      }
+
+      // Read nonce (12 bytes).
       char nonce_buf[12];
       _sock.read( nonce_buf, 12 );
 
-      // Read ciphertext + tag (len + 16 bytes) - blocks until all received
-      _sock.read( _read_buffer.get(), wire_bytes - 12 );
+      // Verify nonce matches expected receive counter (replay / reorder protection).
+      uint8_t expected_nonce[12];
+      memcpy( expected_nonce, &_recv_nonce_counter, 8 );
+      memset( expected_nonce + 8, 0, 4 );
+      if( memcmp( nonce_buf, expected_nonce, 12 ) != 0 )
+      {
+         wlog( "PQ GCM nonce mismatch: expected counter ${c}, closing connection",
+               ("c", _recv_nonce_counter) );
+         _sock.close();
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_nonce_mismatch" );
+      }
+
+      // Read ciphertext + tag.
+      if (!_read_buffer)
+         _read_buffer.reset(new char[plaintext_len + 16], [](char* p){ delete[] p; });
+      _sock.read( _read_buffer.get(), plaintext_len + 16 );
 
       fc::aes_gcm_sealed_box box;
       box.nonce.assign( nonce_buf, nonce_buf + 12 );
-      box.ciphertext.assign( _read_buffer.get(), _read_buffer.get() + len );
-      box.tag.assign( _read_buffer.get() + len, _read_buffer.get() + len + 16 );
+      box.ciphertext.assign( _read_buffer.get(), _read_buffer.get() + plaintext_len );
+      box.tag.assign( _read_buffer.get() + plaintext_len, _read_buffer.get() + plaintext_len + 16 );
 
       std::vector<char> plaintext = fc::aes_256_gcm_open(
-         *reinterpret_cast<const std::array<unsigned char, 32>*>(_pq_gcm_key.data()),
+         *reinterpret_cast<const std::array<unsigned char, 32>*>(_pq_recv_key.data()),
          box );
 
-      size_t plaintext_len = std::min<size_t>(plaintext.size(), len);
-      memcpy( buffer, plaintext.data(), plaintext_len );
+      memcpy( buffer, plaintext.data(), plaintext.size() );
       _recv_nonce_counter++;
-      return plaintext_len;
+      return plaintext.size();
     }
 
     assert( len > 0 && (len % 16) == 0 );
@@ -164,36 +194,74 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
 { try {
     if( _using_pq_gcm )
     {
-      // AES-256-GCM: nonce (12 bytes) || ciphertext || tag (16 bytes)
-      // Use incrementing counter as nonce for uniqueness.
+      // AES-256-GCM length-prefixed record (R4-PT-03 / GLM F17):
+      //   uint32_t plaintext_length (4 bytes, little-endian)
+      //   nonce (12 bytes, counter-based)
+      //   ciphertext (plaintext_length bytes)
+      //   tag (16 bytes)
+      // Directional send key; counter nonce never repeats with the same key.
+
+      std::vector<char> plaintext( buffer, buffer + len );
+
+      // Counter-based nonce: 8-byte send counter + 4 zero bytes.
       std::array<unsigned char, 12> nonce;
       memcpy( nonce.data(), &_send_nonce_counter, 8 );
-      // Fill remaining 4 bytes with zeros (counter is 8 bytes, nonce is 12)
       memset( nonce.data() + 8, 0, 4 );
 
-      fc::aes_gcm_sealed_box box = fc::aes_256_gcm_seal(
-         *reinterpret_cast<const std::array<unsigned char, 32>*>(_pq_gcm_key.data()),
-         std::vector<char>( buffer, buffer + len ) );
+      // Seal with the counter nonce (aes_256_gcm_seal uses a random nonce,
+      // so we perform the EVP operations directly to bind the counter nonce).
+      EVP_CIPHER_CTX* ctx = EVP_CIPHER_CTX_new();
+      if ( !ctx )
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_seal: EVP_CIPHER_CTX_new failed" );
+      if ( EVP_EncryptInit_ex( ctx, EVP_aes_256_gcm(), nullptr,
+                               _pq_send_key.data(),
+                               nonce.data() ) != 1 )
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_seal: EVP_EncryptInit_ex failed" );
 
-      // Override nonce with our counter-based nonce
-      box.nonce.assign( nonce.begin(), nonce.end() );
+      int out_len = 0;
+      std::vector<char> ciphertext( plaintext.size() + EVP_MAX_BLOCK_LENGTH );
+      if ( EVP_EncryptUpdate( ctx,
+                              reinterpret_cast<unsigned char*>( ciphertext.data() ),
+                              &out_len,
+                              reinterpret_cast<const unsigned char*>( plaintext.data() ),
+                              static_cast<int>( plaintext.size() ) ) != 1 )
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_seal: EVP_EncryptUpdate failed" );
+      int ciphertext_len = out_len;
 
-      size_t total_len = 12 + box.ciphertext.size() + 16;
-      const std::size_t write_buffer_length = 4096 + 12 + 16;
+      if ( EVP_EncryptFinal_ex( ctx,
+                                reinterpret_cast<unsigned char*>( ciphertext.data() ) + out_len,
+                                &out_len ) != 1 )
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_seal: EVP_EncryptFinal_ex failed" );
+      ciphertext_len += out_len;
+      ciphertext.resize( ciphertext_len );
+
+      std::array<unsigned char, 16> tag;
+      if ( EVP_CIPHER_CTX_ctrl( ctx, EVP_CTRL_GCM_GET_TAG, 16, tag.data() ) != 1 )
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_seal: get tag failed" );
+      EVP_CIPHER_CTX_free( ctx );
+
+      // Total wire length = 4 (length prefix) + 12 (nonce) + ct + 16 (tag).
+      const std::size_t total_len = 4 + 12 + ciphertext.size() + 16;
+      const std::size_t write_buffer_length = 4096 + 4 + 12 + 16;
       if (!_write_buffer)
-        _write_buffer.reset(new char[write_buffer_length], [](char* p){ delete[] p; });
+         _write_buffer.reset(new char[write_buffer_length], [](char* p){ delete[] p; });
 
-      // Write nonce || ciphertext || tag
+      // Write: length prefix || nonce || ciphertext || tag
       char* ptr = _write_buffer.get();
-      memcpy( ptr, box.nonce.data(), 12 );
+      ptr[0] = (char)( len & 0xFF );
+      ptr[1] = (char)(( len >> 8 ) & 0xFF );
+      ptr[2] = (char)(( len >> 16 ) & 0xFF );
+      ptr[3] = (char)(( len >> 24 ) & 0xFF );
+      ptr += 4;
+      memcpy( ptr, nonce.data(), 12 );
       ptr += 12;
-      memcpy( ptr, box.ciphertext.data(), box.ciphertext.size() );
-      ptr += box.ciphertext.size();
-      memcpy( ptr, box.tag.data(), 16 );
+      memcpy( ptr, ciphertext.data(), ciphertext.size() );
+      ptr += ciphertext.size();
+      memcpy( ptr, tag.data(), 16 );
 
       _sock.write( _write_buffer, total_len );
       _send_nonce_counter++;
-      return total_len;
+      return len; // return plaintext length, not wire length
     }
 
     assert( len > 0 && (len % 16) == 0 );
@@ -252,18 +320,28 @@ void stcp_socket::accept()
 
 void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
 {
-  // Derive separate keys via HKDF-SHA-384 with distinct info labels
-  // (Arena R4-PT-07: key separation between record encryption and confirmation).
+  // Derive directional keys via HKDF-SHA-384 with distinct info labels
+  // (R4-PT-03 / GLM F17 / R4-PT-07: key separation between send, recv,
+  // and confirmation so the same session secret never reuses a key+
+  // nonce pair across directions).
   std::vector<char> ikm( pq_secret.data(), pq_secret.data() + 32 );
-  const char* record_label = "BTS-PQ-P2P/record-key";
+  const char* send_label  = "BTS-PQ-P2P/send-record-key";
+  const char* recv_label  = "BTS-PQ-P2P/recv-record-key";
   const char* confirm_label = "BTS-PQ-P2P/confirm-key";
-  std::vector<char> record_info( record_label, record_label + std::strlen( record_label ) );
+  std::vector<char> send_info( send_label, send_label + std::strlen( send_label ) );
+  std::vector<char> recv_info( recv_label, recv_label + std::strlen( recv_label ) );
   std::vector<char> confirm_info( confirm_label, confirm_label + std::strlen( confirm_label ) );
-  std::vector<char> record_key_vec = fc::hkdf_sha384( ikm, {}, record_info, 32 );
+  std::vector<char> send_key_vec  = fc::hkdf_sha384( ikm, {}, send_info, 32 );
+  std::vector<char> recv_key_vec  = fc::hkdf_sha384( ikm, {}, recv_info, 32 );
   std::vector<char> confirm_key_vec = fc::hkdf_sha384( ikm, {}, confirm_info, 32 );
 
-  memcpy( _pq_gcm_key.data(), record_key_vec.data(), 32 );
+  memcpy( _pq_send_key.data(), send_key_vec.data(), 32 );
+  memcpy( _pq_recv_key.data(), recv_key_vec.data(), 32 );
   memcpy( _pq_confirm_key.data(), confirm_key_vec.data(), 32 );
+
+  // Store the raw session secret for deferred rekey / confirmation.
+  memcpy( _pq_session_secret.data(), pq_secret.data(), 32 );
+  _pq_session_secret_set = true;
 
   // Reset nonce counters for the new session.
   _send_nonce_counter = 0;
@@ -272,7 +350,17 @@ void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_
   // Switch to PQ AES-256-GCM record layer.
   _using_pq_gcm = true;
 
-  ilog( "PQ session key rekey completed: separate record and confirmation keys derived via HKDF-SHA-384" );
+  ilog( "PQ session key rekey completed: directional send/recv and confirmation keys derived via HKDF-SHA-384" );
+}
+
+void stcp_socket::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
+{
+  // Store the raw session secret without switching to GCM yet.
+  // Rekey is deferred until both peers have confirmed the session key (R4-PT-05).
+  memcpy( _pq_session_secret.data(), pq_secret.data(), 32 );
+  _pq_session_secret_set = true;
+
+  ilog( "PQ session secret stored; rekey deferred until mutual confirmation" );
 }
 
 

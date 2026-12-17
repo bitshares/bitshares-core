@@ -47,7 +47,11 @@ namespace graphene { namespace net {
   using graphene::protocol::transaction_id_type;
   using graphene::protocol::signed_block;
 
-  typedef fc::static_variant< fc::ecc::public_key_data, fc::mldsa87_public_key > node_id_t;
+  // BTS-PQ-1 R4-PT-02: node_id_t restored to public_key_data (33 bytes) so
+  // hello node_public_key serialises as exactly 33 bytes for legacy framing
+  // compatibility. ML-DSA-87 identity travels in hello user_data (pq_identity_key)
+  // rather than in node_id_t.
+  typedef fc::ecc::public_key_data node_id_t;
   typedef fc::ripemd160 item_hash_t;
   struct item_id
   {

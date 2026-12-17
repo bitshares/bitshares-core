@@ -195,6 +195,12 @@ namespace graphene { namespace net
       _message_connection.rekey_with_pq_secret( pq_secret );
     }
 
+    void peer_connection::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
+    {
+      VERIFY_CORRECT_THREAD();
+      _message_connection.set_pq_session_secret( pq_secret );
+    }
+
     void peer_connection::accept_connection()
     {
       VERIFY_CORRECT_THREAD();

@@ -76,6 +76,7 @@ namespace graphene { namespace net {
     public:
       fc::tcp_socket& get_socket();
       void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+      void             set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
       void accept();
       void connect_to(const fc::ip::endpoint& remote_endpoint);
       void bind(const fc::ip::endpoint& local_endpoint);
@@ -195,53 +196,22 @@ namespace graphene { namespace net {
           }
           _bytes_received += LEGACY_HEADER_SIZE;
 
-          // Copy legacy header fields
+          // Copy legacy header fields (message_header is now exactly 8 bytes:
+          // size + msg_type, no version byte). Protocol version is negotiated
+          // via hello user_data (pq_version field), not the frame header.
           memcpy((char*)&m, buffer, LEGACY_HEADER_SIZE);
-          m.version = P2P_PROTOCOL_VERSION_LEGACY;  // default for legacy peers
-
-          // PQ nodes send a version byte after the legacy header
-          if (sizeof(message_header) > LEGACY_HEADER_SIZE)
-          {
-            try {
-              _sock.read(buffer, sizeof(message_header) - LEGACY_HEADER_SIZE);
-            } catch ( const fc::canceled_exception& ) {
-              io_error = true;
-              throw;
-            }
-            _bytes_received += sizeof(message_header) - LEGACY_HEADER_SIZE;
-            memcpy(((char*)&m) + LEGACY_HEADER_SIZE, buffer, sizeof(message_header) - LEGACY_HEADER_SIZE);
-          }
 
           FC_ASSERT( m.size.value() <= MAX_MESSAGE_SIZE, "", ("m.size",m.size.value())("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
 
           // Calculate how much of the message data we already have in buffer
-          // (only for PQ headers where we read extra bytes)
-          size_t header_data_in_buffer = 0;
-          if (sizeof(message_header) > LEGACY_HEADER_SIZE)
-          {
-            // The version byte read (4 bytes total: 1 version + 3 padding)
-            // contains no message data, so header_data_in_buffer = 0
-            header_data_in_buffer = 0;
-          }
-
+          // (message_header is now exactly LEGACY_HEADER_SIZE = 8 bytes).
           size_t leftover = BUFFER_SIZE - sizeof(message_header);
           size_t remaining_bytes_with_padding = 16 * ((m.size.value() - leftover + 15) / 16);
           m.data.resize(leftover + remaining_bytes_with_padding); //give extra 16 bytes to allow for padding added in send call
 
-          // If we read extra bytes with the PQ header, they don't contain message data
-          // (they're just version + padding), so we start reading message data fresh
-          size_t data_offset = 0;
-          if (sizeof(message_header) > LEGACY_HEADER_SIZE)
-          {
-            // No message data was in the version/padding bytes
-            data_offset = 0;
-          }
-          else
-          {
-            // Legacy: buffer contained LEFTOVER bytes of message data after the 8-byte header
-            std::copy(buffer + LEGACY_HEADER_SIZE, buffer + sizeof(buffer), m.data.begin());
-            data_offset = leftover;
-          }
+          // Legacy: buffer contained LEFTOVER bytes of message data after the 8-byte header
+          std::copy(buffer + LEGACY_HEADER_SIZE, buffer + sizeof(buffer), m.data.begin());
+          size_t data_offset = leftover;
 
           if (remaining_bytes_with_padding)
           {
@@ -274,7 +244,13 @@ namespace graphene { namespace net {
                       confirm_str.c_str(), confirm_str.size() );
                   std::vector<char> expected( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
                   if( confirm_msg.confirmation == expected )
-                    ilog( "PQ key confirmation verified" );
+                    {
+                      ilog( "PQ key confirmation verified" );
+                      // R4-PT-05: if we have a stored session secret but haven'
+                      // rekeyed yet, rekey now that the peer has confirmed the shared session key.
+                      if( _sock.has_pq_session_secret_stored() && !_sock.has_pq_session_secret() )
+                         _sock.rekey_with_pq_secret( _sock.get_pq_session_secret() );
+                    }
                   else
                   {
                     wlog( "PQ key confirmation mismatch — closing connection" );
@@ -476,6 +452,12 @@ namespace graphene { namespace net {
       _sock.rekey_with_pq_secret( pq_secret );
     }
 
+    void message_oriented_connection_impl::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
+    {
+      VERIFY_CORRECT_THREAD();
+      _sock.set_pq_session_secret( pq_secret );
+    }
+
   } // end namespace graphene::net::detail
 
 
@@ -554,6 +536,11 @@ namespace graphene { namespace net {
   void message_oriented_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
   {
     my->rekey_with_pq_secret( pq_secret );
+  }
+
+  void message_oriented_connection::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
+  {
+    my->set_pq_session_secret( pq_secret );
   }
 
 } } // end namespace graphene::net

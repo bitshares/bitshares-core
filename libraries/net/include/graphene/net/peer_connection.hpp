@@ -222,6 +222,13 @@ namespace graphene { namespace net
       /// BTS-PQ-1 Task 3.2: Store the hello message for transcript hash computation
       fc::optional< hello_message > last_hello_message;
 
+      /// BTS-PQ-1 R4-PT-04: Responder's own connection_accepted PQ fields, stored
+      /// when sending connection_accepted so the full transcript (including the
+      /// initiator's KEM CT from address_request) can be recomputed later.
+      fc::optional< std::string > pq_our_memo_key;
+      fc::optional< std::string > pq_our_kem_ct_to_initiator;
+      fc::optional< std::string > pq_our_identity_key;
+
       using item_to_time_map_type = std::unordered_map<item_id, fc::time_point>;
 
       /// Blockchain synchronization state data
@@ -309,6 +316,7 @@ namespace graphene { namespace net
 
       fc::tcp_socket& get_socket();
       void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+      void             set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
       void             accept_connection();
       void connect_to(const fc::ip::endpoint& remote_endpoint,
                       const fc::optional<fc::ip::endpoint>& local_endpoint = fc::optional<fc::ip::endpoint>());

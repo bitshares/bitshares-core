@@ -75,7 +75,7 @@ std::vector<char> pq_memo_decrypt(
    const pq_memo_envelope& envelope,
    bool hybrid = false );
 
-// Compute key_id = SHA-256(tag || public key bytes) for a PQ public key.
+// Compute key_id = SHA-384(tag || public key bytes)[0:32] for a PQ public key (BSIP-151).
 fc::sha256 pq_key_id( const pq_public_key_type& key );
 
 } } // namespace graphene::protocol

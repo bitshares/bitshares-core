@@ -207,7 +207,7 @@ struct pq_public_key_type
    const std::vector<char>& data() const { return _data; }
    size_t   data_size() const { return _data.size(); }
 
-   fc::sha256 key_id() const;  // Spec F.1: SHA-256(tag || data)
+   fc::sha256 key_id() const;  // Spec F.1 / BSIP-151: SHA-384(tag || data)[0:32]
 
    std::string to_string() const;
    static pq_public_key_type from_string( const std::string& s );

@@ -64,6 +64,10 @@ namespace graphene { namespace net {
 
        /// Rekey the socket with a PQ-derived session secret (32 bytes).
        void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+
+       /// Store the PQ session secret without switching to GCM yet.
+       /// Rekey is deferred until both peers have confirmed the session key (R4-PT-05).
+       void set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
      private:
        std::unique_ptr<detail::message_oriented_connection_impl> my;
   };

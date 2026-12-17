@@ -114,11 +114,16 @@ pq_public_key_type pq_public_key_type::from_string( const std::string& s )
 
 fc::sha256 pq_public_key_type::key_id() const
 {
-   // Spec F.1: key_id = SHA-256(tag || data)
+   // Spec F.1 / BSIP-151: key_id = SHA-384(tag || data)[0:32]
+   // CNSA 2.0 requires SHA-384 minimum; we truncate to 256 bits to keep the
+   // fc::sha256 return type and wire format unchanged (key_ref is 32 bytes).
    std::vector<char> buf;
    buf.push_back( static_cast<char>( _tag ) );
    buf.insert( buf.end(), _data.begin(), _data.end() );
-   return fc::sha256::hash( buf.data(), buf.size() );
+   fc::sha384 hash = fc::sha384::hash( buf.data(), buf.size() );
+   fc::sha256 result;
+   memcpy( result.data(), hash.data(), 32 );
+   return result;
 }
 
 } } // graphene::protocol

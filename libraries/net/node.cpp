@@ -96,15 +96,17 @@ namespace graphene { namespace net { namespace detail {
 // Must match CORE_PQ_1.hf HARDFORK_BTS_PQ_1_TIME (1924992000 = Jan 1 2031).
 static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
 
-   // BTS-PQ-1 D12: canonical handshake transcript for P2P PQ downgrade protection.
-   // Packs hello_message (upstream field order), user_data without the
-   // pq_transcript_sig entry, then the connection_accepted fields that precede
-   // the signature. Both peers must produce identical bytes.
+   // BTS-PQ-1 R4-PT-04: canonical handshake transcript for P2P PQ downgrade protection.
+   // Packs the hello message, the connection_accepted PQ fields (memo key, KEM CT to
+   // initiator, identity key), the initiator's KEM CT to the responder, and the ECDH
+   // shared secret. Both peers must produce identical bytes.
    static fc::sha384 compute_p2p_pq_transcript(
       const hello_message& hello,
       const fc::optional<std::string>& pq_memo_key = fc::optional<std::string>(),
-      const fc::optional<std::string>& kem_ct = fc::optional<std::string>(),
-      const fc::optional<std::string>& pq_identity_key = fc::optional<std::string>() )
+      const fc::optional<std::string>& kem_ct_to_initiator = fc::optional<std::string>(),
+      const fc::optional<std::string>& pq_identity_key = fc::optional<std::string>(),
+      const fc::optional<std::string>& kem_ct_to_responder = fc::optional<std::string>(),
+      const fc::optional<fc::sha512>& ecdh_secret = fc::optional<fc::sha512>() )
    {
       fc::sha384::encoder enc;
       fc::raw::pack( enc, hello.user_agent );
@@ -119,8 +121,11 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       user_data.erase( "pq_transcript_sig" );
       fc::raw::pack( enc, fc::variant_object( user_data ) );
       fc::raw::pack( enc, pq_memo_key );
+      fc::raw::pack( enc, kem_ct_to_initiator );
       fc::raw::pack( enc, pq_identity_key );
-      fc::raw::pack( enc, kem_ct );
+      fc::raw::pack( enc, kem_ct_to_responder );
+      if( ecdh_secret.valid() )
+         fc::raw::pack( enc, *ecdh_secret );
       return enc.result();
    }
 
@@ -1666,10 +1671,11 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
          return;
       }
 
-      // BTS-PQ-1 D12/Task 3.2: P2P transcript-signed downgrade protection.
-      // The ML-DSA-87 transcript signature travels in user_data["pq_transcript_sig"],
-      // so hello_message keeps the upstream reflected field order.
+      // BTS-PQ-1 R4-PT-04: verify transcript signature unconditionally when peer
+      // advertises pq_version (not only when pq_required). A peer that speaks the
+      // PQ protocol must sign the handshake transcript.
       const bool peer_sent_pq_sig = hello_message_received.user_data.contains( "pq_transcript_sig" );
+      const bool peer_advertises_pq = hello_message_received.user_data.contains( "pq_version" );
       if( _node_configuration.pq_required && !peer_sent_pq_sig )
       {
          wlog( "PQ required but peer ${peer} sent no PQ transcript signature", ("peer", remote_endpoint) );
@@ -1703,13 +1709,15 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             return;
          }
       }
-      if( peer_sent_pq_sig )
+      // R4-PT-04: verify transcript signature whenever the peer advertises pq_version,
+      // regardless of pq_required.
+      if( peer_advertises_pq || peer_sent_pq_sig )
       {
          if( !hello_message_received.user_data.contains( "pq_identity_key" ) )
          {
-            wlog( "Peer ${peer} sent a PQ transcript signature but no pq_identity_key",
+            wlog( "Peer ${peer} advertises PQ but sent no pq_identity_key",
                   ("peer", remote_endpoint) );
-            if( _node_configuration.pq_required )
+            if( _node_configuration.pq_required || peer_advertises_pq )
             {
                disconnect_from_peer( originating_peer, "Missing PQ identity key in hello" );
                return;
@@ -1732,7 +1740,7 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                {
                   wlog( "Invalid PQ transcript signature in hello message from peer ${peer}",
                         ("peer", remote_endpoint) );
-                  if( _node_configuration.pq_required )
+                  if( _node_configuration.pq_required || peer_advertises_pq )
                   {
                      disconnect_from_peer( originating_peer, "Invalid PQ transcript signature" );
                      return;
@@ -1747,7 +1755,7 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             {
                wlog( "Failed to verify PQ transcript signature from peer ${peer}: ${e}",
                      ("peer", remote_endpoint)("e", e.to_detail_string()) );
-               if( _node_configuration.pq_required )
+               if( _node_configuration.pq_required || peer_advertises_pq )
                {
                   disconnect_from_peer( originating_peer, "PQ transcript verification failed" );
                   return;
@@ -2062,12 +2070,16 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             // and encapsulation key, plus an ML-KEM ciphertext to the initiator.
             connection_accepted_message conn_accepted;
             if( _node_configuration.pq_encapsulation_key.valid() )
+            {
                conn_accepted.pq_memo_key = _node_configuration.pq_encapsulation_key->to_base58();
+               originating_peer->pq_our_memo_key = conn_accepted.pq_memo_key;
+            }
             if( _node_configuration.pq_signing_key.valid() )
             {
                fc::mldsa87_public_key identity_pub = _node_configuration.pq_signing_key->public_key();
                conn_accepted.pq_identity_key = fc::to_base58(
                   std::vector<char>( identity_pub.data().begin(), identity_pub.data().end() ) );
+               originating_peer->pq_our_identity_key = conn_accepted.pq_identity_key;
             }
             // Arena R4-PT-08: responder's PQ format fingerprint
             conn_accepted.pq_format = _delegate->get_block_time( _delegate->get_head_block_id() ) >= fc::time_point_sec(PQ_HARDFORK_BTS_PQ_1_TIME_SEC) ? "pq1" : "legacy";
@@ -2079,6 +2091,7 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                   fc::mlkem_encapsulation_key peer_ek( originating_peer->pq_peer_encapsulation_key );
                   auto encaps = fc::mlkem1024_encaps( peer_ek );
                   conn_accepted.kem_ct_to_initiator = fc::to_base58( encaps.ciphertext );
+                  originating_peer->pq_our_kem_ct_to_initiator = conn_accepted.kem_ct_to_initiator;
                   originating_peer->pq_ss_r2i.assign(
                      encaps.shared_secret.begin(), encaps.shared_secret.end() );
                }
@@ -2093,12 +2106,15 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                }
             }
 
-            // Bind hello || connection_accepted into the transcript hash.
+            // Bind hello || connection_accepted || ECDH secret into the transcript hash.
+            fc::sha512 classical_secret = originating_peer->get_shared_secret();
             fc::sha384 transcript_hash = compute_p2p_pq_transcript(
                hello_message_received,
                conn_accepted.pq_memo_key,
                conn_accepted.kem_ct_to_initiator,
-               conn_accepted.pq_identity_key );
+               conn_accepted.pq_identity_key,
+               fc::optional<std::string>(),
+               classical_secret );
             originating_peer->pq_transcript_hash = transcript_hash;
 
             if( _node_configuration.pq_signing_key.valid() )
@@ -2237,13 +2253,15 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                encaps.shared_secret.begin(), encaps.shared_secret.end() );
             kem_ct_to_responder = fc::to_base58( encaps.ciphertext );
 
+            fc::sha512 classical_secret = originating_peer->get_shared_secret();
             fc::sha384 transcript_hash = originating_peer->pq_transcript_hash.valid()
                ? *originating_peer->pq_transcript_hash
                : compute_p2p_pq_transcript( *originating_peer->last_hello_message,
                                             conn_accepted.pq_memo_key,
                                             conn_accepted.kem_ct_to_initiator,
-                                            conn_accepted.pq_identity_key );
-            fc::sha512 classical_secret = originating_peer->get_shared_secret();
+                                            conn_accepted.pq_identity_key,
+                                            kem_ct_to_responder,
+                                            classical_secret );
             std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
             std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
             std::vector<char> session_key = fc::derive_p2p_session_key(
@@ -2259,18 +2277,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
-            originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
-
-            // Send PQ key confirmation: HMAC-SHA-384(pq_session_secret, "confirm")
-            fc::hmac<fc::sha384> hmac;
-            std::string confirm_str = "confirm";
-            fc::sha384 hmac_result = hmac.digest(
-                reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
-                confirm_str.c_str(), confirm_str.size() );
-            std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
-            pq_key_confirmation_message confirm_msg;
-            confirm_msg.confirmation = confirm_data;
-            originating_peer->send_message( confirm_msg );
+            // R4-PT-05: store session secret for deferred rekey. Do NOT rekey or
+            // send confirmation yet; responder confirms first under classical layer,
+            // then both sides rekey and exchange confirmations under GCM.
+            originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
 
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer}",
                   ("peer", originating_peer->get_remote_endpoint()) );
@@ -2384,7 +2394,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       if( request.pq_kem_ct_to_responder.valid()
           && _node_configuration.pq_decapsulation_key.valid()
           && _node_configuration.pq_encapsulation_key.valid()
-          && originating_peer->pq_transcript_hash.valid()
+          && originating_peer->last_hello_message.valid()
+          && originating_peer->pq_our_memo_key.valid()
+          && originating_peer->pq_our_kem_ct_to_initiator.valid()
+          && originating_peer->pq_our_identity_key.valid()
           && !originating_peer->pq_peer_encapsulation_key.empty() )
       {
          try
@@ -2394,10 +2407,20 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                fc::mlkem1024_decaps( *_node_configuration.pq_decapsulation_key, i2r_ct );
             originating_peer->pq_ss_i2r.assign( ss_i2r_arr.begin(), ss_i2r_arr.end() );
 
+            // Recompute the full transcript with both KEM CTs and ECDH secret
+            // (R4-PT-04: transcript covers both hellos + both KEM CTs + ECDH secret).
             fc::sha512 classical_secret = originating_peer->get_shared_secret();
+            fc::sha384 transcript_hash = compute_p2p_pq_transcript(
+               *originating_peer->last_hello_message,
+               *originating_peer->pq_our_memo_key,
+               *originating_peer->pq_our_kem_ct_to_initiator,
+               *originating_peer->pq_our_identity_key,
+               *request.pq_kem_ct_to_responder,
+               classical_secret );
+            originating_peer->pq_transcript_hash = transcript_hash;
+
             std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
-            std::vector<char> transcript_vec( originating_peer->pq_transcript_hash->data(),
-                                              originating_peer->pq_transcript_hash->data() + 48 );
+            std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
             std::vector<char> session_key = fc::derive_p2p_session_key(
                classical_vec,
                originating_peer->pq_ss_i2r,
@@ -2411,7 +2434,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             std::copy( session_key.begin(), session_key.end(),
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
-            originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
+
+            // R4-PT-05: store session secret, send confirmation under classical layer,
+            // then rekey. Both sides confirm before switching to GCM.
+            originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
 
             // Send PQ key confirmation: HMAC-SHA-384(pq_session_secret, "confirm")
             fc::hmac<fc::sha384> hmac;
@@ -2423,6 +2449,9 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             pq_key_confirmation_message confirm_msg;
             confirm_msg.confirmation = confirm_data;
             originating_peer->send_message( confirm_msg );
+
+            // Now rekey to GCM after confirmation sent under classical layer.
+            originating_peer->rekey_with_pq_secret( originating_peer->pq_session_secret );
 
             ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (responder side)",
                   ("peer", originating_peer->get_remote_endpoint()) );

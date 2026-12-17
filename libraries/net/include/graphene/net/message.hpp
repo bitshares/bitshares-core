@@ -40,8 +40,9 @@ namespace graphene { namespace net {
    */
   // P2P protocol version for the message frame. Version 1 is the legacy
 // secp256k1-only format; version 2 is the BTS-PQ-1 format with PQ fields
-// in user_data. A version byte in the header lets peers detect protocol
-// mismatch before parsing the hello message.
+// in user_data. Protocol version is negotiated via hello user_data
+// (pq_version field), not a byte in the message header. All peers use the
+// same 8-byte legacy header (size + msg_type) for framing compatibility.
 constexpr uint8_t P2P_PROTOCOL_VERSION_LEGACY = 1;
 constexpr uint8_t P2P_PROTOCOL_VERSION_PQ = 2;
 
@@ -49,12 +50,10 @@ struct message_header
   {
      boost::endian::little_uint32_buf_t size;   // number of bytes in message, capped at MAX_MESSAGE_SIZE
      boost::endian::little_uint32_buf_t msg_type;  // every channel gets a 16 bit message type specifier
-     uint8_t                          version;  // P2P protocol version (1=legacy, 2=PQ)
      message_header()
      {
         size = 0;
         msg_type = 0;
-        version = P2P_PROTOCOL_VERSION_LEGACY;
      }
   };
 
@@ -85,7 +84,6 @@ struct message_header
         msg_type = T::type;
         data     = fc::raw::pack(m);
         size     = (uint32_t)data.size();
-        version = P2P_PROTOCOL_VERSION_PQ;  // PQ nodes use protocol version 2
      }
 
      message_hash_type id()const
