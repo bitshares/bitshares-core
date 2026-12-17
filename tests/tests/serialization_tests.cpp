@@ -264,7 +264,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_operation_serialization_test )
       op.owner = optional<authority>();
       op.active = optional<authority>();
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
+      std::vector<char> mldsa_data( fc::ML_KEM_1024_ENCAP_KEY_SIZE, 0x43 );
       pq_kem_key_type mldsa_key( mldsa_data ); // tag 0 = ML-KEM-1024
       op.new_memo_key = mldsa_key;
       op.migrate_address_auths = false;
@@ -395,7 +395,7 @@ BOOST_AUTO_TEST_CASE( proposal_create_with_pq_operation_serialization_test )
       migrate_op.fee = asset(100);
       migrate_op.account = account_id_type(2);
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
+      std::vector<char> mldsa_data( fc::ML_KEM_1024_ENCAP_KEY_SIZE, 0x43 );
       pq_kem_key_type mldsa_key( mldsa_data );
       migrate_op.new_memo_key = mldsa_key;
 
@@ -446,7 +446,7 @@ BOOST_AUTO_TEST_CASE( merge_boundary_pq_operations_serialization_test )
       migrate_op.fee = asset(100);
       migrate_op.account = account_id_type(4);
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x43 );
+      std::vector<char> mldsa_data( fc::ML_KEM_1024_ENCAP_KEY_SIZE, 0x43 );
       pq_kem_key_type mldsa_key( mldsa_data );
       migrate_op.new_memo_key = mldsa_key;
 

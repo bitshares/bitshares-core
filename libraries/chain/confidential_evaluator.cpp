@@ -35,9 +35,20 @@ void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_op
 { try {
    const auto& d = db();
 
-   // BTS-PQ-1: Hard-fork-disable new blind/CA operations after PQ serialization active
-   if ( d.is_pq_serialization_active() )
-      FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after PQ serialization active" );
+   // R4-PM-07: Blind ops are allowed during the BSIP-141 exit window (from the
+   // committee vote that set disable_confidential until vote time + pq_exit_window_seconds).
+   // After the window elapses, new blind/CA operations are refused.
+   const auto& chain_params = d.get_global_properties().parameters;
+   if( chain_params.get_disabled_pq_schemes() & 0x40u )
+   {
+      auto exit_window_seconds = chain_params.get_pq_exit_window_seconds();
+      auto disabled_time = chain_params.get_pq_confidential_disabled_time();
+      fc::time_point_sec disabled_tp =
+         disabled_time != 0 ? fc::time_point_sec(disabled_time) : HARDFORK_BTS_PQ_1_TIME;
+      auto exit_window_end = disabled_tp + fc::seconds(exit_window_seconds);
+      if( disabled_time != 0 && d.head_block_time() >= exit_window_end )
+         FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after exit window elapsed" );
+   }
 
    const auto& atype = o.amount.asset_id(db()); 
    FC_ASSERT( atype.allow_confidential() );
@@ -85,9 +96,19 @@ void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blin
 { try {
    const auto& d = db();
 
-   // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
-   if ( d.is_pq_serialization_active() )
-      FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
+   // R4-PM-07: Blind ops allowed during BSIP-141 exit window; refused after window elapses.
+   const auto& chain_params = d.get_global_properties().parameters;
+   if( chain_params.get_disabled_pq_schemes() & 0x40u )
+   {
+      auto exit_window_seconds = chain_params.get_pq_exit_window_seconds();
+      auto disabled_time = chain_params.get_pq_confidential_disabled_time();
+      fc::time_point_sec disabled_tp =
+         disabled_time != 0 ? fc::time_point_sec(disabled_time) : HARDFORK_BTS_PQ_1_TIME;
+      auto exit_window_end = disabled_tp + fc::seconds(exit_window_seconds);
+      if( disabled_time != 0 && d.head_block_time() >= exit_window_end )
+         FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after exit window elapsed" );
+   }
+
    o.fee.asset_id(d);  // verify fee is a legit asset 
    const auto& bbi = d.get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
@@ -133,9 +154,19 @@ void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operatio
 { try {
    const auto& d = db();
 
-   // BTS-PQ-1: Hard-fork-disable new blind/CA operations after HARDFORK_BTS_PQ_1_TIME
-   if ( d.is_pq_serialization_active() )
-      FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after hard fork activation" );
+   // R4-PM-07: Blind ops allowed during BSIP-141 exit window; refused after window elapses.
+   const auto& chain_params = d.get_global_properties().parameters;
+   if( chain_params.get_disabled_pq_schemes() & 0x40u )
+   {
+      auto exit_window_seconds = chain_params.get_pq_exit_window_seconds();
+      auto disabled_time = chain_params.get_pq_confidential_disabled_time();
+      fc::time_point_sec disabled_tp =
+         disabled_time != 0 ? fc::time_point_sec(disabled_time) : HARDFORK_BTS_PQ_1_TIME;
+      auto exit_window_end = disabled_tp + fc::seconds(exit_window_seconds);
+      if( disabled_time != 0 && d.head_block_time() >= exit_window_end )
+         FC_THROW_EXCEPTION( fc::exception, "New blind/CA operations disabled after exit window elapsed" );
+   }
+
    o.fee.asset_id(db());  // verify fee is a legit asset 
    const auto& bbi = db().get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
@@ -200,12 +231,16 @@ void_result unblind_to_pq_account_evaluator::do_evaluate( const unblind_to_pq_ac
    FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED( d.head_block_time() ),
               "unblind_to_pq_account is not enabled before the BTS-PQ-1 hardfork" );
 
-   // Exit window available for pq_exit_window_seconds from PQ activation.
-   // BSIP-141: exit window of no less than 12 months from vote to disable.
-   // Configurable via pq_exit_window_seconds chain parameter (default 365 days).
+   // Exit window available for pq_exit_window_seconds from the committee vote
+   // that disabled confidential ops (BSIP-141). The vote time is recorded in
+   // chain_parameters.pq_confidential_disabled_time; fall back to the hardfork
+   // time only if no vote time is recorded (legacy path).
    const auto& chain_params = d.get_global_properties().parameters;
    auto exit_window_seconds = chain_params.get_pq_exit_window_seconds();
-   auto exit_window_end = HARDFORK_BTS_PQ_1_TIME + fc::seconds(exit_window_seconds);
+   auto disabled_time = chain_params.get_pq_confidential_disabled_time();
+   fc::time_point_sec disabled_tp =
+      disabled_time != 0 ? fc::time_point_sec(disabled_time) : HARDFORK_BTS_PQ_1_TIME;
+   auto exit_window_end = disabled_tp + fc::seconds(exit_window_seconds);
    FC_ASSERT( d.head_block_time() < exit_window_end,
               "Exit window has closed; blinded balances are permanently locked after sunset" );
 

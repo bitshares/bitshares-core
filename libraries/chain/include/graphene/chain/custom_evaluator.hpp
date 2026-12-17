@@ -73,9 +73,10 @@ namespace graphene { namespace chain {
                      const auto& key_v = obj["pq_memo_key"];
                      if( key_v.is_string() )
                      {
-                        // Base58-encoded BTSKEM key → decode to raw bytes
-                        auto pk = fc::mldsa87_public_key::from_base58( key_v.as_string() );
-                        pq_memo_key = pk.data();
+                        // Base58-encoded BTSKEM key → decode to raw ML-KEM-1024 bytes.
+                        // R4-PM-06: use ML-KEM codec (BTSKEM prefix), not ML-DSA codec.
+                        auto ek = fc::mlkem_encapsulation_key::from_base58( key_v.as_string() );
+                        pq_memo_key = ek.data();
                      }
                      else if( key_v.is_array() )
                      {
@@ -122,6 +123,13 @@ namespace graphene { namespace chain {
                         FC_THROW( "Account '${a}' not found", ("a", account_str) );
                      account_id = itr->id;
                   }
+
+                  // R4-PM-06: bind registry entry to signing account. The payload
+                  // account must be the custom_operation payer or be listed in
+                  // required_auths; otherwise any account could claim any registry entry.
+                  FC_ASSERT( account_id == o.payer || o.required_auths.count( account_id ) > 0,
+                             "Registry payload account ${a} is not the payer or a required auth",
+                             ("a", account_str) );
 
                   const auto& ridx = d.get_index_type< registry_index >().indices().get< by_account >();
                   auto ritr = ridx.find( account_id );

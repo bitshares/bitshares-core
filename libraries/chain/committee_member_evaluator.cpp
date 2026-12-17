@@ -184,7 +184,8 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
          "pq_activation_block_num cannot be set by committee proposal; it is set by the chain at PQ promotion" );
    }
 
-   db().modify(db().get_global_properties(), [&o](global_property_object& p) {
+   database& d = db();
+   d.modify(d.get_global_properties(), [&o,&d](global_property_object& p) {
       // The activation height is a one-way latch recorded at promotion. A later
       // parameter proposal carries a fresh chain_parameters value that does not
       // include it, so copy the recorded height forward or a post-activation
@@ -194,6 +195,21 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
       if( updated.get_pq_activation_block_num() == 0 )
          updated.extensions.value.pq_activation_block_num =
             p.parameters.extensions.value.pq_activation_block_num;
+
+      // R4-PM-07: Record the chain time when disable_confidential is first voted in.
+      // The BSIP-141 exit window is computed from this recorded vote time (+ pq_exit_window_seconds),
+      // not from the compile-time hardfork constant.
+      const uint32_t current_disabled = p.parameters.get_disabled_pq_schemes();
+      uint32_t proposed_disabled = 0;
+      if( updated.extensions.value.disabled_pq_schemes.valid() )
+         proposed_disabled = *updated.extensions.value.disabled_pq_schemes;
+      const uint32_t disable_confidential_bit = 0x40u;
+      const bool newly_disabled = (proposed_disabled & disable_confidential_bit) &&
+                                  !(current_disabled & disable_confidential_bit);
+      if( newly_disabled && !updated.extensions.value.pq_confidential_disabled_time.valid() )
+         updated.extensions.value.pq_confidential_disabled_time =
+            d.head_block_time().sec_since_epoch();
+
       p.pending_parameters = updated;
    });
 

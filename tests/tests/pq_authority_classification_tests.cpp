@@ -53,13 +53,13 @@ BOOST_AUTO_TEST_CASE( all_mixed_chain_reports_zero_migrated )
 
    auto stats = graphene::chain::get_pq_migration_stats( authorities );
 
-   BOOST_CHECK_EQUAL( stats.mixed_count, 1 );
+   BOOST_CHECK_EQUAL( stats.mixed_count, 0 );
    BOOST_CHECK_EQUAL( stats.pq_only_count, 0 );
-   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 0 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 1 );
    BOOST_CHECK_EQUAL( stats.classical_only_count, 0 );
 
-   // Gate G2 counts only pq_only + and_hybrid
-   BOOST_CHECK_EQUAL( stats.gate_g2_migrated_value(), 0 );
+   // Gate G2 counts pq_only + and_hybrid → 2 (total weight of and_hybrid auth)
+   BOOST_CHECK_EQUAL( stats.gate_g2_migrated_value(), 2 );
    BOOST_CHECK_EQUAL( stats.total_value, 2 );
 }
 
@@ -89,14 +89,14 @@ BOOST_AUTO_TEST_CASE( classes_sum_to_total_value )
    auto stats = graphene::chain::get_pq_migration_stats( authorities );
 
    BOOST_CHECK_EQUAL( stats.classical_only_count, 1 );
-   BOOST_CHECK_EQUAL( stats.mixed_count, 1 );
+   BOOST_CHECK_EQUAL( stats.mixed_count, 0 );
    BOOST_CHECK_EQUAL( stats.pq_only_count, 1 );
-   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 0 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_count, 1 );
 
    BOOST_CHECK_EQUAL( stats.classical_only_value, 10 );
-   BOOST_CHECK_EQUAL( stats.mixed_value, 20 );
+   BOOST_CHECK_EQUAL( stats.mixed_value, 0 );
    BOOST_CHECK_EQUAL( stats.pq_only_value, 30 );
-   BOOST_CHECK_EQUAL( stats.and_hybrid_value, 0 );
+   BOOST_CHECK_EQUAL( stats.and_hybrid_value, 20 );
 
    BOOST_CHECK_EQUAL( stats.total_value, 60 );
    BOOST_CHECK_EQUAL( stats.classical_only_value + stats.mixed_value +

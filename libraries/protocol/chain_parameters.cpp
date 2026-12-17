@@ -268,5 +268,11 @@ namespace {
    {
       return extensions.value.pq_exit_window_seconds.valid() ?
                 *extensions.value.pq_exit_window_seconds : 365u * 86400u;
+   }
+
+   uint32_t chain_parameters::get_pq_confidential_disabled_time() const
+   {
+      return extensions.value.pq_confidential_disabled_time.valid() ?
+                *extensions.value.pq_confidential_disabled_time : 0u;
    }}}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

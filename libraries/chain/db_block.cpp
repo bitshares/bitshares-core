@@ -44,8 +44,9 @@
 
 #include <fc/io/raw.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/thread/parallel.hpp>
-
+#include <algorithm>
 namespace graphene { namespace chain {
 
 bool database::is_known_block( const block_id_type& id )const
@@ -1243,7 +1244,46 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
       if( 0 == (skip&skip_transaction_dupe_check) )
          trx->id();
       if( 0 == (skip&skip_transaction_signatures) )
+      {
          trx->get_signature_keys( get_chain_id() );
+
+         // GLM F18: Pre-verify PQ signatures in parallel to avoid serial ML-DSA-87
+         // verification on the _apply_transaction block-push critical path.
+         if( !trx->pq_signatures.value.empty() && is_pq_serialization_active() )
+         {
+            auto get_active = [this]( account_id_type id ) { return &id(*this).active; };
+            auto get_owner  = [this]( account_id_type id ) { return &id(*this).owner; };
+
+            // Resolve which PQ authority keys match this transaction's signatures.
+            // get_signature_keys_pq walks required authorities and returns keys whose
+            // key_id() matches a signature key_ref.
+            set<pq_public_key_type> pq_keys = trx->get_signature_keys_pq(
+               get_active, get_owner, true );
+
+            // Verify each ML-DSA-87 signature against the transaction digest.
+            // Each signature is verified independently, so this is parallel-safe.
+            fc::sha256::encoder enc;
+            fc::raw::pack( enc, get_chain_id() );
+            fc::raw::pack( enc, *trx );
+            fc::sha256 tx_digest = enc.result();
+            for( const auto& sig : trx->pq_signatures.value )
+            {
+               if( sig._tag != 0 )
+                  continue; // only ML-DSA-87 (tag 0) is cryptographically verifiable here
+               auto pk_it = std::find_if( pq_keys.begin(), pq_keys.end(),
+                  [&sig]( const pq_public_key_type& k ) { return k.key_id() == sig.key_ref(); } );
+               if( pk_it == pq_keys.end() )
+                  continue; // no matching authority key; verify_authority will reject
+               fc::mldsa87_public_key mldsa_pk( pk_it->data() );
+               bool ok = fc::pq_single_verify(
+                  mldsa_pk,
+                  std::vector<char>( tx_digest.data(), tx_digest.data() + 32 ),
+                  sig.sig() );
+               FC_ASSERT( ok, "PQ signature pre-verification failed for key_ref ${kr}",
+                          ("kr", sig.key_ref()) );
+            }
+         }
+      }
    }
 }
 

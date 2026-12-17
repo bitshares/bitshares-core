@@ -96,6 +96,7 @@ namespace graphene { namespace protocol {
          optional< uint32_t > pq_migration_percent;   ///< Gate G2: percent of active-account value on PQ authorities (tenths of a percent)
          optional< uint32_t > pq_exit_window_seconds; ///< BSIP-141: exit window seconds from vote to disable (default 365 days)
          optional< uint32_t > pq_activation_block_num; ///< Block at which pq_serialization_active took effect. 0 or unset = not active. Set once at promotion.
+         optional< uint32_t > pq_confidential_disabled_time; ///< Chain time when disable_confidential was voted in; exit window computed from this value
       };
 
       extension<ext> extensions;
@@ -165,6 +166,11 @@ namespace graphene { namespace protocol {
       /// otherwise return 365 days (BSIP-141 default exit window)
       uint32_t get_pq_exit_window_seconds() const;
 
+      /// Returns the chain time when disable_confidential was voted in,
+      /// or 0 if confidential ops have not been disabled by committee vote.
+      /// Used to compute the BSIP-141 exit window (vote time + pq_exit_window_seconds).
+      uint32_t get_pq_confidential_disabled_time() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -199,6 +205,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_migration_percent)
       (pq_exit_window_seconds)
       (pq_activation_block_num)
+      (pq_confidential_disabled_time)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,
