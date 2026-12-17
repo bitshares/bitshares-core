@@ -217,6 +217,35 @@ inline bool operator == ( const pq_public_key_type& p1, const pq_public_key_type
 inline bool operator != ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return p1._tag != p2._tag || p1._data != p2._data; }
 inline bool operator <  ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return std::tie(p1._tag, p1._data) < std::tie(p2._tag, p2._data); }
 
+//------------------------------------------------------------------------------
+// pq_kem_key_type: ML-KEM-1024 encapsulation key for PQ memos.
+//   Tag 0 = ML-KEM-1024 encapsulation key (1568 B)
+//   Uses BTSKEM base58 prefix with SHA-384 checksum.
+//   Separate from pq_public_key_type to avoid confusion with signature keys.
+//------------------------------------------------------------------------------
+struct pq_kem_key_type
+{
+   uint8_t  _tag = 0;   // 0 = ML-KEM-1024 encapsulation key (1568 B)
+   std::vector<char> _data;
+
+   pq_kem_key_type() : _tag(0) {}
+   pq_kem_key_type( const std::vector<char>& data ) : _tag(0), _data(data) {}
+   pq_kem_key_type( const char* data, size_t size ) : _tag(0), _data(data, data + size) {}
+
+   uint8_t  which() const { return _tag; }
+   const std::vector<char>& data() const { return _data; }
+   size_t   data_size() const { return _data.size(); }
+
+   fc::sha256 key_id() const;  // Spec F.1 / BSIP-151: SHA-384(tag || data)[0:32]
+
+   std::string to_string() const;
+   static pq_kem_key_type from_string( const std::string& s );
+};
+
+inline bool operator == ( const pq_kem_key_type& p1, const pq_kem_key_type& p2 ) { return p1._tag == p2._tag && p1._data == p2._data; }
+inline bool operator != ( const pq_kem_key_type& p1, const pq_kem_key_type& p2 ) { return p1._tag != p2._tag || p1._data != p2._data; }
+inline bool operator <  ( const pq_kem_key_type& p1, const pq_kem_key_type& p2 ) { return std::tie(p1._tag, p1._data) < std::tie(p2._tag, p2._data); }
+
 enum asset_issuer_permission_flags {
     charge_market_fee    = 0x01,
     white_list           = 0x02,
@@ -327,6 +356,7 @@ struct fee_schedule;
 
 FC_REFLECT( graphene::protocol::public_key_type, (_key) )
 FC_REFLECT( graphene::protocol::pq_public_key_type, (_tag)(_data) )
+FC_REFLECT( graphene::protocol::pq_kem_key_type, (_tag)(_data) )
 
 namespace fc {
 

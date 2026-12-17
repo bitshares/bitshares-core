@@ -277,7 +277,7 @@ struct unblind_to_pq_account_operation : public base_operation
    asset                 amount;           ///< total amount being unblinded from inputs
    vector<blind_input>   inputs;
    account_id_type       to;           ///< destination account (may hold PQ keys)
-   optional<pq_public_key_type> pq_memo_key;  ///< new PQ memo key for the destination account
+   optional<pq_kem_key_type> pq_memo_key;  ///< new PQ memo key for the destination account
    blind_factor_type     blinding_factor;
 
    account_id_type fee_payer()const { return to; }

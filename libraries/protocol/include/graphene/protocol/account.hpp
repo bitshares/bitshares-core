@@ -89,8 +89,9 @@ namespace graphene { namespace protocol {
       /// account's balance of core asset.
       flat_set<vote_id_type> votes;
       extensions_type        extensions;
-      /** Post-quantum memo key (gated: zero bytes in legacy format). */
-      fc::raw::pq_gated< optional< pq_public_key_type > > pq_memo_key;
+      /** Post-quantum memo key (gated: zero bytes in legacy format).
+       * Uses pq_kem_key_type for ML-KEM-1024 encapsulation key (BTSKEM prefix). */
+      fc::raw::pq_gated< optional< pq_kem_key_type > > pq_memo_key;
       /** Protected account profile (gated: zero bytes in legacy format).
        *  When active, owner changes are delayed, recovery requires a
        *  commitment + contest period, and guardian quorum may be required
@@ -239,7 +240,7 @@ namespace graphene { namespace protocol {
       /// New active authority (may contain PQ key variants).
       optional<authority> active;
       /// New memo key (may be PQ variant).
-      optional<pq_public_key_type> new_memo_key;
+      optional<pq_kem_key_type> new_memo_key;
       /// When true, address authorities are migrated to key_auths derived from
       /// the replacement keys. When false and address_auths are present, the
       // operation is refused.

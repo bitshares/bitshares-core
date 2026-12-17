@@ -126,4 +126,61 @@ fc::sha256 pq_public_key_type::key_id() const
    return result;
 }
 
+// pq_kem_key_type key_id(): SHA-384(tag || data)[0:32] (BSIP-151 / CNSA 2.0)
+fc::sha256 pq_kem_key_type::key_id() const
+{
+   std::vector<char> buf;
+   buf.push_back( static_cast<char>( _tag ) );
+   buf.insert( buf.end(), _data.begin(), _data.end() );
+   fc::sha384 hash = fc::sha384::hash( buf.data(), buf.size() );
+   fc::sha256 result;
+   memcpy( result.data(), hash.data(), 32 );
+   return result;
+}
+
+// to_string() with BTSKEM prefix and SHA-384 checksum
+std::string pq_kem_key_type::to_string() const
+{
+   const char* prefix = "BTSKEM";
+   FC_ASSERT( _data.size() == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+              "pq_kem_key_type: ML-KEM-1024 EK must be 1568 bytes" );
+
+   // Pack binary: [tag (1 byte)][data (exact size)], then a SHA-384-truncated checksum.
+   std::vector<char> buf;
+   buf.reserve( 1 + _data.size() + 4 );
+   buf.push_back( static_cast<char>( _tag ) );
+   buf.insert( buf.end(), _data.begin(), _data.end() );
+   fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
+   buf.insert( buf.end(), h.data(), h.data() + 4 );
+   return std::string( prefix ) + fc::to_base58( buf );
+}
+
+pq_kem_key_type pq_kem_key_type::from_string( const std::string& s )
+{
+   const char* prefix = "BTSKEM";
+   FC_ASSERT( s.size() > std::strlen( prefix ) && s.compare( 0, std::strlen( prefix ), prefix ) == 0,
+              "Invalid PQ KEM key: expected BTSKEM prefix" );
+
+   std::vector<char> bin = fc::from_base58( s.substr( std::strlen( prefix ) ) );
+   FC_ASSERT( bin.size() >= 1 + 4, "Invalid PQ KEM key: too short" );
+
+   uint8_t tag = static_cast<uint8_t>( bin[0] );
+   FC_ASSERT( tag == 0,
+              "pq_kem_key_type: only tag 0 (ML-KEM-1024 EK) is supported, got tag ${t}", ("t", tag) );
+
+   // Verify the checksum before allocating or trusting the payload.
+   std::vector<char> to_hash( bin.begin(), bin.end() - 4 );
+   fc::sha384 h = fc::sha384::hash( to_hash.data(), to_hash.size() );
+   std::vector<char> expected_checksum( h.data(), h.data() + 4 );
+   FC_ASSERT( std::equal( bin.end() - 4, bin.end(), expected_checksum.begin() ),
+              "Invalid PQ KEM key checksum" );
+
+   std::vector<char> data( bin.begin() + 1, bin.end() - 4 );
+   FC_ASSERT( data.size() == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+              "pq_kem_key_type tag 0 expects ${n} bytes, got ${a}",
+              ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", data.size()) );
+
+   return pq_kem_key_type( data );
+}
+
 } } // graphene::protocol
