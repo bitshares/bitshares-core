@@ -1660,10 +1660,10 @@ BOOST_FIXTURE_TEST_CASE( update_account_keys, database_fixture )
                   update_op.new_options->memo_key = key_ids[ *(it++) ] ;
 
                   trx.operations.push_back( update_op );
-                  for( int i=0; i<int(create_op.owner.weight_threshold()); i++)
+                  for( int i=0; i<int(create_op.owner.weight_threshold); i++)
                   {
                      sign( trx, *owner_privkey[i] );
-                     if( i < int(create_op.owner.weight_threshold()-1) )
+                     if( i < int(create_op.owner.weight_threshold-1) )
                      {
                         GRAPHENE_REQUIRE_THROW(PUSH_TX(db, trx), fc::exception);
                      }

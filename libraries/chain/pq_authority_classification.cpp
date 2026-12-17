@@ -46,7 +46,7 @@ authority_pq_classification classify_authority( const graphene::protocol::author
 //   classical_only: classical alone >= threshold and no PQ keys
 //   and_hybrid:     neither alone >= threshold, but combined >= threshold
 //   mixed:          everything else
-   if( result.pq_weight >= auth.weight_threshold() )
+   if( result.pq_weight >= auth.weight_threshold )
    {
       // PQ alone can satisfy the threshold → pq_only regardless of classical (A3 §4.12)
       result.pq_class = authority_pq_class::pq_only;
@@ -56,7 +56,7 @@ authority_pq_classification classify_authority( const graphene::protocol::author
       // Only PQ keys exist (but PQ doesn't reach threshold) → pq_only
       result.pq_class = authority_pq_class::pq_only;
    }
-   else if( result.classical_weight >= auth.weight_threshold() && !result.has_pq_keys )
+   else if( result.classical_weight >= auth.weight_threshold && !result.has_pq_keys )
    {
       // Only classical keys exist and classical suffices → classical_only
       result.pq_class = authority_pq_class::classical_only;
@@ -66,9 +66,9 @@ authority_pq_classification classify_authority( const graphene::protocol::author
       // No keys at all → classical_only (fallback for empty authority)
       result.pq_class = authority_pq_class::classical_only;
    }
-   else if( result.classical_weight < auth.weight_threshold() &&
-            result.pq_weight < auth.weight_threshold() &&
-            result.total_weight >= auth.weight_threshold() )
+   else if( result.classical_weight < auth.weight_threshold &&
+            result.pq_weight < auth.weight_threshold &&
+            result.total_weight >= auth.weight_threshold )
    {
       // Neither alone, but combined they can satisfy → and_hybrid
       result.pq_class = authority_pq_class::and_hybrid;

@@ -142,8 +142,8 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_authority )
 
       BOOST_CHECK( unpacked.owner.valid() );
       BOOST_CHECK( unpacked.active.valid() );
-      BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold(), 2 );
-      BOOST_CHECK_EQUAL( unpacked.active->weight_threshold(), 1 );
+      BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold, 2 );
+      BOOST_CHECK_EQUAL( unpacked.active->weight_threshold, 1 );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
       BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
    }
@@ -180,7 +180,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_pq_only_authority )
       auto unpacked = roundtrip_op( op );
 
       BOOST_CHECK( unpacked.owner.valid() );
-      BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold(), 50 );
+      BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold, 50 );
       BOOST_CHECK( unpacked.owner->pq_key_auths.value.size() == 1 );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
       BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
@@ -215,8 +215,8 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_weight_budget )
 
       BOOST_CHECK( unpacked.owner.valid() );
       BOOST_CHECK( unpacked.active.valid() );
-      BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold(), 0 );
-      BOOST_CHECK_EQUAL( unpacked.active->weight_threshold(), 0 );
+      BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold, 0 );
+      BOOST_CHECK_EQUAL( unpacked.active->weight_threshold, 0 );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
       BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
    }

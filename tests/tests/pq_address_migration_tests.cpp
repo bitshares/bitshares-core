@@ -76,5 +76,5 @@ BOOST_AUTO_TEST_CASE( co_signer_still_required_after_migration )
    BOOST_CHECK_EQUAL( new_owner.key_auths.size(), 1u );
    // Key weight = 30 + 20 = 50, but threshold is 100, so still need co-signer
    BOOST_CHECK_EQUAL( new_owner.key_auths.begin()->second, 50 );
-   BOOST_CHECK( new_owner.key_auths.begin()->second < new_owner.weight_threshold() );
+   BOOST_CHECK( new_owner.key_auths.begin()->second < new_owner.weight_threshold );
 }

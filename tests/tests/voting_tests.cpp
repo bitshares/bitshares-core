@@ -92,8 +92,8 @@ BOOST_AUTO_TEST_CASE( zero_votes_before_hardfork_533 )
 
    BOOST_CHECK_GT( witness_auth.num_auths(), 0u );
    BOOST_CHECK_GT( committee_auth.num_auths(), 0u );
-   BOOST_CHECK_GT( witness_auth.weight_threshold(), 0u );
-   BOOST_CHECK_GT( committee_auth.weight_threshold(), 0u );
+   BOOST_CHECK_GT( witness_auth.weight_threshold, 0u );
+   BOOST_CHECK_GT( committee_auth.weight_threshold, 0u );
    // Legacy x86 behavior: with no votes, bits_to_drop becomes 48 and every
    // authority weight is clamped to 1.
    for( const auto& auth : witness_auth.account_auths )

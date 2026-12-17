@@ -48,6 +48,15 @@ namespace graphene { namespace chain {
          vector<committee_member_id_type>   active_committee_members; // updated once per maintenance interval
          flat_set<witness_id_type>          active_witnesses; // updated once per maintenance interval
          // n.b. witness scheduling is done by witness_schedule object
+
+         // Immutable PQ activation height (set once when PQ serialization first activates).
+         // Used by serialization_format_for_block() to determine wire format.
+         // 0 means not yet activated. Once set, never changes (one-way latch).
+         uint32_t                           pq_activation_height = 0;
+
+          // True if the first PQ state anchor has been emitted (at activation+10min / first PQ block).
+          // After this is true, subsequent blocks emit empty/zero state_anchor.
+          bool                                 pq_state_anchor_emitted = false;
    };
 
    /**

@@ -91,22 +91,10 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
 {
-   // A block must be served in the format it was produced in. Generation uses
-   // is_pq_serialization_active() (latch, emergency sunset, or hardfork time
-   // floor), so serving must agree with it: once PQ serialization is active for
-   // any reason, blocks from that point on are current-format. The recorded
-   // activation height covers the normal governance-promotion path; the
-   // is_pq_serialization_active() check covers the sunset and time-floor paths
-   // where no governance promotion occurred.
-   if( is_pq_serialization_active() )
-   {
-      const uint32_t activation = get_global_properties().parameters.get_pq_activation_block_num();
-      if( activation == 0 )
-         return block_num > head_block_num() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
-      return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
-   }
-
-   const uint32_t activation = get_global_properties().parameters.get_pq_activation_block_num();
+   // A block must be served in the format it was produced in.
+   // The immutable pq_activation_height (set once at first PQ activation)
+   // determines the wire format for all blocks. 0 means not yet activated.
+   const uint32_t activation = get_global_properties().pq_activation_height;
    if( activation == 0 )
       return fc::raw::pq_format::legacy;
    return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
@@ -122,15 +110,14 @@ optional<signed_block> database::fetch_block_for_serving( const block_id_type& i
 
 bool database::is_pq_serialization_active()const
 {
-   // BTS-PQ-1: Two-phase activation latch
-   // The latch is one-way: once set, it cannot be cleared.
-   // Falls back to time floor (HARDFORK_BTS_PQ_1_TIME) if not yet latched.
-   // PQ emergency sunset also forces PQ serialization active.
+   // BTS-PQ-1: Two-phase activation latch (Qwen C1 fix).
+   // Activation requires governance latch OR emergency sunset ONLY.
+   // Time floor (HARDFORK_BTS_PQ_1_TIME) alone does NOT activate.
    if( get_global_properties().parameters.get_pq_emergency_sunset() )
       return true;
    if( get_global_properties().parameters.get_pq_serialization_active() )
       return true;
-   return head_block_time() >= HARDFORK_BTS_PQ_1_TIME;
+   return false;
 }
 
 const signed_transaction& database::get_recent_transaction(const transaction_id_type& trx_id) const
@@ -584,9 +571,24 @@ signed_block database::_generate_block(
    if( 0 == (skip & skip_witness_signature) )
       pending_block.sign( block_signing_private_key );
 
-   // Set state_anchor when PQ serialization is active
+   // Set state_anchor only once at first PQ block after activation (R2-HF-03).
+   // After the first anchor is emitted, subsequent blocks emit empty/zero anchor.
    if( is_pq_serialization_active() )
-      pending_block.state_anchor.value = compute_state_hash();
+   {
+      const auto& gpo = get_global_properties();
+      if( !gpo.pq_state_anchor_emitted )
+      {
+         pending_block.state_anchor.value = compute_state_hash();
+         // Mark anchor as emitted so subsequent blocks emit empty anchor
+         this->modify(gpo, [this](global_property_object& g) {
+            g.pq_state_anchor_emitted = true;
+         });
+      }
+      else
+      {
+         pending_block.state_anchor.value = fc::sha256(); // empty/zero
+      }
+   }
 
    push_block( pending_block, skip | skip_transaction_signatures ); // skip authority check when pushing
                                                                     // self-generated blocks
@@ -714,14 +716,29 @@ signed_block database::_generate_block(
    // Also sign with PQ key
    if( 0 == (skip & skip_witness_signature) )
    {
-      // Get the witness's PQ signing key
+       // Get the witness's PQ signing key
       const auto& witness_obj = witness_id(*this);
       if( witness_obj.pq_signing_key.valid() )
       {
          // Set state_anchor BEFORE PQ signing so the ML-DSA-87 signature binds
          // to the state anchor value (Spec M.6).
+         // Only emit full anchor once; subsequent blocks get empty anchor.
          if( is_pq_serialization_active() )
-            pending_block.state_anchor.value = compute_state_hash();
+         {
+            const auto& gpo = get_global_properties();
+            if( !gpo.pq_state_anchor_emitted )
+            {
+               pending_block.state_anchor.value = compute_state_hash();
+               // Mark anchor as emitted so subsequent blocks emit empty anchor
+               this->modify(gpo, [this](global_property_object& g) {
+                  g.pq_state_anchor_emitted = true;
+               });
+            }
+            else
+            {
+               pending_block.state_anchor.value = fc::sha256(); // empty/zero
+            }
+         }
 
          // Sign the block with the witness ML-DSA-87 key. The signature binds the
          // block header, the classical witness signature, and the PQ key id.

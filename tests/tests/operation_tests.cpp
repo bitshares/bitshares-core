@@ -2372,11 +2372,11 @@ BOOST_AUTO_TEST_CASE( update_account )
       PUSH_TX( db, trx, ~0 );
 
       BOOST_CHECK(nathan.options.memo_key == init_account_pub_key);
-      BOOST_CHECK(nathan.active.weight_threshold() == 2);
+      BOOST_CHECK(nathan.active.weight_threshold == 2);
       BOOST_CHECK(nathan.active.num_auths() == 2);
       BOOST_CHECK(nathan.active.key_auths.at(key_id) == 1);
       BOOST_CHECK(nathan.active.key_auths.at(init_account_pub_key) == 1);
-      BOOST_CHECK(nathan.owner.weight_threshold() == 2);
+      BOOST_CHECK(nathan.owner.weight_threshold == 2);
       BOOST_CHECK(nathan.owner.num_auths() == 2);
       BOOST_CHECK(nathan.owner.key_auths.at(key_id) == 1);
       BOOST_CHECK(nathan.owner.key_auths.at(init_account_pub_key) == 1);

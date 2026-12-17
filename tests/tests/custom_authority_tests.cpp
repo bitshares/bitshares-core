@@ -1010,7 +1010,7 @@ BOOST_AUTO_TEST_CASE(custom_auths) { try {
          while (iter != ca_index.end()) {
             custom_authority_id_type ca_id = iter->get_id();
             const custom_authority_object *ca = db.find(ca_id);
-            flat_map<account_id_type, uint64_t> ca_authorities = ca->auth.account_auths;
+            flat_map<account_id_type, weight_type> ca_authorities = ca->auth.account_auths;
             BOOST_CHECK_EQUAL(1, ca_authorities.size());
             if (ca_authorities.find(charlie.get_id()) != ca_authorities.end()) {
                ca_charlie_transfers_from_alice_to_diana = &ca_id;

@@ -297,11 +297,11 @@ void database::update_active_witnesses()
             // Ensure that everyone has at least one vote. Zero weights aren't allowed.
             uint16_t votes = std::max((uint16_t)(weight.second >> bits_to_drop), uint16_t(1) );
             a.active.account_auths[weight.first] += votes;
-            a.active.set_weight_threshold(a.active.weight_threshold() + votes);
+            a.active.set_weight_threshold(a.active.weight_threshold + votes);
          }
 
-         a.active.set_weight_threshold(a.active.weight_threshold() / two);
-         a.active.set_weight_threshold(a.active.weight_threshold() + 1);
+         a.active.set_weight_threshold(a.active.weight_threshold / two);
+         a.active.set_weight_threshold(a.active.weight_threshold + 1);
       }
       else
       {
@@ -407,11 +407,11 @@ void database::update_active_committee_members()
                // Ensure that everyone has at least one vote. Zero weights aren't allowed.
                uint16_t votes = std::max((uint16_t)(weight.second >> bits_to_drop), uint16_t(1) );
                a.active.account_auths[weight.first] += votes;
-               a.active.set_weight_threshold(a.active.weight_threshold() + votes);
+               a.active.set_weight_threshold(a.active.weight_threshold + votes);
             }
 
-            a.active.set_weight_threshold(a.active.weight_threshold() / two);
-            a.active.set_weight_threshold(a.active.weight_threshold() + 1);
+            a.active.set_weight_threshold(a.active.weight_threshold / two);
+            a.active.set_weight_threshold(a.active.weight_threshold + 1);
          }
          else
          {
@@ -1501,7 +1501,7 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    update_active_committee_members();
    update_worker_votes();
 
-   modify(gpo, [&dgpo, &next_block](global_property_object& p) {
+   modify(gpo, [&dgpo, &next_block, this](global_property_object& p) {
       // Remove scaling of account registration fee
       // The shift count is a uint64_t product and can exceed the width of the
       // shifted type (a value of 364 was observed on mainnet genesis). Mask it
@@ -1523,7 +1523,15 @@ void database::perform_chain_maintenance( const signed_block& next_block )
          // current-format blocks after activation.
          if( p.parameters.get_pq_serialization_active() &&
              p.parameters.get_pq_activation_block_num() == 0 )
+         {
             p.parameters.extensions.value.pq_activation_block_num = next_block.block_num() + 1;
+            // Also stamp the immutable activation height in global_property_object
+            // so serialization_format_for_block() can use it deterministically.
+            const global_property_object& gpo = get_global_properties();
+            this->modify(gpo, [this, &next_block](global_property_object& g) {
+               g.pq_activation_height = next_block.block_num() + 1;
+            });
+         }
       }
    });
 

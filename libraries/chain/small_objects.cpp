@@ -125,6 +125,8 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::chain::global_property_object, (graphe
                     (next_available_vote_id)
                     (active_committee_members)
                     (active_witnesses)
+                    (pq_activation_height)
+                    (pq_state_anchor_emitted)
                   )
 
 FC_REFLECT( graphene::chain::htlc_object::transfer_info,

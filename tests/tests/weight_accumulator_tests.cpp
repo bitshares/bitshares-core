@@ -23,7 +23,7 @@ BOOST_AUTO_TEST_CASE( authority_with_weight_sum_above_65535_is_possible )
 
    authority auth( 131070, k1.get_public_key(), 65535, k2.get_public_key(), 65535 );
    BOOST_CHECK( !auth.is_impossible() );
-   BOOST_CHECK_EQUAL( auth.weight_threshold(), 131070u );
+   BOOST_CHECK_EQUAL( auth.weight_threshold, 131070u );
 
    signed_transaction trx;
    account_update_operation op;

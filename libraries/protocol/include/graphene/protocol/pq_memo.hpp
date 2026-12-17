@@ -34,12 +34,15 @@ struct pq_memo_envelope
    uint8_t  version_byte = version;      // always 1
    std::vector<char> sender_ek;          // ephemeral ML-KEM-1024 EK (1568 B)
    std::vector<char> kem_ct;             // ML-KEM-1024 ciphertext (1568 B)
+   std::vector<char> sender_classical_pub; // ephemeral secp256k1 classical PK (33 B), hybrid only
    std::array<unsigned char, 12> nonce;  // AES-256-GCM nonce
    std::vector<char> aead_ct;            // ciphertext + 16-byte tag
 
    pq_memo_envelope() = default;
 
    /// Serialize to the canonical flat payload shared with the JS/Python SDKs.
+   /// Hybrid format: version || sender_ek || kem_ct || sender_classical_pub || nonce || aead_ct
+   /// Pure PQ format:  version || sender_ek || kem_ct || nonce || aead_ct (sender_classical_pub is 33 zero bytes)
    std::vector<char> serialize() const;
 
    /// Parse a canonical flat payload. Throws on any size or version error.
@@ -50,6 +53,7 @@ struct pq_memo_envelope
       return version_byte == o.version_byte &&
              sender_ek == o.sender_ek &&
              kem_ct == o.kem_ct &&
+             sender_classical_pub == o.sender_classical_pub &&
              nonce == o.nonce &&
              aead_ct == o.aead_ct;
    }
@@ -58,22 +62,30 @@ struct pq_memo_envelope
 
 // Encrypt a memo for a recipient with an ML-KEM encapsulation key.
 // The sender ephemeral key pair is generated inside this function.
+// For hybrid mode (during transition window), also provide the recipient's
+// classical secp256k1 memo public key; an ephemeral secp256k1 keypair is
+// generated and the classical ECDH shared secret is combined with the PQ
+// shared secret via HKDF-SHA-384 (SP 800-56C).
 // Fail-closed: throws fc::exception on any encryption failure.
 pq_memo_envelope pq_memo_encrypt(
    const fc::mlkem_encapsulation_key& recipient_ek,
    const std::vector<char>& plaintext,
-   bool hybrid = false );
+   bool hybrid = false,
+   const fc::optional<fc::ecc::public_key>& recipient_classical_pub = fc::optional<fc::ecc::public_key>() );
 
 // Decrypt a PQ memo envelope with an ML-KEM decapsulation key.
 // `recipient_ek` is the recipient's own encapsulation key; it is bound into the
 // KDF context. Returns the plaintext. Fail-closed: throws fc::exception on any
 // failure (wrong key, corrupted ciphertext, checksum mismatch). Never falls
 // back to classical encryption.
+// For hybrid mode, provide the recipient's classical secp256k1 memo private key
+// and the sender's ephemeral classical public key (extracted from envelope).
 std::vector<char> pq_memo_decrypt(
    const fc::mlkem_decapsulation_key& dk,
    const fc::mlkem_encapsulation_key& recipient_ek,
    const pq_memo_envelope& envelope,
-   bool hybrid = false );
+   bool hybrid = false,
+   const fc::optional<fc::ecc::private_key>& recipient_classical_priv = fc::optional<fc::ecc::private_key>() );
 
 // Compute key_id = SHA-384(tag || public key bytes)[0:32] for a PQ public key (BSIP-151).
 fc::sha256 pq_key_id( const pq_public_key_type& key );

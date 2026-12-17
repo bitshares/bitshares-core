@@ -303,21 +303,21 @@ BOOST_AUTO_TEST_CASE( pq_nested_exact_size_serialization_test )
       std::vector<pq_public_key_type> keys{ key };
       BOOST_CHECK_EQUAL( fc::raw::pack_size( keys ), 1 + 1 + key_data.size() );
 
-      // Authority is dual-format: legacy emits a uint16 threshold and three
-      // empty maps (2 + 3 bytes); current emits a uint64 threshold, three
-      // empty maps, then pq_key_auths count(1) || tag(1) || data || weight(2).
+      // Authority is single upstream-compatible format: uint32 threshold (4 bytes),
+      // three maps, pq_key_auths gated. Legacy emits zero bytes for pq_key_auths;
+      // current emits count + entries.
       authority auth;
       auth.set_weight_threshold( 1 );
       auth.add_authority( key, 1 );
       {
          fc::raw::scoped_pq_format legacy_scope( fc::raw::pq_format::legacy );
-         BOOST_CHECK_EQUAL( fc::raw::pack_size( auth ), 2 + 1 + 1 + 1 );
+         BOOST_CHECK_EQUAL( fc::raw::pack_size( auth ), 4 + 1 + 1 + 1 );
       }
       {
          fc::raw::scoped_pq_format current_scope( fc::raw::pq_format::current );
          BOOST_CHECK_EQUAL(
                fc::raw::pack_size( auth ),
-               8 + 1 + 1 + 1 + 1 + 1 + key_data.size() + 2 );
+               4 + 1 + 4 + key_data.size() + 1 + 1 );
       }
 
       // Nested signature: vector count(1) || tag(1) || key_ref(32) || sig(4627)

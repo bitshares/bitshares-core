@@ -41,7 +41,7 @@ BOOST_AUTO_TEST_CASE( authority_with_address_and_pq_auths )
 
    BOOST_CHECK_EQUAL( auth.address_auths.size(), 1 );
    BOOST_CHECK_EQUAL( auth.pq_key_auths.value.size(), 1 );
-   BOOST_CHECK_EQUAL( auth.weight_threshold(), 100 );
+   BOOST_CHECK_EQUAL( auth.weight_threshold, 100 );
 
    // Total weight: 40 (address) + 60 (PQ) = 100 >= threshold 100
    uint64_t total = 0;
@@ -115,14 +115,13 @@ BOOST_AUTO_TEST_CASE( authority_clear_clears_pq_keys )
 
    auth.clear();
    BOOST_CHECK_EQUAL( auth.pq_key_auths.value.size(), 0 );
-   BOOST_CHECK_EQUAL( auth.weight_threshold(), 0 );
+   BOOST_CHECK_EQUAL( auth.weight_threshold, 0 );
 }
 
 //------------------------------------------------------------------------------
-// Test: legacy_to_canonical does not affect pq_key_auths (PQ keys lost only
-//       during wire serialization via pq_gated zero bytes)
+// Test: authority under legacy format emits zero bytes for pq_key_auths
 //------------------------------------------------------------------------------
-BOOST_AUTO_TEST_CASE( legacy_to_canonical_does_not_clear_pq_keys )
+BOOST_AUTO_TEST_CASE( pq_key_auths_zero_bytes_under_legacy_format )
 {
    authority auth;
    auth.set_weight_threshold(50);
@@ -131,39 +130,38 @@ BOOST_AUTO_TEST_CASE( legacy_to_canonical_does_not_clear_pq_keys )
    pq_public_key_type pq_key( 0, pq_key_data );
    auth.add_authority( pq_key, 50 );
 
-   // Store canonical state before migration
-   uint64_t canonical_threshold = auth.weight_threshold();
-   size_t pq_key_count_before = auth.pq_key_auths.value.size();
+   // Pack under legacy format
+   fc::raw::scoped_pq_format legacy_fmt( fc::raw::pq_format::legacy );
+   std::vector<char> packed = fc::raw::pack( auth );
 
-   // Migrate to legacy and back
-   auth.canonical_to_legacy();
-   auth.legacy_to_canonical();
+   // Unpack under legacy format: pq_key_auths reads zero bytes (empty)
+   fc::raw::scoped_pq_format legacy_fmt2( fc::raw::pq_format::legacy );
+   authority unpacked = fc::raw::unpack<authority>( packed );
 
-   // PQ keys persist in memory through migration functions
-   // (they are only lost during legacy wire serialization)
-   BOOST_CHECK_EQUAL( auth.pq_key_auths.value.size(), pq_key_count_before );
-   BOOST_CHECK_EQUAL( auth.weight_threshold(), canonical_threshold );
+   BOOST_CHECK_EQUAL( unpacked.weight_threshold, 50u );
+   BOOST_CHECK_EQUAL( unpacked.pq_key_auths.value.size(), 0u );
 }
 
 //------------------------------------------------------------------------------
-// Test: canonical_to_legacy truncates threshold, keeps pq_key_auths in memory
+// Test: authority round-trips byte-identically under PQ format
 //------------------------------------------------------------------------------
-BOOST_AUTO_TEST_CASE( canonical_to_legacy_truncates_threshold )
+BOOST_AUTO_TEST_CASE( authority_pq_format_round_trip )
 {
    authority auth;
-   auth.set_weight_threshold(100000); // exceeds uint16_t max (65535)
+   auth.set_weight_threshold(100);
 
    std::vector<char> pq_key_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
    pq_public_key_type pq_key( 0, pq_key_data );
-   auth.add_authority( pq_key, 100000 );
+   auth.add_authority( pq_key, 50 );
 
-   auth.canonical_to_legacy();
+   // Pack and unpack under PQ format
+   fc::raw::scoped_pq_format pq_fmt( fc::raw::pq_format::current );
+   std::vector<char> packed = fc::raw::pack( auth );
+   authority unpacked = fc::raw::unpack<authority>( packed );
 
-   // PQ keys persist in memory through canonical_to_legacy
-   BOOST_CHECK_EQUAL( auth.pq_key_auths.value.size(), 1 );
-
-   // Threshold truncated to uint16_t max
-   BOOST_CHECK_EQUAL( auth.weight_threshold_legacy, 65535u ); // UINT16_MAX
+   BOOST_CHECK_EQUAL( unpacked.weight_threshold, 100u );
+   BOOST_CHECK_EQUAL( unpacked.pq_key_auths.value.size(), 1u );
+   BOOST_CHECK( unpacked.pq_key_auths.value.find( pq_key ) != unpacked.pq_key_auths.value.end() );
 }
 
 //------------------------------------------------------------------------------

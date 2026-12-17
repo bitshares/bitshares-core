@@ -90,7 +90,7 @@ void proposal_update_operation::get_required_authorities( vector<authority>& o )
       auth.key_auths[k] = 1;
    auth.set_weight_threshold(auth.key_auths.size());
 
-   if( auth.weight_threshold() > 0 )
+   if( auth.weight_threshold > 0 )
       o.emplace_back( std::move(auth) );
 }
 

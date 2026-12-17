@@ -205,7 +205,7 @@ struct sign_state
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold() && !has_pq_keys )
+               if( total_weight >= auth.weight_threshold && !has_pq_keys )
                   return true;
             }
 
@@ -213,7 +213,7 @@ struct sign_state
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold() && !has_pq_keys )
+               if( total_weight >= auth.weight_threshold && !has_pq_keys )
                   return true;
             }
 
@@ -274,7 +274,7 @@ struct sign_state
             return false;
 
          total_weight += verified_pq_weight;
-         if( total_weight >= auth.weight_threshold() )
+         if( total_weight >= auth.weight_threshold )
             return true;
 
          for( const auto& a : auth.account_auths )
@@ -288,18 +288,18 @@ struct sign_state
                {
                   approved_by.insert( a.first );
                   total_weight += a.second;
-                  if( total_weight >= auth.weight_threshold() )
+                  if( total_weight >= auth.weight_threshold )
                      return true;
                }
             }
             else
             {
                total_weight += a.second;
-               if( total_weight >= auth.weight_threshold() )
+               if( total_weight >= auth.weight_threshold )
                   return true;
             }
          }
-         return total_weight >= auth.weight_threshold();
+         return total_weight >= auth.weight_threshold;
       }
 
       bool remove_unused_signatures()
@@ -549,7 +549,7 @@ set<pq_public_key_type> signed_transaction::get_required_signatures_pq(
       uint64_t weight = 0;
       for( const auto& candidate : candidates )
       {
-         if( weight >= auth->weight_threshold() )
+         if( weight >= auth->weight_threshold )
             break;
          result.insert( candidate.second );
          weight += candidate.first;

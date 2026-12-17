@@ -138,7 +138,7 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
                      break;
                   }
                }
-               if( only_disabled_pq_keys && auth.weight_threshold() > 0 )
+               if( only_disabled_pq_keys && auth.weight_threshold > 0 )
                {
                   FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
                      "Disabling PQ scheme would strand funds for account " + std::to_string(acnt.id.number) + " - all its PQ keys are of the disabled scheme" );
@@ -176,6 +176,14 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
 void_result committee_member_update_global_parameters_evaluator::do_apply(
         const committee_member_update_global_parameters_operation& o)
 { try {
+   // R2-HF-02: Reject proposals attempting to set pq_activation_block_num.
+   // The activation height is set by the chain itself at promotion time and is immutable.
+   if( o.new_parameters.extensions.value.pq_activation_block_num.valid() )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+         "pq_activation_block_num cannot be set by committee proposal; it is set by the chain at PQ promotion" );
+   }
+
    db().modify(db().get_global_properties(), [&o](global_property_object& p) {
       // The activation height is a one-way latch recorded at promotion. A later
       // parameter proposal carries a fresh chain_parameters value that does not
