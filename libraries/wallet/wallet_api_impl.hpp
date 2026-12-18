@@ -180,6 +180,9 @@ public:
    // BTS-PQ-1: Get PQ private key for decryption
    fc::mldsa87_private_key get_pq_private_key( const chain::pq_public_key_type& id )const;
 
+   // BTS-PQ-1: Get owned required PQ keys for transaction signing
+   set<chain::pq_public_key_type> get_owned_required_pq_keys( signed_transaction &tx );
+
    // imports the private key into the wallet, and associate it in some way (?) with the
    // given account name.
    // @returns true if the key matches a current active/owner/memo key for the named

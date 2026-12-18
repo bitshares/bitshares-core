@@ -308,7 +308,8 @@ namespace graphene { namespace wallet { namespace detail {
       {
          try
          {
-            std::vector<char> dk_data = fc::from_hex_vector( dk_hex );
+            std::vector<char> dk_data( dk_hex.size() / 2 );
+            fc::from_hex( dk_hex, dk_data.data(), dk_data.size() );
             if( dk_data.size() != fc::ML_KEM_1024_DECAP_KEY_SIZE )
                continue;
             fc::mlkem_decapsulation_key dk = fc::mlkem_decapsulation_key::from_data( dk_data );
@@ -530,6 +531,23 @@ namespace graphene { namespace wallet { namespace detail {
       for( const public_key_type& key : approving_key_set )
          tx.sign( get_private_key(key), _chain_id );
 
+      // BTS-PQ-1: Sign with PQ keys for accounts that have PQ authorities.
+      // Compute the format-independent PQ-leg digest (excludes pq_signatures),
+      // sign with each owned PQ key, and append to tx.pq_signatures.
+      set<chain::pq_public_key_type> required_pq_keys = get_owned_required_pq_keys( tx );
+      if( !required_pq_keys.empty() )
+      {
+         fc::sha256 pq_leg_digest = tx.pq_leg_digest( _chain_id );
+         for( const chain::pq_public_key_type& key : required_pq_keys )
+         {
+            fc::mldsa87_private_key priv_key = get_pq_private_key( key );
+            std::vector<char> sig = priv_key.sign( std::vector<char>(
+               pq_leg_digest.data(), pq_leg_digest.data() + 32 ) );
+            tx.pq_signatures.value.push_back(
+               graphene::protocol::pq_signature_type( 0, key.key_id(), sig ) );
+         }
+      }
+
       if ( broadcast )
       {
          try
@@ -646,6 +664,27 @@ namespace graphene { namespace wallet { namespace detail {
       return _remote_db->get_required_signatures( tx, owned_keys );
    }
 
+   /**
+    * Get the required PQ public keys to sign the transaction which had been
+    * owned by us (BTS-PQ-1).
+    *
+    * @param tx           The transaction to be signed
+    * @returns set of PQ public keys we own that are required to sign
+    */
+   set<chain::pq_public_key_type> wallet_api_impl::get_owned_required_pq_keys( signed_transaction &tx )
+   {
+      set<chain::pq_public_key_type> pqs = _remote_db->get_potential_signatures_pq( tx );
+      flat_set<chain::pq_public_key_type> owned_pq_keys;
+      owned_pq_keys.reserve( pqs.size() );
+      std::copy_if( pqs.begin(), pqs.end(),
+                    std::inserter( owned_pq_keys, owned_pq_keys.end() ),
+                    [this]( const chain::pq_public_key_type &pk ) {
+                       return _pq_keys.find( pk ) != _pq_keys.end();
+                     } );
+
+      return _remote_db->get_required_signatures_pq( tx, owned_pq_keys );
+   }
+
    flat_set<public_key_type> wallet_api_impl::get_transaction_signers(const signed_transaction &tx) const
    {
       return tx.get_signature_keys(_chain_id);
@@ -755,7 +794,8 @@ bool wallet_api_impl::import_pq_key( string account_name_or_id, string pq_wif_ke
 
 bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_hex )
 {
-   std::vector<char> dk_data = fc::from_hex_vector( dk_hex );
+   std::vector<char> dk_data( dk_hex.size() / 2 );
+   fc::from_hex( dk_hex, dk_data.data(), dk_data.size() );
    FC_ASSERT( dk_data.size() == fc::ML_KEM_1024_DECAP_KEY_SIZE,
               "PQ memo decapsulation key must be ${n} bytes, got ${a}",
               ("n", fc::ML_KEM_1024_DECAP_KEY_SIZE)("a", dk_data.size()) );
