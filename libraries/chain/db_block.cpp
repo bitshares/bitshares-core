@@ -1059,6 +1059,37 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
          FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
                              "Legacy-only secp256k1 signatures rejected after PQ sunset deadline T. "
                              "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
+
+      // AD-10-002: When verification is skipped (skip_transaction_signatures),
+      // malformed PQ signature objects can satisfy the presence-only guard.
+      // Require structurally valid PQ signatures (known tag, correct size)
+      // even when cryptographic verification is bypassed.
+      if( skip & skip_transaction_signatures && !trx.pq_signatures.value.empty() )
+      {
+         for( const auto& pq_sig : trx.pq_signatures.value )
+         {
+            uint8_t tag = pq_sig.which();
+            const std::vector<char>& sig = pq_sig.sig();
+
+            uint32_t expected_size = 0;
+            switch( tag )
+            {
+               case 0: expected_size = fc::ML_DSA_87_SIGNATURE_SIZE; break;
+               case 1: expected_size = 0; break;  // ML-DSA-65 reserved
+               case 2: expected_size = 0; break;  // SLH-DSA variable size
+               case 3: expected_size = fc::HYBRID_SIGNATURE_SIZE; break;
+               default:
+                  FC_THROW_EXCEPTION( fc::exception,
+                                      "Malformed PQ signature: unsupported tag ${t} when verification skipped",
+                                      ("t", (int)tag) );
+            }
+
+            if( expected_size > 0 && sig.size() != expected_size )
+               FC_THROW_EXCEPTION( fc::exception,
+                                   "Malformed PQ signature: wrong size for tag ${t} (expected ${e}, got ${a})",
+                                   ("t", (int)tag)("e", expected_size)("a", sig.size()) );
+         }
+      }
    }
 
    //Skip all manner of expiration and TaPoS checking if we're on block 1; It's impossible that the transaction is
