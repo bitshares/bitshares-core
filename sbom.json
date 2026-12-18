@@ -1,0 +1,97 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "serialNumber": "urn:uuid:00000000-0000-0000-0000-20261218",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-18T00:00:00Z",
+    "tools": [
+      {
+        "name": "generate_sbom.py",
+        "version": "1.0.0"
+      }
+    ],
+    "component": {
+      "type": "application",
+      "name": "bitshares-core",
+      "version": "0.1.0"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "name": "OpenSSL",
+      "version": "3.5.10",
+      "description": "FIPS 140-3 validated cryptographic toolkit (TLS, PQ provider, EVP)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:openssl-3.5.10-system"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "purl": "pkg:generic/openssl@3.5.10?distro=ubuntu-24.04"
+    },
+    {
+      "type": "library",
+      "name": "Boost",
+      "version": "1.83",
+      "description": "Boost C++ libraries (system, filesystem, program_options, thread, date_time)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:boost-1.83-system"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "BSL-1.0"
+        }
+      ],
+      "purl": "pkg:generic/boost@1.83?distro=ubuntu-24.04"
+    },
+    {
+      "type": "library",
+      "name": "vendored-argon2",
+      "version": "1.0.0",
+      "description": "Vendored Argon2id reference implementation (CC0/Apache-2.0), compiled into fc",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:vendored-argon2-source-tree"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        },
+        {
+          "expression": "Apache-2.0"
+        }
+      ],
+      "purl": "pkg:generic/vendored-argon2@1.0.0?path=libraries/fc/vendor/argon2"
+    },
+    {
+      "type": "library",
+      "name": "libsecp256k1-zkp",
+      "version": "1.0.0",
+      "description": "Vendored secp256k1-zkp for legacy confidential operations (deprecated)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "sha256:vendored-secp256k1-zkp-source-tree"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "purl": "pkg:generic/libsecp256k1-zkp@1.0.0?path=libraries/fc/vendor/secp256k1-zkp"
+    }
+  ]
+}

@@ -1,9 +1,9 @@
 {
   "bomFormat": "CycloneDX",
-  "specVersion": "1.4",
+  "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-16T00:00:00Z",
+    "timestamp": "2026-12-18T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
@@ -92,7 +92,7 @@
       "type": "library",
       "name": "ML-DSA-65",
       "version": "1.0.0",
-      "description": "FIPS 204 digital signature (non-CNSA cost tier, opt-in)",
+      "description": "FIPS 204 digital signature (reserved, not implemented)",
       "hashes": [],
       "licenses": [
         {
@@ -114,7 +114,7 @@
         },
         {
           "name": "cbom:role",
-          "value": "digital signature (non-CNSA cost tier, opt-in)"
+          "value": "digital signature (reserved, not implemented)"
         },
         {
           "name": "cbom:backend",
@@ -576,11 +576,11 @@
         },
         {
           "name": "cbom:backend",
-          "value": "OpenSSL 3.5.10 (not native; liboqs/AWS-LC fallback)"
+          "value": "vendored argon2 (CC0/Apache-2.0)"
         },
         {
           "name": "cbom:kat_status",
-          "value": "SKIP"
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
@@ -592,7 +592,7 @@
         },
         {
           "name": "cbom:file",
-          "value": "libraries/fc/include/fc/crypto/argon2id.hpp"
+          "value": "libraries/fc/src/crypto/argon2id.cpp"
         },
         {
           "name": "cbom:repository",
@@ -610,9 +610,9 @@
     },
     {
       "type": "library",
-      "name": "LMS",
+      "name": "SHA-256",
       "version": "1.0.0",
-      "description": "SP 800-208 release / firmware signing (stateful, HSM-backed)",
+      "description": "FIPS 180-4 legacy hash (identifiers, TaPoS, checksums)",
       "hashes": [],
       "licenses": [
         {
@@ -626,15 +626,15 @@
         },
         {
           "name": "cbom:algorithm",
-          "value": "LMS"
+          "value": "SHA-256"
         },
         {
           "name": "cbom:spec",
-          "value": "SP 800-208"
+          "value": "FIPS 180-4"
         },
         {
           "name": "cbom:role",
-          "value": "release / firmware signing (stateful, HSM-backed)"
+          "value": "legacy hash (identifiers, TaPoS, checksums)"
         },
         {
           "name": "cbom:backend",
@@ -642,11 +642,11 @@
         },
         {
           "name": "cbom:kat_status",
-          "value": "SKIP"
+          "value": "PASS"
         },
         {
           "name": "cbom:priority",
-          "value": "P0-Parallel"
+          "value": "P1"
         },
         {
           "name": "cbom:section",
@@ -654,19 +654,23 @@
         },
         {
           "name": "cbom:file",
-          "value": "libraries/fc/include/fc/crypto/pq_verifier.hpp"
+          "value": "libraries/fc/include/fc/crypto/sha256.hpp"
         },
         {
           "name": "cbom:repository",
           "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_digest_size",
+          "value": "32"
         }
       ]
     },
     {
       "type": "library",
-      "name": "FIPS 203/204",
+      "name": "SHA-512",
       "version": "1.0.0",
-      "description": "NIST FIPS 203 / 204 algorithm standard references (ML-KEM / ML-DSA)",
+      "description": "FIPS 180-4 legacy hash (memo checksum, address derivation)",
       "hashes": [],
       "licenses": [
         {
@@ -680,15 +684,313 @@
         },
         {
           "name": "cbom:algorithm",
-          "value": "FIPS 203/204"
+          "value": "SHA-512"
         },
         {
           "name": "cbom:spec",
-          "value": "NIST FIPS 203 / 204"
+          "value": "FIPS 180-4"
         },
         {
           "name": "cbom:role",
-          "value": "algorithm standard references (ML-KEM / ML-DSA)"
+          "value": "legacy hash (memo checksum, address derivation)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/sha512.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_digest_size",
+          "value": "64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "SHA-1",
+      "version": "1.0.0",
+      "description": "FIPS 180-4 legacy hash (HTLC hash variant, deprecated)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "SHA-1"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 180-4"
+        },
+        {
+          "name": "cbom:role",
+          "value": "legacy hash (HTLC hash variant, deprecated)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/sha1.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_digest_size",
+          "value": "20"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "RIPEMD-160",
+      "version": "1.0.0",
+      "description": "RFC 2286 legacy hash (addresses, block/transaction ids)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "RIPEMD-160"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "RFC 2286"
+        },
+        {
+          "name": "cbom:role",
+          "value": "legacy hash (addresses, block/transaction ids)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/ripemd160.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_digest_size",
+          "value": "20"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "HMAC-SHA-256",
+      "version": "1.0.0",
+      "description": "RFC 2104 / FIPS 198-1 legacy HMAC (memo checksum, P2P)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "HMAC-SHA-256"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "RFC 2104 / FIPS 198-1"
+        },
+        {
+          "name": "cbom:role",
+          "value": "legacy HMAC (memo checksum, P2P)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/src/crypto/hmac.cpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_key_size",
+          "value": "32"
+        },
+        {
+          "name": "cbom:size_output_size",
+          "value": "32"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "HMAC-SHA-384",
+      "version": "1.0.0",
+      "description": "RFC 2104 / FIPS 198-1 legacy HMAC (P2P session key derivation)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "HMAC-SHA-384"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "RFC 2104 / FIPS 198-1"
+        },
+        {
+          "name": "cbom:role",
+          "value": "legacy HMAC (P2P session key derivation)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/src/crypto/hmac.cpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        },
+        {
+          "name": "cbom:size_key_size",
+          "value": "32"
+        },
+        {
+          "name": "cbom:size_output_size",
+          "value": "48"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Hybrid signature",
+      "version": "1.0.0",
+      "description": "SP 800-56C ML-DSA-87 + ML-KEM-1024 hybrid signature envelope (4692 bytes)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "Hybrid signature"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "SP 800-56C"
+        },
+        {
+          "name": "cbom:role",
+          "value": "ML-DSA-87 + ML-KEM-1024 hybrid signature envelope (4692 bytes)"
         },
         {
           "name": "cbom:backend",
@@ -708,7 +1010,7 @@
         },
         {
           "name": "cbom:file",
-          "value": "BitShares_PQC_Build_Specification.md"
+          "value": "libraries/protocol/include/graphene/protocol/types.hpp"
         },
         {
           "name": "cbom:repository",

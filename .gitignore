@@ -50,6 +50,6 @@ _build/
 _build_liboqs/
 _build_test/
 build/
-sbom.json
+
 state-hash-at-hf.json
 words.txt

@@ -24,7 +24,26 @@ env:
   SOURCE_DATE_EPOCH: "1733011200"  # 2024-12-01 00:00:00 UTC
 
 jobs:
-  # First build on GitHub Actions runner #1
+  # Validate CycloneDX CBOM structure and PP-26-4956 compliance
+  validate-cbom:
+    name: Validate CycloneDX CBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate all CBOMs against CycloneDX 1.6 schema
+        run: |
+          python3 tooling/validate_cbom.py repos/*/cyclonedx.json
   build-1:
     name: Build Reproducible (Runner 1)
     runs-on: ubuntu-24.04
