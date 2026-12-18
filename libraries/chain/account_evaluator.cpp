@@ -300,7 +300,6 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
                               ("a", acnt->name) );
 
        if( o.new_options && acnt->options.pq_memo_key.value.valid() &&
-           acnt->options.pq_memo_key.value.valid() &&
            !o.new_options->pq_memo_key.value.valid() )
           FC_THROW_EXCEPTION( fc::exception,
                               "Cannot remove PQ memo key for account '${a}' "
