@@ -170,3 +170,33 @@ BOOST_AUTO_TEST_CASE( classify_classical_only_authority )
    BOOST_CHECK_EQUAL( classification.classical_weight, 10 );
    BOOST_CHECK_EQUAL( classification.total_weight, 10 );
 }
+
+// R9-022: Empty authority (no keys) must be classical_only, not pq_only,
+// even when weight_threshold is 0 (pq_weight 0 >= threshold 0 would
+// otherwise match the pq_only branch first).
+BOOST_AUTO_TEST_CASE( classify_empty_authority_is_classical_only )
+{
+   graphene::protocol::authority auth;
+   auth.set_weight_threshold( 0 );
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::classical_only );
+   BOOST_CHECK( !classification.has_classical_keys );
+   BOOST_CHECK( !classification.has_pq_keys );
+   BOOST_CHECK_EQUAL( classification.pq_weight, 0 );
+   BOOST_CHECK_EQUAL( classification.classical_weight, 0 );
+   BOOST_CHECK_EQUAL( classification.total_weight, 0 );
+}
+
+// R9-022: Empty authority with non-zero threshold also classical_only.
+BOOST_AUTO_TEST_CASE( classify_empty_authority_nonzero_threshold )
+{
+   graphene::protocol::authority auth;
+   auth.set_weight_threshold( 10 );
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::classical_only );
+   BOOST_CHECK( !classification.has_classical_keys );
+   BOOST_CHECK( !classification.has_pq_keys );
+   BOOST_CHECK_EQUAL( classification.total_weight, 0 );
+}

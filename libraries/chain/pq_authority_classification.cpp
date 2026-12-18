@@ -41,41 +41,48 @@ authority_pq_classification classify_authority( const graphene::protocol::author
    result.total_weight = result.classical_weight + result.pq_weight;
 
    // Determine classification per A3 §4.12:
-   //   pq_only:     PQ alone >= threshold (regardless of classical presence),
-   //                or only PQ keys exist
-//   classical_only: classical alone >= threshold and no PQ keys
-//   and_hybrid:     neither alone >= threshold, but combined >= threshold
-//   mixed:          everything else
-   if( result.pq_weight >= auth.weight_threshold )
+   //   pq_only:     PQ alone >= threshold AND has actual PQ keys (regardless of classical presence),
+   //                or only PQ keys exist (but PQ doesn't reach threshold)
+   //   classical_only: classical alone >= threshold and no PQ keys,
+   //                   or no keys at all (empty authority)
+   //   and_hybrid:     neither alone >= threshold, but combined >= threshold
+   //   mixed:          everything else
+   //
+   // Note: account_auths and address_auths are account-level references,
+   // not key weights; they are excluded from PQ migration weight
+   // calculations per A3 §4.12 which classifies by key composition only.
+
+   // Empty authority (no keys at all) -> classical_only. Must be checked
+   // first so a threshold-0 empty authority is not misclassified as pq_only.
+   if( !result.has_classical_keys && !result.has_pq_keys )
    {
-      // PQ alone can satisfy the threshold → pq_only regardless of classical (A3 §4.12)
+      result.pq_class = authority_pq_class::classical_only;
+   }
+   // PQ alone can satisfy threshold AND has actual PQ keys -> pq_only
+   else if( result.has_pq_keys && result.pq_weight >= auth.weight_threshold )
+   {
       result.pq_class = authority_pq_class::pq_only;
    }
+   // Only PQ keys exist (but PQ doesn't reach threshold) -> pq_only
    else if( result.has_pq_keys && !result.has_classical_keys )
    {
-      // Only PQ keys exist (but PQ doesn't reach threshold) → pq_only
       result.pq_class = authority_pq_class::pq_only;
    }
+   // Only classical keys exist and classical suffices -> classical_only
    else if( result.classical_weight >= auth.weight_threshold && !result.has_pq_keys )
    {
-      // Only classical keys exist and classical suffices → classical_only
       result.pq_class = authority_pq_class::classical_only;
    }
-   else if( !result.has_classical_keys && !result.has_pq_keys )
-   {
-      // No keys at all → classical_only (fallback for empty authority)
-      result.pq_class = authority_pq_class::classical_only;
-   }
+   // Neither alone, but combined they can satisfy -> and_hybrid
    else if( result.classical_weight < auth.weight_threshold &&
             result.pq_weight < auth.weight_threshold &&
             result.total_weight >= auth.weight_threshold )
    {
-      // Neither alone, but combined they can satisfy → and_hybrid
       result.pq_class = authority_pq_class::and_hybrid;
    }
    else
    {
-      // Everything else → mixed
+      // Everything else -> mixed
       result.pq_class = authority_pq_class::mixed;
    }
 
