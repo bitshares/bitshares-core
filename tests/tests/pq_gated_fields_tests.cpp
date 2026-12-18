@@ -48,9 +48,12 @@ BOOST_AUTO_TEST_CASE( legacy_account_options_pq_memo_key_unchanged )
       BOOST_CHECK_EQUAL( packed.size(), fc::raw::pack_size( o ) );
    }
 
-   // Current format: pq_memo_key packs normally
+   // Current format: pq_memo_key packs normally (requires valid key)
    {
       fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+      // Generate a valid ML-KEM-1024 encapsulation key (1568 bytes)
+      auto kem_pair = fc::mlkem1024_keypair();
+      o.pq_memo_key.value = graphene::protocol::pq_kem_key_type( kem_pair.first.data() );
       auto packed = fc::raw::pack( o );
       BOOST_CHECK_EQUAL( packed.size(), fc::raw::pack_size( o ) );
    }
@@ -124,8 +127,9 @@ BOOST_AUTO_TEST_CASE( account_options_pq_memo_key_legacy_unchanged )
 {
    graphene::protocol::account_options o;
    o.memo_key = graphene::protocol::public_key_type();
-   o.pq_memo_key.value = graphene::protocol::pq_kem_key_type(
-      std::vector<char>( 2592, 0x42 ) );
+   // Generate a valid ML-KEM-1024 encapsulation key (1568 bytes)
+   auto kem_pair = fc::mlkem1024_keypair();
+   o.pq_memo_key.value = graphene::protocol::pq_kem_key_type( kem_pair.first.data() );
 
    // Legacy format: pq_memo_key emits zero bytes, so the packed output is
    // byte-for-byte identical to an account with no pq_memo_key set.
