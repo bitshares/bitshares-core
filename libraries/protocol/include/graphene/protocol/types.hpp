@@ -207,7 +207,7 @@ struct pq_public_key_type
    const std::vector<char>& data() const { return _data; }
    size_t   data_size() const { return _data.size(); }
 
-   fc::sha256 key_id() const;  // Spec F.1 / BSIP-151: SHA-384(tag || data)[0:32]
+   fc::sha256 key_id() const;  // Spec F.1 / BSIP-151: SHA-256(tag || data)
 
    std::string to_string() const;
    static pq_public_key_type from_string( const std::string& s );
@@ -229,8 +229,18 @@ struct pq_kem_key_type
    std::vector<char> _data;
 
    pq_kem_key_type() : _tag(0) {}
-   pq_kem_key_type( const std::vector<char>& data ) : _tag(0), _data(data) {}
-   pq_kem_key_type( const char* data, size_t size ) : _tag(0), _data(data, data + size) {}
+   pq_kem_key_type( const std::vector<char>& data ) : _tag(0), _data(data)
+   {
+      FC_ASSERT( data.size() == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+                 "pq_kem_key_type: ML-KEM-1024 EK must be ${n} bytes, got ${a}",
+                 ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", data.size()) );
+   }
+   pq_kem_key_type( const char* data, size_t size ) : _tag(0), _data(data, data + size)
+   {
+      FC_ASSERT( size == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+                 "pq_kem_key_type: ML-KEM-1024 EK must be ${n} bytes, got ${a}",
+                 ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", size) );
+   }
 
    uint8_t  which() const { return _tag; }
    const std::vector<char>& data() const { return _data; }

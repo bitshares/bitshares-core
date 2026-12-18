@@ -116,9 +116,10 @@ BOOST_FIXTURE_TEST_CASE( pq_only_transfer, database_fixture )
    xfer_op.from = acnt.id;
    xfer_op.to = account_id_type();
    xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
 
    signed_transaction xfer_trx;
-   xfer_trx.operations.push_back( xfer_op );
+   xfer_trx.operations.push_back( std::move(xfer_op) );
    xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
    xfer_trx.validate();
 
@@ -176,9 +177,10 @@ BOOST_FIXTURE_TEST_CASE( corrupted_pq_sig_reject, database_fixture )
    xfer_op.from = acnt.id;
    xfer_op.to = account_id_type();
    xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
 
    signed_transaction xfer_trx;
-   xfer_trx.operations.push_back( xfer_op );
+   xfer_trx.operations.push_back( std::move(xfer_op) );
    xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
    xfer_trx.validate();
 
@@ -232,9 +234,10 @@ BOOST_FIXTURE_TEST_CASE( hybrid_corrupted_classical_reject, database_fixture )
    xfer_op.from = acnt.id;
    xfer_op.to = account_id_type();
    xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
 
    signed_transaction xfer_trx;
-   xfer_trx.operations.push_back( xfer_op );
+   xfer_trx.operations.push_back( std::move(xfer_op) );
    xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
    xfer_trx.validate();
 
@@ -284,9 +287,10 @@ BOOST_FIXTURE_TEST_CASE( cheap_reject_oversized_pq_count, database_fixture )
    xfer_op.from = acnt.id;
    xfer_op.to = account_id_type();
    xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>(); // explicit default to avoid constexpr issues
 
    signed_transaction xfer_trx;
-   xfer_trx.operations.push_back( xfer_op );
+   xfer_trx.operations.push_back( std::move(xfer_op) );
    xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
    xfer_trx.validate();
 

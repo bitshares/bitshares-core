@@ -75,6 +75,7 @@ namespace graphene { namespace net {
       void start_read_loop();
     public:
       fc::tcp_socket& get_socket();
+      void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
       void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
       void             set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
       void accept();
@@ -166,12 +167,9 @@ namespace graphene { namespace net {
     void message_oriented_connection_impl::read_loop()
     {
       VERIFY_CORRECT_THREAD();
-      // The legacy header is 8 bytes (size + msg_type). PQ nodes add a 1-byte
-      // version field (with 3 bytes padding), making the header 12 bytes.
-      // We read the legacy 8 bytes first, then the optional version byte.
+      // Legacy header is 8 bytes (size + msg_type). No version byte in frame.
+      // Protocol version negotiated via hello user_data (pq_version).
       const int LEGACY_HEADER_SIZE = 8;
-      const int BUFFER_SIZE = 16;
-      static_assert(BUFFER_SIZE >= sizeof(message_header), "insufficient buffer");
 
       no_parallel_execution_guard guard( &_read_loop_in_progress );
 
@@ -184,46 +182,40 @@ namespace graphene { namespace net {
       try
       {
         message m;
-        char buffer[BUFFER_SIZE];
+        char header_buffer[LEGACY_HEADER_SIZE];
         while( true )
         {
           try {
             // Read the legacy 8-byte header (size + msg_type)
-            _sock.read(buffer, LEGACY_HEADER_SIZE);
+            _sock.read(header_buffer, LEGACY_HEADER_SIZE);
           } catch ( const fc::canceled_exception& ) {
             io_error = true;
             throw;
           }
           _bytes_received += LEGACY_HEADER_SIZE;
 
-          // Copy legacy header fields (message_header is now exactly 8 bytes:
-          // size + msg_type, no version byte). Protocol version is negotiated
-          // via hello user_data (pq_version field), not the frame header.
-          memcpy((char*)&m, buffer, LEGACY_HEADER_SIZE);
+          // Copy legacy header fields
+          memcpy((char*)&m, header_buffer, LEGACY_HEADER_SIZE);
 
           FC_ASSERT( m.size.value() <= MAX_MESSAGE_SIZE, "", ("m.size",m.size.value())("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
 
-          // Calculate how much of the message data we already have in buffer
-          // (message_header is now exactly LEGACY_HEADER_SIZE = 8 bytes).
-          size_t leftover = BUFFER_SIZE - sizeof(message_header);
-          size_t remaining_bytes_with_padding = 16 * ((m.size.value() - leftover + 15) / 16);
-          m.data.resize(leftover + remaining_bytes_with_padding); //give extra 16 bytes to allow for padding added in send call
+          // Read exactly the payload size (sender pads to 16-byte boundary).
+          // We read the full padded amount and truncate.
+          uint32_t payload_size = m.size.value();
+          uint32_t padded_size = 16 * ((payload_size + 15) / 16);
+          m.data.resize( padded_size );
 
-          // Legacy: buffer contained LEFTOVER bytes of message data after the 8-byte header
-          std::copy(buffer + LEGACY_HEADER_SIZE, buffer + sizeof(buffer), m.data.begin());
-          size_t data_offset = leftover;
-
-          if (remaining_bytes_with_padding)
+          if( padded_size > 0 )
           {
             try {
-              _sock.read(&m.data[data_offset], remaining_bytes_with_padding);
+              _sock.read( m.data.data(), padded_size );
             } catch ( const fc::canceled_exception& ) {
               io_error = true;
               throw;
             }
-            _bytes_received += remaining_bytes_with_padding;
+            _bytes_received += padded_size;
           }
-          m.data.resize(m.size.value()); // truncate off the padding bytes
+          m.data.resize( payload_size ); // truncate off padding bytes
 
           _last_message_received_time = fc::time_point::now();
 
@@ -235,32 +227,45 @@ namespace graphene { namespace net {
               try
               {
                 const auto& confirm_msg = m.as<pq_key_confirmation_message>();
-                if( _sock.has_pq_session_secret() )
+                // We have a stored session secret awaiting confirmation.
+                if( _sock.has_pq_session_secret_stored() )
                 {
-                  fc::hmac<fc::sha384> hmac;
+                  // HMAC-SHA-256 per protocol spec (core_messages.hpp comment).
+                  fc::hmac<fc::sha256> hmac;
                   std::string confirm_str = "confirm";
-                  fc::sha384 hmac_result = hmac.digest(
+                  fc::sha256 hmac_result = hmac.digest(
                       reinterpret_cast<const char*>(_sock.get_pq_confirm_key().data()), 32,
                       confirm_str.c_str(), confirm_str.size() );
                   std::vector<char> expected( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
                   if( confirm_msg.confirmation == expected )
+                  {
+                    ilog( "PQ key confirmation verified" );
+                    // Delegate decides whether to rekey now (e.g., after mutual confirmation).
+                    if( _delegate->on_pq_key_confirmed( _self ) )
                     {
-                      ilog( "PQ key confirmation verified" );
-                      // R4-PT-05: if we have a stored session secret but haven'
-                      // rekeyed yet, rekey now that the peer has confirmed the shared session key.
-                      if( _sock.has_pq_session_secret_stored() && !_sock.has_pq_session_secret() )
-                         _sock.rekey_with_pq_secret( _sock.get_pq_session_secret() );
+                       _sock.rekey_with_pq_secret( _sock.get_pq_session_secret(), false );
                     }
+                  }
                   else
                   {
                     wlog( "PQ key confirmation mismatch — closing connection" );
                     _self->close_connection();
+                    FC_THROW_EXCEPTION( fc::exception, "PQ key confirmation mismatch" );
                   }
+                }
+                else
+                {
+                  // Unexpected confirmation before session secret established.
+                  wlog( "Unexpected PQ key confirmation received — closing connection" );
+                  _self->close_connection();
+                  FC_THROW_EXCEPTION( fc::exception, "Unexpected PQ key confirmation" );
                 }
               }
               catch( const fc::exception& e )
               {
                 wlog( "Failed to process PQ key confirmation: ${e}", ("e", e.to_detail_string()) );
+                _self->close_connection();
+                throw;
               }
             }
             else
@@ -446,10 +451,16 @@ namespace graphene { namespace net {
       return _sock.get_shared_secret();
     }
 
-    void message_oriented_connection_impl::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+    void message_oriented_connection_impl::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator )
     {
       VERIFY_CORRECT_THREAD();
-      _sock.rekey_with_pq_secret( pq_secret );
+      _sock.rekey_with_pq_secret( pq_secret, is_initiator );
+    }
+
+    void message_oriented_connection_impl::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+    {
+      // Backward compatibility — assume false (responder).
+      rekey_with_pq_secret( pq_secret, false );
     }
 
     void message_oriented_connection_impl::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
@@ -531,6 +542,11 @@ namespace graphene { namespace net {
   fc::sha512 message_oriented_connection::get_shared_secret() const
   {
     return my->get_shared_secret();
+  }
+
+  void message_oriented_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator )
+  {
+    my->rekey_with_pq_secret( pq_secret, is_initiator );
   }
 
   void message_oriented_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )

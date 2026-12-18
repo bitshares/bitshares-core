@@ -1080,6 +1080,12 @@ uint8_t application_impl::get_current_block_interval_in_seconds() const
    return _chain_db->get_global_properties().parameters.block_interval;
 }
 
+uint32_t application_impl::get_pq_activation_height() const
+{
+   FC_ASSERT( _chain_db, "Chain database is not operational" );
+   return _chain_db->get_global_properties().pq_activation_height;
+}
+
 void application_impl::shutdown()
 {
    ilog( "Shutting down application" );

@@ -28,6 +28,7 @@
 #include <fc/crypto/elliptic.hpp>
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace graphene { namespace net {
 
@@ -65,7 +66,8 @@ class stcp_socket : public virtual fc::iostream
     /// PQ session secret established by the bidirectional KEM handshake.
     /// After rekey, all records are encrypted with AES-256-GCM using per-record
     /// nonces derived from an incrementing counter.
-    void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+    /// @param is_initiator true if this peer is the connection initiator (affects key derivation labels).
+    void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
 
     /// Store the PQ session secret without switching to GCM yet.
     /// Used to defer rekey until both peers have confirmed the session key.
@@ -113,6 +115,8 @@ class stcp_socket : public virtual fc::iostream
     uint64_t                      _send_nonce_counter = 0;
     uint64_t                      _recv_nonce_counter = 0;
     bool                          _using_pq_gcm = false;
+    // Buffer for leftover plaintext when GCM record > caller's buffer.
+    std::vector<char>             _pq_read_plaintext_buffer;
 };
 
 typedef std::shared_ptr<stcp_socket> stcp_socket_ptr;

@@ -114,28 +114,20 @@ pq_public_key_type pq_public_key_type::from_string( const std::string& s )
 
 fc::sha256 pq_public_key_type::key_id() const
 {
-   // Spec F.1 / BSIP-151: key_id = SHA-384(tag || data)[0:32]
-   // CNSA 2.0 requires SHA-384 minimum; we truncate to 256 bits to keep the
-   // fc::sha256 return type and wire format unchanged (key_ref is 32 bytes).
+   // Spec F.1: key_id = SHA-256(tag || data)
    std::vector<char> buf;
    buf.push_back( static_cast<char>( _tag ) );
    buf.insert( buf.end(), _data.begin(), _data.end() );
-   fc::sha384 hash = fc::sha384::hash( buf.data(), buf.size() );
-   fc::sha256 result;
-   memcpy( result.data(), hash.data(), 32 );
-   return result;
+   return fc::sha256::hash( buf.data(), buf.size() );
 }
 
-// pq_kem_key_type key_id(): SHA-384(tag || data)[0:32] (BSIP-151 / CNSA 2.0)
+// pq_kem_key_type key_id(): SHA-256(tag || data) (BSIP-151 / CNSA 2.0, aligned with pq_public_key_type)
 fc::sha256 pq_kem_key_type::key_id() const
 {
    std::vector<char> buf;
    buf.push_back( static_cast<char>( _tag ) );
    buf.insert( buf.end(), _data.begin(), _data.end() );
-   fc::sha384 hash = fc::sha384::hash( buf.data(), buf.size() );
-   fc::sha256 result;
-   memcpy( result.data(), hash.data(), 32 );
-   return result;
+   return fc::sha256::hash( buf.data(), buf.size() );
 }
 
 // to_string() with BTSKEM prefix and SHA-384 checksum

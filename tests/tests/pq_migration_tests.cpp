@@ -22,6 +22,7 @@
 #include "../common/database_fixture.hpp"
 
 #include <fc/io/pq_format.hpp>
+#include <fc/crypto/mlkem.hpp>
 
 using namespace graphene::chain;
 using namespace graphene::protocol;
@@ -49,16 +50,17 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_roundtrip )
       op.owner = optional<authority>();
       op.active = optional<authority>();
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_kem_key_type mldsa_key( mldsa_data );
-      op.new_memo_key = mldsa_key;
+      // Generate proper ML-KEM-1024 encapsulation key (1568 bytes)
+      auto kem_pair = fc::mlkem1024_keypair();
+      pq_kem_key_type kem_key( kem_pair.first.data() );
+      op.new_memo_key = kem_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();
 
       auto unpacked = roundtrip_op( op );
 
       BOOST_CHECK( unpacked.new_memo_key.valid() );
-      BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
+      BOOST_CHECK( *unpacked.new_memo_key == kem_key );
       BOOST_CHECK( unpacked.migrate_address_auths == false );
       BOOST_CHECK( unpacked.address_keys.empty() );
    }
@@ -83,9 +85,10 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_address_keys )
       op.owner = optional<authority>();
       op.active = optional<authority>();
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_kem_key_type mldsa_key( mldsa_data );
-      op.new_memo_key = mldsa_key;
+      // Generate proper ML-KEM-1024 encapsulation key (1568 bytes)
+      auto kem_pair = fc::mlkem1024_keypair();
+      pq_kem_key_type kem_key( kem_pair.first.data() );
+      op.new_memo_key = kem_key;
       op.migrate_address_auths = true;
 
       // Add address keys with weights (address_keys uses classical public_key_type)
@@ -96,7 +99,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_address_keys )
       auto unpacked = roundtrip_op( op );
 
       BOOST_CHECK( unpacked.new_memo_key.valid() );
-      BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
+      BOOST_CHECK( *unpacked.new_memo_key == kem_key );
       BOOST_CHECK( unpacked.migrate_address_auths == true );
       BOOST_CHECK_EQUAL( unpacked.address_keys.size(), 1 );
       BOOST_CHECK_EQUAL( unpacked.address_keys[0].second, 50 );
@@ -132,9 +135,10 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_authority )
       op.owner = owner_auth;
       op.active = active_auth;
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_kem_key_type mldsa_key( mldsa_data );
-      op.new_memo_key = mldsa_key;
+      // Generate proper ML-KEM-1024 encapsulation key (1568 bytes)
+      auto kem_pair = fc::mlkem1024_keypair();
+      pq_kem_key_type kem_key( kem_pair.first.data() );
+      op.new_memo_key = kem_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();
 
@@ -145,7 +149,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_authority )
       BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold, 2 );
       BOOST_CHECK_EQUAL( unpacked.active->weight_threshold, 1 );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
-      BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
+      BOOST_CHECK( *unpacked.new_memo_key == kem_key );
    }
    catch( const fc::exception& e )
    {
@@ -168,12 +172,16 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_pq_only_authority )
       authority owner_auth;
       owner_auth.set_weight_threshold(50);
       std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_kem_key_type mldsa_key( mldsa_data );
-      owner_auth.add_authority( pq_public_key_type( 0, mldsa_key.data() ), 50 );
+      pq_public_key_type mldsa_key( 0, mldsa_data );
+      owner_auth.add_authority( mldsa_key, 50 );
 
       op.owner = owner_auth;
       op.active = optional<authority>();
-      op.new_memo_key = mldsa_key;
+
+      // Generate proper ML-KEM-1024 encapsulation key (1568 bytes) for new_memo_key
+      auto kem_pair = fc::mlkem1024_keypair();
+      pq_kem_key_type kem_key( kem_pair.first.data() );
+      op.new_memo_key = kem_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();
 
@@ -183,7 +191,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_pq_only_authority )
       BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold, 50 );
       BOOST_CHECK( unpacked.owner->pq_key_auths.value.size() == 1 );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
-      BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
+      BOOST_CHECK( *unpacked.new_memo_key == kem_key );
    }
    catch( const fc::exception& e )
    {
@@ -205,9 +213,10 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_weight_budget )
       op.owner = authority();
       op.active = authority();
 
-      std::vector<char> mldsa_data( fc::ML_DSA_87_PUBLIC_KEY_SIZE, 0x42 );
-      pq_kem_key_type mldsa_key( mldsa_data );
-      op.new_memo_key = mldsa_key;
+      // Generate proper ML-KEM-1024 encapsulation key (1568 bytes)
+      auto kem_pair = fc::mlkem1024_keypair();
+      pq_kem_key_type kem_key( kem_pair.first.data() );
+      op.new_memo_key = kem_key;
       op.migrate_address_auths = false;
       op.address_keys.clear();
 
@@ -218,7 +227,7 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_weight_budget )
       BOOST_CHECK_EQUAL( unpacked.owner->weight_threshold, 0 );
       BOOST_CHECK_EQUAL( unpacked.active->weight_threshold, 0 );
       BOOST_CHECK( unpacked.new_memo_key.valid() );
-      BOOST_CHECK( *unpacked.new_memo_key == mldsa_key );
+      BOOST_CHECK( *unpacked.new_memo_key == kem_key );
    }
    catch( const fc::exception& e )
    {

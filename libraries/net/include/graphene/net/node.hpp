@@ -163,6 +163,10 @@ namespace graphene { namespace net {
          virtual void error_encountered(const std::string& message, const fc::oexception& error) = 0;
          virtual uint8_t get_current_block_interval_in_seconds() const = 0;
 
+        /// Returns the PQ activation block height (pq_activation_height from global properties).
+        /// Used by P2P format fingerprint to match serialization format exactly.
+        virtual uint32_t get_pq_activation_height() const = 0;
+
    };
 
    /**

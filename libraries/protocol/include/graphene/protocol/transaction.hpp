@@ -97,6 +97,10 @@ namespace graphene { namespace protocol {
       virtual const transaction_id_type& id()const;
       virtual void                       validate() const;
 
+      /// Calculate the PQ-leg digest: chain_id || transaction (without pq_signatures)
+      /// Format-independent: excludes pq_gated fields that only pack in current format.
+      digest_type pq_leg_digest( const chain_id_type& chain_id )const;
+
       void set_expiration( fc::time_point_sec expiration_time );
       void set_reference_block( const block_id_type& reference_block );
 
@@ -331,7 +335,8 @@ namespace graphene { namespace protocol {
                           const flat_set<account_id_type>& active_approvals = flat_set<account_id_type>(),
                           const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>(),
                           const pq_signature_store* pq_sigs = nullptr,
-                          const fc::sha256& tx_digest = fc::sha256() );
+                          const fc::sha256& pq_leg_digest = fc::sha256(),
+                          const fc::sha256& full_tx_digest = fc::sha256() );
 
    /**
     *  @brief captures the result of evaluating the operations contained in the transaction

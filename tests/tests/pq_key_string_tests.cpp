@@ -115,9 +115,7 @@ BOOST_AUTO_TEST_CASE( pq_key_key_id_is_tag_then_data )
    std::vector<char> buf;
    buf.push_back( 3 );
    buf.insert( buf.end(), data.begin(), data.end() );
-   // BSIP-151 / CNSA 2.0: key_id = SHA-384(tag || data)[0:32]
-   fc::sha384 full_hash = fc::sha384::hash( buf.data(), buf.size() );
-   fc::sha256 expected;
-   memcpy( expected.data(), full_hash.data(), 32 );
+   // Spec F.1 / BSIP-151: key_id = SHA-256(tag || data), matching JS and Python.
+   fc::sha256 expected = fc::sha256::hash( buf.data(), buf.size() );
    BOOST_CHECK( key.key_id() == expected );
 }

@@ -101,6 +101,16 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
       //   tag (16 bytes)
       // Directional recv key; receiver compares nonce to expected counter.
 
+      // Serve from leftover plaintext buffer first.
+      if( !_pq_read_plaintext_buffer.empty() )
+      {
+         size_t to_copy = std::min( len, _pq_read_plaintext_buffer.size() );
+         memcpy( buffer, _pq_read_plaintext_buffer.data(), to_copy );
+         _pq_read_plaintext_buffer.erase( _pq_read_plaintext_buffer.begin(),
+                                          _pq_read_plaintext_buffer.begin() + to_copy );
+         return to_copy;
+      }
+
       // Read the 4-byte length prefix.
       char len_prefix[4];
       _sock.read( len_prefix, 4 );
@@ -108,11 +118,19 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
                              | ((uint8_t)len_prefix[1] << 8)
                              | ((uint8_t)len_prefix[2] << 16)
                              | ((uint8_t)len_prefix[3] << 24);
-      if( plaintext_len > len )
+
+      // Enforce maximum record size (match MAX_MESSAGE_SIZE for safety).
+      constexpr uint32_t MAX_PQ_RECORD_PLAINTEXT = 2 * 1024 * 1024; // 2 MiB
+      if( plaintext_len > MAX_PQ_RECORD_PLAINTEXT )
       {
-         wlog( "PQ GCM record length ${l} exceeds requested ${n}", ("l", plaintext_len)("n", len) );
+         wlog( "PQ GCM record length ${l} exceeds maximum ${n}", ("l", plaintext_len)("n", MAX_PQ_RECORD_PLAINTEXT) );
          _sock.close();
          FC_THROW_EXCEPTION( fc::exception, "pq_gcm_record_overflow" );
+      }
+      if( plaintext_len > len )
+      {
+         // We need to read the full record anyway; buffer the excess.
+         // Read the full record into a temporary buffer.
       }
 
       // Read nonce (12 bytes).
@@ -132,22 +150,27 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
       }
 
       // Read ciphertext + tag.
-      if (!_read_buffer)
-         _read_buffer.reset(new char[plaintext_len + 16], [](char* p){ delete[] p; });
-      _sock.read( _read_buffer.get(), plaintext_len + 16 );
+      std::vector<char> record_buffer( plaintext_len + 16 );
+      _sock.read( record_buffer.data(), plaintext_len + 16 );
 
       fc::aes_gcm_sealed_box box;
       box.nonce.assign( nonce_buf, nonce_buf + 12 );
-      box.ciphertext.assign( _read_buffer.get(), _read_buffer.get() + plaintext_len );
-      box.tag.assign( _read_buffer.get() + plaintext_len, _read_buffer.get() + plaintext_len + 16 );
+      box.ciphertext.assign( record_buffer.data(), record_buffer.data() + plaintext_len );
+      box.tag.assign( record_buffer.data() + plaintext_len, record_buffer.data() + plaintext_len + 16 );
 
       std::vector<char> plaintext = fc::aes_256_gcm_open(
          *reinterpret_cast<const std::array<unsigned char, 32>*>(_pq_recv_key.data()),
          box );
 
-      memcpy( buffer, plaintext.data(), plaintext.size() );
+      // If caller's buffer is smaller than plaintext, store leftover.
+      size_t to_copy = std::min( len, plaintext.size() );
+      memcpy( buffer, plaintext.data(), to_copy );
+      if( plaintext.size() > to_copy )
+      {
+         _pq_read_plaintext_buffer.assign( plaintext.begin() + to_copy, plaintext.end() );
+      }
       _recv_nonce_counter++;
-      return plaintext.size();
+      return to_copy;
     }
 
     assert( len > 0 && (len % 16) == 0 );
@@ -201,6 +224,14 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
       //   tag (16 bytes)
       // Directional send key; counter nonce never repeats with the same key.
 
+      // Enforce maximum record size to prevent unbounded allocations.
+      constexpr uint32_t MAX_PQ_RECORD_PLAINTEXT = 2 * 1024 * 1024; // 2 MiB
+      if( len > MAX_PQ_RECORD_PLAINTEXT )
+      {
+         wlog( "PQ GCM write length ${l} exceeds maximum ${n}", ("l", len)("n", MAX_PQ_RECORD_PLAINTEXT) );
+         FC_THROW_EXCEPTION( fc::exception, "pq_gcm_record_overflow" );
+      }
+
       std::vector<char> plaintext( buffer, buffer + len );
 
       // Counter-based nonce: 8-byte send counter + 4 zero bytes.
@@ -242,12 +273,10 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
 
       // Total wire length = 4 (length prefix) + 12 (nonce) + ct + 16 (tag).
       const std::size_t total_len = 4 + 12 + ciphertext.size() + 16;
-      const std::size_t write_buffer_length = 4096 + 4 + 12 + 16;
-      if (!_write_buffer)
-         _write_buffer.reset(new char[write_buffer_length], [](char* p){ delete[] p; });
 
-      // Write: length prefix || nonce || ciphertext || tag
-      char* ptr = _write_buffer.get();
+      // Allocate per-record buffer sized exactly to the wire record.
+      std::vector<char> wire_buffer( total_len );
+      char* ptr = wire_buffer.data();
       ptr[0] = (char)( len & 0xFF );
       ptr[1] = (char)(( len >> 8 ) & 0xFF );
       ptr[2] = (char)(( len >> 16 ) & 0xFF );
@@ -259,7 +288,7 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
       ptr += ciphertext.size();
       memcpy( ptr, tag.data(), 16 );
 
-      _sock.write( _write_buffer, total_len );
+      _sock.write( wire_buffer.data(), total_len );
       _send_nonce_counter++;
       return len; // return plaintext length, not wire length
     }
@@ -318,18 +347,29 @@ void stcp_socket::accept()
   do_key_exchange();
 }
 
-void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator )
 {
-  // Derive directional keys via HKDF-SHA-384 with distinct info labels
-  // (R4-PT-03 / GLM F17 / R4-PT-07: key separation between send, recv,
-  // and confirmation so the same session secret never reuses a key+
-  // nonce pair across directions).
+  // Derive directional keys via HKDF-SHA-384 with distinct info labels.
+  // Role-binding: initiator's send key = responder's recv key, and vice versa.
+  // This is achieved by using "initiator-send" / "responder-send" labels.
   std::vector<char> ikm( pq_secret.data(), pq_secret.data() + 32 );
-  const char* send_label  = "BTS-PQ-P2P/send-record-key";
-  const char* recv_label  = "BTS-PQ-P2P/recv-record-key";
+  const char* my_send_label;
+  const char* my_recv_label;
   const char* confirm_label = "BTS-PQ-P2P/confirm-key";
-  std::vector<char> send_info( send_label, send_label + std::strlen( send_label ) );
-  std::vector<char> recv_info( recv_label, recv_label + std::strlen( recv_label ) );
+
+  if( is_initiator )
+  {
+     my_send_label = "BTS-PQ-P2P/initiator-send-record-key";
+     my_recv_label = "BTS-PQ-P2P/responder-send-record-key";
+  }
+  else
+  {
+     my_send_label = "BTS-PQ-P2P/responder-send-record-key";
+     my_recv_label = "BTS-PQ-P2P/initiator-send-record-key";
+  }
+
+  std::vector<char> send_info( my_send_label, my_send_label + std::strlen( my_send_label ) );
+  std::vector<char> recv_info( my_recv_label, my_recv_label + std::strlen( my_recv_label ) );
   std::vector<char> confirm_info( confirm_label, confirm_label + std::strlen( confirm_label ) );
   std::vector<char> send_key_vec  = fc::hkdf_sha384( ikm, {}, send_info, 32 );
   std::vector<char> recv_key_vec  = fc::hkdf_sha384( ikm, {}, recv_info, 32 );
@@ -349,8 +389,9 @@ void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_
 
   // Switch to PQ AES-256-GCM record layer.
   _using_pq_gcm = true;
+  _pq_read_plaintext_buffer.clear();
 
-  ilog( "PQ session key rekey completed: directional send/recv and confirmation keys derived via HKDF-SHA-384" );
+  ilog( "PQ session key rekey completed: directional send/recv and confirmation keys derived via HKDF-SHA-384 (initiator=${i})", ("i", is_initiator) );
 }
 
 void stcp_socket::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
@@ -362,6 +403,5 @@ void stcp_socket::set_pq_session_secret( const std::array<unsigned char, 32>& pq
 
   ilog( "PQ session secret stored; rekey deferred until mutual confirmation" );
 }
-
 
 }} // namespace graphene::net

@@ -229,6 +229,11 @@ namespace graphene { namespace net
       fc::optional< std::string > pq_our_kem_ct_to_initiator;
       fc::optional< std::string > pq_our_identity_key;
 
+      /// BTS-PQ-1 R4-PT-05: PQ handshake confirmation state.
+      enum class pq_handshake_state { none, awaiting_confirmation, confirmed };
+      pq_handshake_state pq_hs_state = pq_handshake_state::none;
+      bool pq_peer_confirmed = false;
+
       using item_to_time_map_type = std::unordered_map<item_id, fc::time_point>;
 
       /// Blockchain synchronization state data
@@ -315,6 +320,7 @@ namespace graphene { namespace net
       virtual ~peer_connection();
 
       fc::tcp_socket& get_socket();
+      void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
       void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
       void             set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
       void             accept_connection();
@@ -323,6 +329,7 @@ namespace graphene { namespace net
 
       void on_message(message_oriented_connection* originating_connection, const message& received_message) override;
       void on_connection_closed(message_oriented_connection* originating_connection) override;
+      bool on_pq_key_confirmed(message_oriented_connection* originating_connection) override;
 
       void send_queueable_message(std::unique_ptr<queued_message>&& message_to_send);
       virtual void send_message( const message& message_to_send, size_t message_send_time_field_offset = (size_t)-1 );

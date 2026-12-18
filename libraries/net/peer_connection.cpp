@@ -189,10 +189,16 @@ namespace graphene { namespace net
       return _message_connection.get_socket();
     }
 
-    void peer_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+    void peer_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator )
     {
       VERIFY_CORRECT_THREAD();
-      _message_connection.rekey_with_pq_secret( pq_secret );
+      _message_connection.rekey_with_pq_secret( pq_secret, is_initiator );
+    }
+
+    void peer_connection::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret )
+    {
+      // Backward compatibility — assume initiator for outbound connections.
+      rekey_with_pq_secret( pq_secret, direction == peer_connection_direction::outbound );
     }
 
     void peer_connection::set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret )
@@ -331,6 +337,24 @@ namespace graphene { namespace net
       VERIFY_CORRECT_THREAD();
       negotiation_status = connection_negotiation_status::closed;
       _node->on_connection_closed( this );
+    }
+
+    bool peer_connection::on_pq_key_confirmed( message_oriented_connection* originating_connection )
+    {
+      VERIFY_CORRECT_THREAD();
+      // Mark that peer has confirmed.
+      pq_peer_confirmed = true;
+      // Rekey if we are awaiting confirmation and peer has confirmed.
+      if( pq_hs_state == pq_handshake_state::awaiting_confirmation && pq_peer_confirmed )
+      {
+         pq_hs_state = pq_handshake_state::confirmed;
+         // Determine if we are initiator (outbound) or responder (inbound).
+         bool is_initiator = (direction == peer_connection_direction::outbound);
+         _message_connection.rekey_with_pq_secret( pq_session_secret, is_initiator );
+         ilog( "Mutual PQ confirmation received — rekeyed to GCM (initiator=${i})", ("i", is_initiator) );
+         return true;
+      }
+      return false;
     }
 
     void peer_connection::send_queued_messages_task()

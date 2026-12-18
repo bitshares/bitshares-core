@@ -245,6 +245,11 @@ public:
       ilog( "${name} get_current_block_interval_in_seconds was called", ("name",node_name) );
       return 0;
    }
+   uint32_t get_pq_activation_height() const
+   {
+      ilog( "${name} get_pq_activation_height was called", ("name",node_name) );
+      return 0; // Tests use legacy format by default
+   }
 };
 
 class test_node : public graphene::net::node

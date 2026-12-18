@@ -185,6 +185,8 @@ class application_impl : public net::node_delegate, public std::enable_shared_fr
 
       uint8_t get_current_block_interval_in_seconds() const override;
 
+      uint32_t get_pq_activation_height() const override;
+
       /// Add an available plugin
       void add_available_plugin( std::shared_ptr<abstract_plugin> p );
 

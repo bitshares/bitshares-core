@@ -138,7 +138,7 @@ static void create_snapshot( const graphene::chain::database& db, const fc::path
    // specific chain state. New nodes can verify the snapshot was produced at
    // this exact block and that the state hash matches.
    out << "BTS_PQ_SNAPSHOT_V1\n";
-   out << "block_id: " << fc::to_string(block_id) << "\n";
+   out << "block_id: " << block_id.str() << "\n";
    out << "state_anchor: " << state_anchor.str() << "\n";
    out << "---\n";
    for( uint32_t space_id = 0; space_id < 256; space_id++ )
@@ -229,9 +229,11 @@ bool snapshot_plugin::verify_snapshot( const fc::path& snapshot_path,
    std::string sig_str( (std::istreambuf_iterator<char>(sig_in) ), std::istreambuf_iterator<char>() );
    sig_in.close();
 
-   // Parse signature from JSON
+   // Parse signature from JSON (stored as hex string)
    fc::variant sig_variant = fc::json::from_string( sig_str );
-   std::vector<char> signature = sig_variant.as< std::vector<char> >();
+   std::string sig_hex = sig_variant.as_string();
+   std::vector<char> signature( sig_hex.size() / 2 );
+   fc::from_hex( sig_hex, signature.data(), signature.size() );
 
    // Rebuild the signed payload: block_id || state_anchor || content
    std::vector<char> payload;

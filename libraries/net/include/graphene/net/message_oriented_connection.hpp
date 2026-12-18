@@ -37,6 +37,9 @@ namespace graphene { namespace net {
   public:
     virtual void on_message(message_oriented_connection* originating_connection, const message& received_message) = 0;
     virtual void on_connection_closed(message_oriented_connection* originating_connection) = 0;
+    /// Called when a PQ key confirmation message is received and verified.
+    /// Return true if the connection should rekey to GCM now.
+    virtual bool on_pq_key_confirmed(message_oriented_connection* originating_connection) { return false; }
   };
 
   /** uses a secure socket to create a connection that reads and writes a stream of `fc::net::message` objects */
@@ -63,6 +66,8 @@ namespace graphene { namespace net {
        fc::sha512     get_shared_secret() const;
 
        /// Rekey the socket with a PQ-derived session secret (32 bytes).
+       /// @param is_initiator true if this peer is the connection initiator (affects key derivation labels).
+       void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
        void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
 
        /// Store the PQ session secret without switching to GCM yet.
