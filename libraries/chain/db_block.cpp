@@ -97,7 +97,17 @@ fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num 
    // determines the wire format for all blocks. 0 means not yet activated.
    const uint32_t activation = get_global_properties().pq_activation_height;
    if( activation == 0 )
+   {
+      // BLOCKER-7: When PQ serialization is active via time floor or emergency
+      // sunset, pq_activation_height may be 0 (the governance latch was not
+      // used). In that case, use the current block number as the activation
+      // point so blocks produced from now on are served in current format.
+      // Blocks produced between activation and now may be served as legacy,
+      // which is suboptimal but safe (they don't have PQ fields to misparse).
+      if( is_pq_serialization_active() )
+         return block_num >= head_block_num() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
       return fc::raw::pq_format::legacy;
+   }
    return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
 }
 
