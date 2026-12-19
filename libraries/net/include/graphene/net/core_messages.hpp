@@ -299,9 +299,12 @@ namespace graphene { namespace net {
   {
     static const core_message_type_enum type;
 
-    // BTS-PQ-1 Task 3.2: key confirmation after bidirectional KEM handshake.
-    // Payload = HMAC-SHA-256(pq_session_secret, "confirm"), proves both peers
-    // derived the same PQ session secret.
+    // BTS-PQ-1 Task 3.2 / P2P-01: key confirmation after bidirectional KEM handshake.
+    // Payload = HMAC-SHA-256(confirm_key, role || transcript_hash), where:
+    //   - confirm_key = HKDF-SHA384(pq_session_secret, "BTS-PQ-P2P/confirm-key")
+    //   - role = "initiator" (sent by initiator) or "responder" (sent by responder)
+    //   - transcript_hash = SHA-384 of full handshake transcript (hello, both KEM CTs, ECDH secret)
+    // This binds confirmation to role and full transcript to prevent reflection attacks.
     std::vector<char> confirmation;
 
     pq_key_confirmation_message() {}
