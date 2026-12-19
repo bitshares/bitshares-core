@@ -34,6 +34,7 @@
 #include <graphene/protocol/pq_key.hpp>
 
 #include <fc/crypto/hex.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/rpc/api_connection.hpp>
 
 #include <boost/range/iterator_range.hpp>
@@ -353,9 +354,23 @@ chain_id_type database_api::get_chain_id()const
    return my->get_chain_id();
 }
 
+fc::variant_object database_api::get_node_health()const
+{
+   return my->get_node_health();
+}
+
 chain_id_type database_api_impl::get_chain_id()const
 {
    return _db.get_chain_id();
+}
+
+fc::variant_object database_api_impl::get_node_health()const
+{
+   fc::mutable_variant_object result;
+   result["dual_verification_required"] = fc::dual_verification_required();
+   result["dual_verification_available"] = fc::dual_verification_available();
+   result["verifier_disagreement_count"] = (uint64_t)fc::pq_verifier_disagreement_count;
+   return result;
 }
 
 dynamic_global_property_object database_api::get_dynamic_global_properties()const

@@ -476,7 +476,16 @@ signed_block database::_generate_block(
    )
 {
    try {
-   fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
+      // R3-CP-01: Dual verification enforcement for block production.
+      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, refuse to produce blocks
+      // if the second backend is not available. This prevents producing
+      // blocks that cannot be independently verified.
+      if( fc::dual_verification_required() && !fc::dual_verification_available() )
+      {
+         FC_THROW_EXCEPTION( fc::exception, "Dual verification required but second backend unavailable; refusing block production" );
+      }
+
+      fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
    uint32_t skip = get_node_properties().skip_flags;
    uint32_t slot_num = get_slot_at_time( when );
    FC_ASSERT( slot_num > 0 );
@@ -623,7 +632,16 @@ signed_block database::_generate_block(
    )
 {
    try {
-   fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
+      // R3-CP-01: Dual verification enforcement for block production.
+      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, refuse to produce blocks
+      // if the second backend is not available. This prevents producing
+      // blocks that cannot be independently verified.
+      if( fc::dual_verification_required() && !fc::dual_verification_available() )
+      {
+         FC_THROW_EXCEPTION( fc::exception, "Dual verification required but second backend unavailable; refusing block production" );
+      }
+
+      fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
    uint32_t skip = get_node_properties().skip_flags;
    uint32_t slot_num = get_slot_at_time( when );
    FC_ASSERT( slot_num > 0 );

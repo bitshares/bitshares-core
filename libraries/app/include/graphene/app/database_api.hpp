@@ -226,6 +226,15 @@ class database_api
       chain_id_type get_chain_id()const;
 
       /**
+       * @brief Get node health status including PQ dual verification state.
+       *
+       * Returns whether dual verification is required and available,
+       * the disagreement count, and whether block production is gated
+       * on dual verification.
+       */
+      fc::variant_object get_node_health()const;
+
+      /**
        * @brief Retrieve the current @ref graphene::chain::dynamic_global_property_object
        */
       dynamic_global_property_object get_dynamic_global_properties()const;
@@ -1590,6 +1599,7 @@ FC_API(graphene::app::database_api,
    (get_global_properties)
    (get_config)
    (get_chain_id)
+   (get_node_health)
    (get_dynamic_global_properties)
    (get_next_object_id)
 

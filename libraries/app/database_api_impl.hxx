@@ -61,6 +61,7 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       global_property_object get_global_properties()const;
       fc::variant_object get_config()const;
       chain_id_type get_chain_id()const;
+      fc::variant_object get_node_health()const;
       dynamic_global_property_object get_dynamic_global_properties()const;
       object_id_type get_next_object_id( uint8_t space_id, uint8_t type_id, bool with_pending_transactions )const;
 
