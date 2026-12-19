@@ -57,21 +57,22 @@ static pq_public_key_type make_test_pq_key( const fc::mldsa87_private_key& sk )
 // Sign a transaction's PQ leg with an ML-DSA-87 key and append to pq_signatures
 static void sign_pq_leg(
    signed_transaction& trx,
+   const chain_id_type& chain_id,
    const fc::mldsa87_private_key& pq_sk,
    const pq_public_key_type& pq_key )
 {
-   fc::sha256 chain_id{};
-
-   // Compute signature-free tx_digest: SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest)
-   // Per BSIP-147: hybrid_leg_digest = SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id)
-   // For PQ-only transfer, classical_sig is empty.
+   // BSIP-147: per-key digest = SHA-256(base_digest || key_id)
+   // where base_digest = SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest)
    fc::sha256::encoder enc;
    fc::raw::pack( enc, std::string( "BTS-PQ-HYBRID/v1" ) );
    fc::raw::pack( enc, chain_id );
    fc::raw::pack( enc, trx.digest() );
-   fc::raw::pack( enc, std::vector<char>() ); // empty classical_sig
-   fc::raw::pack( enc, pq_key.key_id() );
-   fc::sha256 hybrid_leg_digest = enc.result();
+   fc::sha256 base_digest = enc.result();
+
+   fc::sha256::encoder enc2;
+   fc::raw::pack( enc2, base_digest );
+   fc::raw::pack( enc2, pq_key.key_id() );
+   fc::sha256 hybrid_leg_digest = enc2.result();
 
    std::vector<char> msg( hybrid_leg_digest.data(), hybrid_leg_digest.data() + hybrid_leg_digest.data_size() );
    std::vector<char> sig = pq_sk.sign( msg );
@@ -125,7 +126,7 @@ BOOST_FIXTURE_TEST_CASE( pq_only_transfer, database_fixture )
    xfer_trx.validate();
 
    // Sign with PQ key
-   sign_pq_leg( xfer_trx, sk, pq_key );
+   sign_pq_leg( xfer_trx, db.get_chain_id(), sk, pq_key );
 
    // Push: authority should pass (valid PQ signature). May fail on insufficient
    // balance but NOT on authority verification.
@@ -186,7 +187,7 @@ BOOST_FIXTURE_TEST_CASE( corrupted_pq_sig_reject, database_fixture )
    xfer_trx.validate();
 
    // Sign with PQ key then corrupt the signature
-   sign_pq_leg( xfer_trx, sk, pq_key );
+   sign_pq_leg( xfer_trx, db.get_chain_id(), sk, pq_key );
    auto corrupted_sig = xfer_trx.pq_signatures.value[0].sig();
    corrupted_sig[0] ^= 0xff;
    xfer_trx.pq_signatures.value[0] = pq_signature_type( 0, xfer_trx.pq_signatures.value[0].key_ref(), corrupted_sig );
@@ -243,7 +244,7 @@ BOOST_FIXTURE_TEST_CASE( hybrid_corrupted_classical_reject, database_fixture )
    xfer_trx.validate();
 
    // Sign PQ leg (valid)
-   sign_pq_leg( xfer_trx, pq_sk, pq_key );
+   sign_pq_leg( xfer_trx, db.get_chain_id(), pq_sk, pq_key );
 
    // Add a corrupted classical signature (empty sig)
    xfer_trx.signatures.push_back( signature_type() );

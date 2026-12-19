@@ -61,12 +61,14 @@ digest_type transaction::sig_digest( const chain_id_type& chain_id )const
 
 digest_type transaction::pq_leg_digest( const chain_id_type& chain_id )const
 {
-   // Format-independent digest for PQ-leg verification.
+   // BSIP-147 base digest: SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest).
    // Excludes pq_signatures (pq_gated field) by packing in legacy format.
+   // Per-key key_id is added by check_authority() for each PQ signature.
    fc::raw::scoped_pq_format fmt( fc::raw::pq_format::legacy );
    digest_type::encoder enc;
+   fc::raw::pack( enc, std::string( "BTS-PQ-HYBRID/v1" ) );
    fc::raw::pack( enc, chain_id );
-   fc::raw::pack( enc, *this );
+   fc::raw::pack( enc, this->digest() );
    return enc.result();
 }
 
@@ -235,6 +237,15 @@ struct sign_state
                const pq_signature_type* pq_sig = _pq_sigs->find_signature( key_ref );
                if( !pq_sig ) continue;
 
+               // BSIP-147: per-key digest = SHA-256(base_digest || key_id)
+               fc::sha256 per_key_digest;
+               {
+                  fc::sha256::encoder enc;
+                  fc::raw::pack( enc, _pq_leg_digest );
+                  fc::raw::pack( enc, key_ref );
+                  per_key_digest = enc.result();
+               }
+
                uint8_t tag = pq_sig->which();
                const std::vector<char>& sig = pq_sig->sig();
 
@@ -251,7 +262,7 @@ struct sign_state
                      {
                         fc::verify_result result = fc::pq_dual_verify(
                            pk,
-                           std::vector<char>( _pq_leg_digest.data(), _pq_leg_digest.data() + 32 ),
+                           std::vector<char>( per_key_digest.data(), per_key_digest.data() + 32 ),
                            sig );
                         verified = result.verified();
                      }
@@ -260,7 +271,7 @@ struct sign_state
                         // Fallback to single verification when dual backend not available
                         verified = fc::pq_single_verify(
                            pk,
-                           std::vector<char>( _pq_leg_digest.data(), _pq_leg_digest.data() + 32 ),
+                           std::vector<char>( per_key_digest.data(), per_key_digest.data() + 32 ),
                            sig );
                      }
                      if( verified )

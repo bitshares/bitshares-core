@@ -41,10 +41,15 @@ inline pq_public_key_type make_test_pq_key( const fc::mldsa87_private_key& sk )
    return pq_public_key_type( 0, key_data ); // tag 0 = ML-DSA-87
 }
 
-// Sign a digest with the ML-DSA-87 private key
-inline std::vector<char> sign_digest( const fc::mldsa87_private_key& sk, const fc::sha256& digest )
+// Sign a digest with the ML-DSA-87 private key, producing a signature over
+// the BSIP-147 per-key message SHA-256(base_digest || key_id)
+inline std::vector<char> sign_digest( const fc::mldsa87_private_key& sk, const fc::sha256& base_digest, const pq_public_key_type& key )
 {
-   std::vector<char> msg( digest.data(), digest.data() + digest.data_size() );
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, base_digest );
+   fc::raw::pack( enc, key.key_id() );
+   fc::sha256 per_key_digest = enc.result();
+   std::vector<char> msg( per_key_digest.data(), per_key_digest.data() + per_key_digest.data_size() );
    return sk.sign( msg );
 }
 
@@ -59,7 +64,7 @@ BOOST_AUTO_TEST_CASE( pq_only_account_transfers )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "pq-only-transfer-test" );
-   std::vector<char> signature = sign_digest( sk, digest );
+   std::vector<char> signature = sign_digest( sk, digest, pq_key );
 
    // Create signature store with the PQ signature using correct key_id()
    graphene::protocol::pq_signature_store store;
@@ -104,7 +109,7 @@ BOOST_AUTO_TEST_CASE( hybrid_wrong_pq_leg_rejected )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "hybrid-wrong-pq-test" );
-   std::vector<char> signature = sign_digest( sk, digest );
+   std::vector<char> signature = sign_digest( sk, digest, pq_key );
 
    // Corrupt the signature
    signature[0] ^= 0xff;
@@ -160,7 +165,7 @@ BOOST_AUTO_TEST_CASE( pq_key_not_in_authority_rejected )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "pq-key-not-in-auth-test" );
-   std::vector<char> signature = sign_digest( sk, digest );
+   std::vector<char> signature = sign_digest( sk, digest, pq_key );
 
    // Create a DIFFERENT key for the authority
    auto sk2 = make_test_private_key( "different-key-seed" );
@@ -210,7 +215,7 @@ BOOST_AUTO_TEST_CASE( pq_sig_does_not_satisfy_classical_slot )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "pq-sig-classical-slot-test" );
-   std::vector<char> signature = sign_digest( sk, digest );
+   std::vector<char> signature = sign_digest( sk, digest, pq_key );
 
    // Create signature store with PQ signature
    graphene::protocol::pq_signature_store store;
@@ -261,7 +266,7 @@ BOOST_AUTO_TEST_CASE( mixed_authority_classical_alone_accepted_flagged )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "mixed-auth-classical-alone-test" );
-   std::vector<char> pq_signature = sign_digest( sk, digest );
+   std::vector<char> pq_signature = sign_digest( sk, digest, pq_key );
 
    // Create classical signature
    auto sig = class_sk.sign_compact( digest );
@@ -320,8 +325,6 @@ BOOST_AUTO_TEST_CASE( pq_authority_rejects_mismatched_key_type )
    const std::vector<char>& pk_data = pk.data();
 
    fc::sha256 digest = fc::sha256::hash( "pq-key-type-binding-test" );
-   std::vector<char> message( digest.data(), digest.data() + 32 );
-   std::vector<char> signature = sk.sign( message );
 
    graphene::protocol::account_update_operation op;
    op.account = graphene::protocol::account_id_type( 1 );
@@ -334,6 +337,7 @@ BOOST_AUTO_TEST_CASE( pq_authority_rejects_mismatched_key_type )
 
    // Positive control: matching tag 0 key accepts the signature.
    graphene::protocol::pq_public_key_type ml_key( 0, pk_data );
+   std::vector<char> signature = sign_digest( sk, digest, ml_key );
    graphene::protocol::pq_signature_store ok_store;
    ok_store.add( graphene::protocol::pq_signature_type( 0, ml_key.key_id(), signature ) );
    graphene::protocol::authority ok_auth;
@@ -449,8 +453,8 @@ BOOST_AUTO_TEST_CASE( pq_multisig_2_of_3 )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "pq-multisig-2-of-3-test" );
-   std::vector<char> sig1 = sign_digest( sk1, digest );
-   std::vector<char> sig2 = sign_digest( sk2, digest );
+   std::vector<char> sig1 = sign_digest( sk1, digest, pq_key1 );
+   std::vector<char> sig2 = sign_digest( sk2, digest, pq_key2 );
 
    // Create signature store with signatures from key1 and key2 (2 of 3)
    graphene::protocol::pq_signature_store store;
@@ -502,7 +506,7 @@ BOOST_AUTO_TEST_CASE( and_hybrid_requires_both_legs )
 
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "and-hybrid-both-legs-test" );
-   std::vector<char> pq_signature = sign_digest( sk, digest );
+   std::vector<char> pq_signature = sign_digest( sk, digest, pq_key );
    auto sig = class_sk.sign_compact( digest );
     std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
@@ -557,7 +561,7 @@ BOOST_AUTO_TEST_CASE( hybrid_tampered_classical_leg_rejected )
    public_key_type class_pk = class_sk.get_public_key();
 
    fc::sha256 digest = fc::sha256::hash( "hybrid-tampered-classical-test" );
-   std::vector<char> pq_signature = sign_digest( sk, digest );
+   std::vector<char> pq_signature = sign_digest( sk, digest, pq_key );
    auto sig = class_sk.sign_compact( digest );
     std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
@@ -612,7 +616,7 @@ BOOST_AUTO_TEST_CASE( hybrid_tampered_pq_leg_rejected )
    public_key_type class_pk = class_sk.get_public_key();
 
    fc::sha256 digest = fc::sha256::hash( "hybrid-tampered-pq-test" );
-   std::vector<char> pq_signature = sign_digest( sk, digest );
+   std::vector<char> pq_signature = sign_digest( sk, digest, pq_key );
    auto sig = class_sk.sign_compact( digest );
     std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
@@ -664,7 +668,7 @@ BOOST_AUTO_TEST_CASE( pq_key_absent_from_authority_rejected )
    auto pq_key = make_test_pq_key( sk );
 
    fc::sha256 digest = fc::sha256::hash( "pq-key-absent-test" );
-   std::vector<char> signature = sign_digest( sk, digest );
+   std::vector<char> signature = sign_digest( sk, digest, pq_key );
 
    // Store has signature from key1
    graphene::protocol::pq_signature_store store;
@@ -710,7 +714,7 @@ BOOST_AUTO_TEST_CASE( wrong_length_envelope_rejected )
    auto pq_key = make_test_pq_key( sk );
 
    fc::sha256 digest = fc::sha256::hash( "wrong-length-test" );
-   std::vector<char> signature = sign_digest( sk, digest );
+   std::vector<char> signature = sign_digest( sk, digest, pq_key );
 
    // Truncate signature to wrong length
    signature.resize( 100 );
