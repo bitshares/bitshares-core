@@ -173,33 +173,57 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
       return to_copy;
     }
 
-    assert( len > 0 && (len % 16) == 0 );
+    // Legacy AES-CBC path (P2P-11-004 fix):
+    // The legacy framing is: 8-byte header (4-byte length + 4-byte padding/marker),
+    // followed by ciphertext padded to 16-byte boundary.
+    // We must read the full frame including padding, decrypt, then return plaintext.
+    // The caller's len may be smaller than a full frame; we read a full frame and buffer leftovers.
 
-#ifndef NDEBUG
-    // This code was written with the assumption that you'd only be making one call to readsome
-    // at a time so it reuses _read_buffer.  If you really need to make concurrent calls to
-    // readsome(), you'll need to prevent reusing _read_buffer here
-    struct check_buffer_in_use {
-      bool& _buffer_in_use;
-      check_buffer_in_use(bool& buffer_in_use) : _buffer_in_use(buffer_in_use) { assert(!_buffer_in_use); _buffer_in_use = true; }
-      ~check_buffer_in_use() { assert(_buffer_in_use); _buffer_in_use = false; }
-    } buffer_in_use_checker(_read_buffer_in_use);
-#endif
-
-    const size_t read_buffer_length = 4096;
-    if (!_read_buffer)
-      _read_buffer.reset(new char[read_buffer_length], [](char* p){ delete[] p; });
-
-    len = std::min<size_t>(read_buffer_length, len);
-
-    size_t s = _sock.readsome( _read_buffer, len, 0 );
-    if( s % 16 )
+    // Check if we have leftover decrypted plaintext from a previous read.
+    if( !_legacy_read_plaintext_buffer.empty() )
     {
-      _sock.read(_read_buffer, 16 - (s%16), s);
-      s += 16-(s%16);
+       size_t to_copy = std::min( len, _legacy_read_plaintext_buffer.size() );
+       memcpy( buffer, _legacy_read_plaintext_buffer.data(), to_copy );
+       _legacy_read_plaintext_buffer.erase( _legacy_read_plaintext_buffer.begin(),
+                                            _legacy_read_plaintext_buffer.begin() + to_copy );
+       return to_copy;
     }
-    _recv_aes.decode( _read_buffer.get(), s, buffer );
-    return s;
+
+    // Read the 8-byte header (4-byte length + 4-byte reserved).
+    char header[8];
+    _sock.read( header, 8 );
+    uint32_t frame_len = (uint8_t)header[0]
+                         | ((uint8_t)header[1] << 8)
+                         | ((uint8_t)header[2] << 16)
+                         | ((uint8_t)header[3] << 24);
+    // header[4..7] are reserved/padding, ignore.
+
+    // Enforce maximum frame size.
+    constexpr uint32_t MAX_LEGACY_FRAME_PLAINTEXT = 2 * 1024 * 1024; // 2 MiB
+    if( frame_len > MAX_LEGACY_FRAME_PLAINTEXT )
+    {
+       wlog( "Legacy frame length ${l} exceeds maximum ${n}", ("l", frame_len)("n", MAX_LEGACY_FRAME_PLAINTEXT) );
+       _sock.close();
+       FC_THROW_EXCEPTION( fc::exception, "legacy_frame_overflow" );
+    }
+
+    // Frame ciphertext is padded to 16-byte boundary.
+    uint32_t padded_len = 16 * ((frame_len + 15) / 16);
+    std::vector<char> ciphertext( padded_len );
+    _sock.read( ciphertext.data(), padded_len );
+
+    // Decrypt the full frame.
+    std::vector<char> plaintext( frame_len );
+    _recv_aes.decode( ciphertext.data(), padded_len, plaintext.data() );
+
+    // Return up to len bytes, buffer the rest.
+    size_t to_copy = std::min( len, plaintext.size() );
+    memcpy( buffer, plaintext.data(), to_copy );
+    if( plaintext.size() > to_copy )
+    {
+       _legacy_read_plaintext_buffer.assign( plaintext.begin() + to_copy, plaintext.end() );
+    }
+    return to_copy;
 } FC_RETHROW_EXCEPTIONS( warn, "", ("len",len) ) }
 
 
@@ -293,34 +317,38 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
       return len; // return plaintext length, not wire length
     }
 
-    assert( len > 0 && (len % 16) == 0 );
+    // Legacy AES-CBC path (P2P-11-004 fix):
+    // The legacy framing is: 8-byte header (4-byte length + 4-byte padding/marker),
+    // followed by ciphertext padded to 16-byte boundary.
+    // We must write the full frame including padding.
 
-#ifndef NDEBUG
-    // This code was written with the assumption that you'd only be making one call to writesome
-    // at a time so it reuses _write_buffer.  If you really need to make concurrent calls to
-    // writesome(), you'll need to prevent reusing _write_buffer here
-    struct check_buffer_in_use {
-      bool& _buffer_in_use;
-      check_buffer_in_use(bool& buffer_in_use) : _buffer_in_use(buffer_in_use) { assert(!_buffer_in_use); _buffer_in_use = true; }
-      ~check_buffer_in_use() { assert(_buffer_in_use); _buffer_in_use = false; }
-    } buffer_in_use_checker(_write_buffer_in_use);
-#endif
+    // Enforce maximum frame size.
+    constexpr uint32_t MAX_LEGACY_FRAME_PLAINTEXT = 2 * 1024 * 1024; // 2 MiB
+    if( len > MAX_LEGACY_FRAME_PLAINTEXT )
+    {
+       wlog( "Legacy write length ${l} exceeds maximum ${n}", ("l", len)("n", MAX_LEGACY_FRAME_PLAINTEXT) );
+       FC_THROW_EXCEPTION( fc::exception, "legacy_frame_overflow" );
+    }
 
-    const std::size_t write_buffer_length = 4096;
-    if (!_write_buffer)
-      _write_buffer.reset(new char[write_buffer_length], [](char* p){ delete[] p; });
-    len = std::min<size_t>(write_buffer_length, len);
-    memset(_write_buffer.get(), 0, len); // just in case aes.encode screws up
-    /**
-     * every sizeof(crypt_buf) bytes the aes channel
-     * has an error and doesn't decrypt properly...  disable
-     * for now because we are going to upgrade to something
-     * better.
-     */
-    uint32_t ciphertext_len = _send_aes.encode( buffer, len, _write_buffer.get() );
-    assert(ciphertext_len == len);
-    _sock.write( _write_buffer, ciphertext_len );
-    return ciphertext_len;
+    // Frame ciphertext is padded to 16-byte boundary.
+    uint32_t padded_len = 16 * ((len + 15) / 16);
+    std::vector<char> ciphertext( padded_len );
+    _send_aes.encode( buffer, len, ciphertext.data() );
+
+    // Write 8-byte header (4-byte length + 4-byte reserved).
+    char header[8];
+    header[0] = (char)( len & 0xFF );
+    header[1] = (char)(( len >> 8 ) & 0xFF );
+    header[2] = (char)(( len >> 16 ) & 0xFF );
+    header[3] = (char)(( len >> 24 ) & 0xFF );
+    header[4] = 0;
+    header[5] = 0;
+    header[6] = 0;
+    header[7] = 0;
+
+    _sock.write( header, 8 );
+    _sock.write( ciphertext.data(), padded_len );
+    return len;
 } FC_RETHROW_EXCEPTIONS( warn, "", ("len",len) ) }
 
 size_t stcp_socket::writesome( const std::shared_ptr<const char>& buf, size_t len, size_t offset )

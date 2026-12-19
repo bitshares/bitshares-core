@@ -117,6 +117,8 @@ class stcp_socket : public virtual fc::iostream
     bool                          _using_pq_gcm = false;
     // Buffer for leftover plaintext when GCM record > caller's buffer.
     std::vector<char>             _pq_read_plaintext_buffer;
+    // Buffer for leftover plaintext in legacy AES-CBC framing (P2P-11-004).
+    std::vector<char>             _legacy_read_plaintext_buffer;
 };
 
 typedef std::shared_ptr<stcp_socket> stcp_socket_ptr;
