@@ -28,6 +28,7 @@
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/transaction.hpp>
 #include <graphene/protocol/types.hpp>
+#include <graphene/chain/database.hpp>  // for skip_nothing
 
 #include "../common/database_fixture.hpp"
 
@@ -104,7 +105,7 @@ BOOST_FIXTURE_TEST_CASE( pq_only_transfer, database_fixture )
    trx.operations.push_back( op );
    trx.expiration = db.head_block_time() + fc::seconds( 60 );
    trx.validate();
-   db.push_transaction( trx, ~0 );
+   db.push_transaction( trx, database::skip_nothing );
    generate_block();
 
    // Build a transfer from the PQ account
@@ -127,10 +128,10 @@ BOOST_FIXTURE_TEST_CASE( pq_only_transfer, database_fixture )
    sign_pq_leg( xfer_trx, sk, pq_key );
 
    // Push: authority should pass (valid PQ signature). May fail on insufficient
-   // balance but NOT on authority verification. Catch and re-check exception type.
+   // balance but NOT on authority verification.
    bool authority_ok = false;
    try {
-      db.push_transaction( xfer_trx, ~0 );
+      db.push_transaction( xfer_trx, skip_nothing );
       authority_ok = true;
    } catch( const fc::exception& e ) {
       std::string msg = e.to_detail_string();
@@ -166,7 +167,7 @@ BOOST_FIXTURE_TEST_CASE( corrupted_pq_sig_reject, database_fixture )
    trx.operations.push_back( op );
    trx.expiration = db.head_block_time() + fc::seconds( 60 );
    trx.validate();
-   db.push_transaction( trx, ~0 );
+   db.push_transaction( trx, database::skip_nothing );
    generate_block();
 
    const auto& aidx = db.get_index_type< account_index >().indices().get< by_name >();
@@ -191,7 +192,7 @@ BOOST_FIXTURE_TEST_CASE( corrupted_pq_sig_reject, database_fixture )
    xfer_trx.pq_signatures.value[0] = pq_signature_type( 0, xfer_trx.pq_signatures.value[0].key_ref(), corrupted_sig );
 
    // Push should fail — corrupted PQ signature rejected by authority check
-   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, ~0 ), fc::exception );
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, skip_nothing ), fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -222,7 +223,7 @@ BOOST_FIXTURE_TEST_CASE( hybrid_corrupted_classical_reject, database_fixture )
    trx.operations.push_back( op );
    trx.expiration = db.head_block_time() + fc::seconds( 60 );
    trx.validate();
-   db.push_transaction( trx, ~0 );
+   db.push_transaction( trx, database::skip_nothing );
    generate_block();
 
    // Now attempt a transfer with corrupted classical signature but valid PQ sig
@@ -248,7 +249,7 @@ BOOST_FIXTURE_TEST_CASE( hybrid_corrupted_classical_reject, database_fixture )
    xfer_trx.signatures.push_back( signature_type() );
 
    // Push should fail — hybrid authority requires both legs to verify
-   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, ~0 ), fc::exception );
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, skip_nothing ), fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -276,7 +277,7 @@ BOOST_FIXTURE_TEST_CASE( cheap_reject_oversized_pq_count, database_fixture )
    trx.operations.push_back( op );
    trx.expiration = db.head_block_time() + fc::seconds( 60 );
    trx.validate();
-   db.push_transaction( trx, ~0 );
+   db.push_transaction( trx, database::skip_nothing );
    generate_block();
 
    const auto& aidx3 = db.get_index_type< account_index >().indices().get< by_name >();
@@ -304,5 +305,5 @@ BOOST_FIXTURE_TEST_CASE( cheap_reject_oversized_pq_count, database_fixture )
    }
 
    // Push should fail cheaply — too many PQ signatures
-   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, ~0 ), fc::exception );
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, skip_nothing ), fc::exception );
 }
