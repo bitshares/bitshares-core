@@ -229,7 +229,7 @@ void_result unblind_to_pq_account_evaluator::do_evaluate( const unblind_to_pq_ac
    // on. A pre-fork node rejects the unknown tag, so accepting it earlier would
    // split the network.
    FC_ASSERT( d.is_pq_serialization_active(),
-              "unblind_to_pq_account is not enabled before PQ serialization activation" );
+              "unblind_to_pq_account is not enabled before the BTS-PQ-1 hardfork" );
 
    // Exit window available for pq_exit_window_seconds from the committee vote
    // that disabled confidential ops (BSIP-141). The vote time is recorded in

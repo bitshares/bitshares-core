@@ -23,6 +23,7 @@
  */
 #include "operation_printer.hpp"
 #include <graphene/protocol/base.hpp>
+#include <graphene/protocol/htlc.hpp>
 #include "wallet_api_impl.hpp"
 #include <graphene/utilities/key_conversion.hpp>
 
@@ -46,6 +47,10 @@ public:
    result_type operator()( const fc::sha256& hash )const
    {
       return "SHA256 " + hash.str();
+   }
+   result_type operator()( const fc::sha384& hash )const
+   {
+      return "SHA384 " + hash.str();
    }
    result_type operator()( const fc::sha512& hash )const
    {

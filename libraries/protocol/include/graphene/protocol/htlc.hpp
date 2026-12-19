@@ -24,6 +24,7 @@
 #pragma once
 
 #include <fc/time.hpp>
+#include <fc/crypto/sha384.hpp>
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/memo.hpp>

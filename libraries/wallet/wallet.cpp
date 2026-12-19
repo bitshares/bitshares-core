@@ -65,6 +65,7 @@
 #include <fc/crypto/rand.hpp>
 #include <fc/crypto/hex.hpp>
 #include <array>
+#include <fc/crypto/sha384.hpp>
 #include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/argon2id.hpp>
 #include <fc/crypto/pq_types.hpp>
@@ -309,6 +310,8 @@ fc::optional<fc::variant> wallet_api::get_htlc(const htlc_id_type& htlc_id) cons
          { return convert("SHA1", obj.str()); }
          result_type operator()(const fc::sha256& obj)const
          { return convert("SHA256", obj.str()); }
+         result_type operator()(const fc::sha384& obj)const
+         { return convert("SHA384", obj.str()); }
          result_type operator()(const fc::sha512& obj)const
          { return convert("SHA512", obj.str()); }
          result_type operator()(const fc::hash160& obj)const

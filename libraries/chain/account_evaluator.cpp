@@ -489,7 +489,7 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    // on. A node that accepted it earlier would produce a block that pre-fork
    // nodes cannot deserialize (unknown operation tag), splitting the network.
    FC_ASSERT( d.is_pq_serialization_active(),
-              "account_migrate_pq is not enabled before PQ serialization activation" );
+              "account_migrate_pq is not enabled before the BTS-PQ-1 hardfork" );
 
    acnt = &d.get( o.account );
    FC_ASSERT( acnt != nullptr, "Account does not exist" );
@@ -643,7 +643,7 @@ void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitmen
    // on. A node that accepted it earlier would produce a block that pre-fork
    // nodes cannot deserialize (unknown operation tag), splitting the network.
    FC_ASSERT( d.is_pq_serialization_active(),
-              "recovery_commitment is not enabled before PQ serialization activation" );
+              "recovery_commitment is not enabled before the BTS-PQ-1 hardfork" );
 
    // Gated behind pq_protected_profile_active chain parameter
    if( !d.get_global_properties().parameters.get_pq_protected_profile_active() )

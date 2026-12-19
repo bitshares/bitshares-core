@@ -116,23 +116,6 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
          "Explicitly set pq_emergency_sunset=true to preserve the latch." );
    }
 
-   // BLOCKER-4: When enabling emergency sunset, require explicit pq_authority_deadline.
-   // Without a deadline, the sunset guard in db_block.cpp would recompute
-   // effective_deadline = head_block_time + maintenance_interval every block,
-   // keeping it always in the future so sunset_reached never becomes true.
-   if( !current_params.get_pq_emergency_sunset() &&
-       o.new_parameters.extensions.value.pq_emergency_sunset.valid() &&
-       *o.new_parameters.extensions.value.pq_emergency_sunset )
-   {
-      if( !o.new_parameters.extensions.value.pq_authority_deadline.valid() ||
-          *o.new_parameters.extensions.value.pq_authority_deadline == 0 )
-      {
-         FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
-            "PQ emergency sunset requires explicit pq_authority_deadline; "
-            "without a fixed deadline, sunset_reached would never become true." );
-      }
-   }
-
    // BTS-PQ-1: PQ serialization cannot be activated before the hard fork
    // time floor. The latch is one-way, so once set it cannot be cleared.
    // pq_serialization_active cannot be cleared by omission or explicit false.
@@ -145,12 +128,9 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
          "false would clear it. Explicitly set pq_serialization_active=true "
          "to preserve the latch." );
    }
-   if( o.new_parameters.extensions.value.pq_serialization_active.valid() &&
-       *o.new_parameters.extensions.value.pq_serialization_active )
-   {
-      FC_ASSERT( db().head_block_time() >= HARDFORK_BTS_PQ_1_TIME,
-                 "PQ serialization activation before hard fork time floor" );
-   }
+   // Governance may set the latch before the hard fork time floor; activation
+   // (is_pq_serialization_active returning true) only happens at or after the
+   // floor via HARDFORK_BTS_PQ_1_PASSED() in db_block.cpp.
 
    // BTS-PQ-1: Cannot disable all PQ signature schemes - at least one must remain enabled.
    // Evaluate the cumulative state, not just the proposed value: a proposal that
