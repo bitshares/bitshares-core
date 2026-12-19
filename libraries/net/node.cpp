@@ -2319,9 +2319,11 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             // Include role ("initiator") and transcript hash in the confirmation payload.
             std::vector<char> confirm_payload;
             confirm_payload.insert( confirm_payload.end(), "initiator", "initiator" + 9 );
+            FC_ASSERT( originating_peer->pq_transcript_hash.valid() );
+            const auto& opt_transcript_hash = *originating_peer->pq_transcript_hash;
             confirm_payload.insert( confirm_payload.end(),
-                originating_peer->pq_transcript_hash.data(),
-                originating_peer->pq_transcript_hash.data() + 48 );
+                opt_transcript_hash.data(),
+                opt_transcript_hash.data() + 48 );
             fc::sha256 hmac_result = hmac.digest(
                 reinterpret_cast<const char*>(confirm_key.data()), 32,
                 confirm_payload.data(), confirm_payload.size() );
@@ -2494,9 +2496,11 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             // Include role ("responder") and transcript hash in the confirmation payload.
             std::vector<char> confirm_payload;
             confirm_payload.insert( confirm_payload.end(), "responder", "responder" + 9 );
+            FC_ASSERT( originating_peer->pq_transcript_hash.valid() );
+            const auto& opt_transcript_hash = *originating_peer->pq_transcript_hash;
             confirm_payload.insert( confirm_payload.end(),
-                originating_peer->pq_transcript_hash.data(),
-                originating_peer->pq_transcript_hash.data() + 48 );
+                opt_transcript_hash.data(),
+                opt_transcript_hash.data() + 48 );
             fc::sha256 hmac_result = hmac.digest(
                 reinterpret_cast<const char*>(confirm_key.data()), 32,
                 confirm_payload.data(), confirm_payload.size() );
