@@ -485,11 +485,11 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
 { try {
    database& d = db();
 
-   // R2-CB-01: operation tag 79 exists only from the BTS-PQ-1 hard fork on. A
-   // node that accepted it earlier would produce a block that pre-fork nodes
-   // cannot deserialize (unknown operation tag), splitting the network.
-   FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED( d.head_block_time() ),
-              "account_migrate_pq is not enabled before the BTS-PQ-1 hardfork" );
+   // BLOCKER-3: operation tag 79 exists only from PQ serialization activation
+   // on. A node that accepted it earlier would produce a block that pre-fork
+   // nodes cannot deserialize (unknown operation tag), splitting the network.
+   FC_ASSERT( d.is_pq_serialization_active(),
+              "account_migrate_pq is not enabled before PQ serialization activation" );
 
    acnt = &d.get( o.account );
    FC_ASSERT( acnt != nullptr, "Account does not exist" );
@@ -639,9 +639,11 @@ void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitmen
 { try {
    database& d = db();
 
-   // R2-CB-01: operation tag 80 exists only from the BTS-PQ-1 hard fork on.
-   FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED( d.head_block_time() ),
-              "recovery_commitment is not enabled before the BTS-PQ-1 hardfork" );
+   // BLOCKER-3: operation tag 80 exists only from PQ serialization activation
+   // on. A node that accepted it earlier would produce a block that pre-fork
+   // nodes cannot deserialize (unknown operation tag), splitting the network.
+   FC_ASSERT( d.is_pq_serialization_active(),
+              "recovery_commitment is not enabled before PQ serialization activation" );
 
    // Gated behind pq_protected_profile_active chain parameter
    if( !d.get_global_properties().parameters.get_pq_protected_profile_active() )

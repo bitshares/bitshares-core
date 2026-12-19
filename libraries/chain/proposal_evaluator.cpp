@@ -344,18 +344,18 @@ struct proposal_operation_hardfork_visitor
    // unknown to pre-fork nodes, so a proposal that carried them early would
    // produce an undecodable block. R2-CB-01.
    void operator()(const graphene::chain::account_migrate_pq_operation &) const {
-      FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
-         "account_migrate_pq operation is not enabled before the BTS-PQ-1 hardfork" );
+      FC_ASSERT( db.is_pq_serialization_active(),
+         "account_migrate_pq operation is not enabled before PQ serialization activation" );
    }
 
    void operator()(const graphene::chain::unblind_to_pq_account_operation &) const {
-      FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
-         "unblind_to_pq_account operation is not enabled before the BTS-PQ-1 hardfork" );
+      FC_ASSERT( db.is_pq_serialization_active(),
+         "unblind_to_pq_account operation is not enabled before PQ serialization activation" );
    }
 
    void operator()(const graphene::chain::recovery_commitment_operation &) const {
-      FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED(block_time),
-         "recovery_commitment operation is not enabled before the BTS-PQ-1 hardfork" );
+      FC_ASSERT( db.is_pq_serialization_active(),
+         "recovery_commitment operation is not enabled before PQ serialization activation" );
    }
 };
 

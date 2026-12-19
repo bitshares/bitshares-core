@@ -225,11 +225,11 @@ void_result unblind_to_pq_account_evaluator::do_evaluate( const unblind_to_pq_ac
 { try {
    const auto& d = db();
 
-   // R2-CB-01: operation tag 78 exists only from the BTS-PQ-1 hard fork on. A
-   // pre-fork node rejects the unknown tag, so accepting it earlier would split
-   // the network.
-   FC_ASSERT( HARDFORK_BTS_PQ_1_PASSED( d.head_block_time() ),
-              "unblind_to_pq_account is not enabled before the BTS-PQ-1 hardfork" );
+   // BLOCKER-3: operation tag 78 exists only from PQ serialization activation
+   // on. A pre-fork node rejects the unknown tag, so accepting it earlier would
+   // split the network.
+   FC_ASSERT( d.is_pq_serialization_active(),
+              "unblind_to_pq_account is not enabled before PQ serialization activation" );
 
    // Exit window available for pq_exit_window_seconds from the committee vote
    // that disabled confidential ops (BSIP-141). The vote time is recorded in

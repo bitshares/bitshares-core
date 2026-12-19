@@ -280,16 +280,22 @@ struct sign_state
                      if( sig.size() != fc::HYBRID_SIGNATURE_SIZE ) break;
                      fc::hybrid_signature hyb( sig );
                      fc::mldsa87_public_key pk( k.first.data() );
-                     // Use hybrid_leg_digest for PQ leg verification
+                     // CD-02: Verify PQ leg using hybrid_leg_digest:
                      // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_ref)
-                     // We need to compute this with the proper parameters
-                     // For now, use the PQ-leg digest as the tx_digest component
+                     fc::sha384::encoder hyb_enc;
+                     fc::raw::pack( hyb_enc, "BTS-PQ-HYBRID/v1" );
+                     fc::raw::pack( hyb_enc, _full_tx_digest );
+                     fc::raw::pack( hyb_enc, hyb.classical_signature() );
+                     fc::raw::pack( hyb_enc, k.first.key_id() );
+                     fc::sha384 hyb_leg_digest_full = hyb_enc.result();
+                     fc::sha256 hyb_leg_digest;
+                     memcpy( hyb_leg_digest.data(), hyb_leg_digest_full.data(), 32 );
                      bool pq_verified = false;
                      if( fc::dual_verification_available() )
                      {
                         fc::verify_result pq_result = fc::pq_dual_verify(
                            pk,
-                           std::vector<char>( _pq_leg_digest.data(), _pq_leg_digest.data() + 32 ),
+                           std::vector<char>( hyb_leg_digest.data(), hyb_leg_digest.data() + 32 ),
                            hyb.mldsa87_signature() );
                         pq_verified = pq_result.verified();
                      }
@@ -298,7 +304,7 @@ struct sign_state
                         // Fallback to single verification when dual backend not available
                         pq_verified = fc::pq_single_verify(
                            pk,
-                           std::vector<char>( _pq_leg_digest.data(), _pq_leg_digest.data() + 32 ),
+                           std::vector<char>( hyb_leg_digest.data(), hyb_leg_digest.data() + 32 ),
                            hyb.mldsa87_signature() );
                      }
                      if( !pq_verified )
