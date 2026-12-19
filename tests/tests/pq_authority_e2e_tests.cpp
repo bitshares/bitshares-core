@@ -131,7 +131,7 @@ BOOST_FIXTURE_TEST_CASE( pq_only_transfer, database_fixture )
    // balance but NOT on authority verification.
    bool authority_ok = false;
    try {
-      db.push_transaction( xfer_trx, skip_nothing );
+      db.push_transaction( xfer_trx, database::skip_nothing );
       authority_ok = true;
    } catch( const fc::exception& e ) {
       std::string msg = e.to_detail_string();
@@ -192,7 +192,7 @@ BOOST_FIXTURE_TEST_CASE( corrupted_pq_sig_reject, database_fixture )
    xfer_trx.pq_signatures.value[0] = pq_signature_type( 0, xfer_trx.pq_signatures.value[0].key_ref(), corrupted_sig );
 
    // Push should fail — corrupted PQ signature rejected by authority check
-   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, skip_nothing ), fc::exception );
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, database::skip_nothing ), fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -249,7 +249,7 @@ BOOST_FIXTURE_TEST_CASE( hybrid_corrupted_classical_reject, database_fixture )
    xfer_trx.signatures.push_back( signature_type() );
 
    // Push should fail — hybrid authority requires both legs to verify
-   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, skip_nothing ), fc::exception );
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, database::skip_nothing ), fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -305,5 +305,5 @@ BOOST_FIXTURE_TEST_CASE( cheap_reject_oversized_pq_count, database_fixture )
    }
 
    // Push should fail cheaply — too many PQ signatures
-   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, skip_nothing ), fc::exception );
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, database::skip_nothing ), fc::exception );
 }

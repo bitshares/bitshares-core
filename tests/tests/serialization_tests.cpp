@@ -477,12 +477,56 @@ BOOST_AUTO_TEST_CASE( merge_boundary_pq_operations_serialization_test )
    }
 }
 
+//------------------------------------------------------------------------------
+// BTS-PQ-1 Task BLOCKER-1 (G1-CORE-AUTH): authority weight_threshold packs as
+// uint32 (4 bytes) matching upstream graphene / JS SDK, not uint16 (2 bytes).
+// threshold=1 => 01 00 00 00. pq_key_auths gated: zero bytes in legacy format.
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( authority_legacy_bytes_match_upstream )
+{
+   // BLOCKER-1: weight_threshold packs as uint32 in legacy format.
+   fc::raw::scoped_pq_format legacy_scope( fc::raw::pq_format::legacy );
+   authority auth;
+   auth.set_weight_threshold( 1 );
+   auto packed = fc::raw::pack( auth );
+   BOOST_REQUIRE_GE( packed.size(), 4u );
+   // uint32_t threshold = 1, little-endian: 01 00 00 00
+   BOOST_CHECK_EQUAL( packed[0], 0x01 );
+   BOOST_CHECK_EQUAL( packed[1], 0x00 );
+   BOOST_CHECK_EQUAL( packed[2], 0x00 );
+   BOOST_CHECK_EQUAL( packed[3], 0x00 );
+}
+
+BOOST_AUTO_TEST_CASE( authority_current_format_prefix_invariance )
+{
+   // Current format = historical legacy bytes + gated pq_key_auths map appended.
+   // Legacy bytes are a strict prefix of current bytes.
+   authority auth;
+   auth.set_weight_threshold( 1 );
+   fc::ecc::public_key_data kd;
+   memset( kd.data(), 0x42, kd.size() );
+   auth.add_authority( kd, 1 );
+
+   fc::raw::scoped_pq_format legacy_scope( fc::raw::pq_format::legacy );
+   auto legacy = fc::raw::pack( auth );
+
+   fc::raw::scoped_pq_format current_scope( fc::raw::pq_format::current );
+   auto current = fc::raw::pack( auth );
+
+   BOOST_REQUIRE_GE( current.size(), legacy.size() );
+   BOOST_CHECK_EQUAL_COLLECTIONS(
+      legacy.begin(), legacy.end(),
+      current.begin(), current.begin() + legacy.size() );
+}
+
+//------------------------------------------------------------------------------
+// HF-06: Generate state hash at hard fork boundary for CI pipeline.
+// This test computes the canonical state hash (BSIP-145) at the
+// HARDFORK_BTS_PQ_1_TIME boundary and outputs it to state-hash-at-hf.json.
+// The JSON is uploaded as a CI artifact for cross-repo verification.
 BOOST_AUTO_TEST_CASE( state_hash_at_hardfork_boundary )
 {
-   // HF-06: Generate state hash at hard fork boundary for CI pipeline.
-   // This test computes the canonical state hash (BSIP-145) at the
-   // HARDFORK_BTS_PQ_1_TIME boundary and outputs it to state-hash-at-hf.json.
-   // The JSON is uploaded as a CI artifact for cross-repo verification.
    try
    {
       // Hard fork activation time (Jan 1 2030)

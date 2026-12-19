@@ -264,7 +264,8 @@ BOOST_AUTO_TEST_CASE( mixed_authority_classical_alone_accepted_flagged )
    std::vector<char> pq_signature = sign_digest( sk, digest );
 
    // Create classical signature
-   std::vector<char> class_sig_data = class_sk.sign_compact( digest ).data;
+   auto sig = class_sk.sign_compact( digest );
+    std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
    // Create signature store with BOTH classical and PQ signatures
    graphene::protocol::pq_signature_store store;
@@ -414,6 +415,10 @@ BOOST_AUTO_TEST_CASE( pq_authority_rejects_reserved_and_agility_tags )
       auto get_active = [&auth]( graphene::protocol::account_id_type )
          -> const graphene::protocol::authority* { return &auth; };
       auto get_owner = get_active;
+      graphene::protocol::custom_authority_lookup get_custom =
+         []( graphene::protocol::account_id_type, const graphene::protocol::operation&,
+             graphene::protocol::rejected_predicate_map* )
+         { return std::vector<graphene::protocol::authority>(); };
       fc::flat_set<graphene::protocol::public_key_type> empty_sigs;
       fc::flat_set<graphene::protocol::account_id_type> empty_approvals;
       graphene::protocol::account_update_operation op;
@@ -498,7 +503,8 @@ BOOST_AUTO_TEST_CASE( and_hybrid_requires_both_legs )
    // Create a test digest
    fc::sha256 digest = fc::sha256::hash( "and-hybrid-both-legs-test" );
    std::vector<char> pq_signature = sign_digest( sk, digest );
-   std::vector<char> class_sig_data = class_sk.sign_compact( digest ).data;
+   auto sig = class_sk.sign_compact( digest );
+    std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
    // Create signature store with PQ signature
    graphene::protocol::pq_signature_store store;
@@ -554,7 +560,8 @@ BOOST_AUTO_TEST_CASE( hybrid_tampered_classical_leg_rejected )
 
    fc::sha256 digest = fc::sha256::hash( "hybrid-tampered-classical-test" );
    std::vector<char> pq_signature = sign_digest( sk, digest );
-   std::vector<char> class_sig_data = class_sk.sign_compact( digest ).data;
+   auto sig = class_sk.sign_compact( digest );
+    std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
    // Corrupt the classical signature
    class_sig_data[0] ^= 0xff;
@@ -608,7 +615,8 @@ BOOST_AUTO_TEST_CASE( hybrid_tampered_pq_leg_rejected )
 
    fc::sha256 digest = fc::sha256::hash( "hybrid-tampered-pq-test" );
    std::vector<char> pq_signature = sign_digest( sk, digest );
-   std::vector<char> class_sig_data = class_sk.sign_compact( digest ).data;
+   auto sig = class_sk.sign_compact( digest );
+    std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
    // Corrupt the PQ signature
    pq_signature[0] ^= 0xff;
