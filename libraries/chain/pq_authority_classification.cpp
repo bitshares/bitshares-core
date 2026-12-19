@@ -6,13 +6,11 @@ namespace graphene { namespace chain {
 //------------------------------------------------------------------------------
 // classify_authority
 //
-// Classifies an authority based on its key composition:
-//   classical_only: only classical secp256k1 keys, no PQ keys, classical suffices
-//   mixed:          both classical and PQ keys, classical suffices but PQ doesn't,
-//                   or neither suffices and combined is insufficient
-//   pq_only:        PQ alone >= threshold (regardless of classical presence),
-//                   or only PQ keys exist
-//   and_hybrid:     neither alone >= threshold, but combined >= threshold
+// Classifies an authority based on its key composition per A3 §4.12:
+//   classical_only: only classical keys (secp256k1 + account + address), no PQ keys
+//   pq_only:        PQ alone >= threshold AND has actual PQ keys, OR only PQ keys exist
+//   and_hybrid:     neither alone >= threshold, but combined >= threshold AND has hybrid keys
+//   mixed:          everything else (including impossible authorities)
 //------------------------------------------------------------------------------
 authority_pq_classification classify_authority( const graphene::protocol::authority& auth )
 {
@@ -24,14 +22,28 @@ authority_pq_classification classify_authority( const graphene::protocol::author
    result.has_pq_keys = false;
    result.has_hybrid_keys = false;
 
-   // Count classical key weights
+   // Count classical key weights (secp256k1 keys)
    for( const auto& ka : auth.key_auths )
    {
       result.classical_weight += ka.second;
       result.has_classical_keys = true;
    }
 
-   // Count PQ key weights
+   // Count account authority weights (account references)
+   for( const auto& aa : auth.account_auths )
+   {
+      result.classical_weight += aa.second;
+      result.has_classical_keys = true;
+   }
+
+   // Count address authority weights (address references)
+   for( const auto& ad : auth.address_auths )
+   {
+      result.classical_weight += ad.second;
+      result.has_classical_keys = true;
+   }
+
+   // Count PQ key weights (ML-DSA-87, SLH-DSA, etc.)
    for( const auto& ka : auth.pq_key_auths.value )
    {
       result.pq_weight += ka.second;
@@ -40,23 +52,29 @@ authority_pq_classification classify_authority( const graphene::protocol::author
 
    result.total_weight = result.classical_weight + result.pq_weight;
 
-   // Determine classification per A3 §4.12:
-   //   pq_only:     PQ alone >= threshold AND has actual PQ keys (regardless of classical presence),
-   //                or only PQ keys exist (but PQ doesn't reach threshold)
-   //   classical_only: classical alone >= threshold and no PQ keys,
-   //                   or no keys at all (empty authority)
-   //   and_hybrid:     neither alone >= threshold, but combined >= threshold
-   //   mixed:          everything else
-   //
-   // Note: account_auths and address_auths are account-level references,
-   // not key weights; they are excluded from PQ migration weight
-   // calculations per A3 §4.12 which classifies by key composition only.
+   // Check if authority is impossible (total weight < threshold)
+   bool is_impossible = (result.total_weight < auth.weight_threshold);
 
-   // Empty authority (no keys at all) -> classical_only. Must be checked
-   // first so a threshold-0 empty authority is not misclassified as pq_only.
+   // has_hybrid_keys: true if authority has BOTH classical AND PQ keys
+   // This is used to validate and_hybrid classification per A3 §4.12
+   result.has_hybrid_keys = result.has_classical_keys && result.has_pq_keys;
+
+   // Determine classification per A3 §4.12:
+   //   pq_only:     PQ alone >= threshold AND has actual PQ keys, OR only PQ keys exist
+   //   classical_only: classical alone >= threshold and no PQ keys
+   //   and_hybrid:     neither alone >= threshold, combined >= threshold, AND has hybrid keys
+   //   mixed:          everything else (including impossible authorities)
+   //
+   // Empty authority (no keys at all) -> classical_only
+   // Must be checked first so threshold-0 empty authority is not misclassified as pq_only.
    if( !result.has_classical_keys && !result.has_pq_keys )
    {
       result.pq_class = authority_pq_class::classical_only;
+   }
+   // Impossible authorities (total weight < threshold) -> mixed, not migrated
+   else if( is_impossible )
+   {
+      result.pq_class = authority_pq_class::mixed;
    }
    // PQ alone can satisfy threshold AND has actual PQ keys -> pq_only
    else if( result.has_pq_keys && result.pq_weight >= auth.weight_threshold )
@@ -68,21 +86,23 @@ authority_pq_classification classify_authority( const graphene::protocol::author
    {
       result.pq_class = authority_pq_class::pq_only;
    }
-   // Only classical keys exist and classical suffices -> classical_only
+   // Classical alone can satisfy threshold AND no PQ keys -> classical_only
    else if( result.classical_weight >= auth.weight_threshold && !result.has_pq_keys )
    {
       result.pq_class = authority_pq_class::classical_only;
    }
    // Neither alone, but combined they can satisfy -> and_hybrid
+   // A3 §4.12: and_hybrid requires at least one hybrid key (tag 3)
    else if( result.classical_weight < auth.weight_threshold &&
             result.pq_weight < auth.weight_threshold &&
-            result.total_weight >= auth.weight_threshold )
+            result.total_weight >= auth.weight_threshold &&
+            result.has_hybrid_keys )
    {
       result.pq_class = authority_pq_class::and_hybrid;
    }
    else
    {
-      // Everything else -> mixed
+      // Everything else -> mixed (including impossible authorities already handled above)
       result.pq_class = authority_pq_class::mixed;
    }
 

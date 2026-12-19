@@ -88,6 +88,15 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
          FC_THROW_EXCEPTION( pq_serialization_latch, "PQ serialization latch cannot be cleared" );
       }
    }
+   // BLOCKER-2: If current latch is set and proposal omits the field (or sets it to false),
+   // treat omission as an attempt to clear it. This prevents silent clearing.
+   else if( current_params.get_pq_serialization_active() &&
+            !o.new_parameters.extensions.value.pq_serialization_active.valid() )
+   {
+      FC_THROW_EXCEPTION( pq_serialization_latch,
+         "PQ serialization latch is active; omission in proposal would clear it. "
+         "Explicitly set pq_serialization_active=true to preserve the latch." );
+   }
 
    // BTS-PQ-1: PQ emergency sunset latch is one-way; cannot be cleared
    if( current_params.get_pq_emergency_sunset() )
@@ -97,6 +106,14 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
       {
          FC_THROW_EXCEPTION( pq_emergency_sunset_latch, "PQ emergency sunset latch cannot be cleared" );
       }
+   }
+   // BLOCKER-2: omission check
+   else if( current_params.get_pq_emergency_sunset() &&
+            !o.new_parameters.extensions.value.pq_emergency_sunset.valid() )
+   {
+      FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
+         "PQ emergency sunset latch is active; omission in proposal would clear it. "
+         "Explicitly set pq_emergency_sunset=true to preserve the latch." );
    }
 
    // BTS-PQ-1: PQ serialization cannot be activated before the hard fork
@@ -177,6 +194,15 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
             FC_THROW_EXCEPTION( pq_ecdsa_reenable_prohibited,
                "Cannot extend or clear the PQ authority deadline after sunset; "
                "ECDSA-only authorities must not be re-enabled" );
+      }
+      // BLOCKER-2: omission check - if sunset reached and deadline is set, omission would clear it
+      else if( sunset_reached &&
+               current_params.get_pq_authority_deadline() != 0 &&
+               !o.new_parameters.extensions.value.pq_authority_deadline.valid() )
+      {
+         FC_THROW_EXCEPTION( pq_ecdsa_reenable_prohibited,
+            "PQ authority deadline is set and sunset reached; omission in proposal would clear it. "
+            "Explicitly set pq_authority_deadline to preserve it." );
       }
    }
 

@@ -133,14 +133,16 @@ BOOST_AUTO_TEST_CASE( pq_only_and_and_hybrid_count_as_migrated )
 BOOST_AUTO_TEST_CASE( address_auths_do_not_change_class )
 {
    // Authority with address auths but no PQ keys should still be classical_only
+   // (address auths are classical, not PQ)
    graphene::protocol::authority auth;
    auth.set_weight_threshold(10);
-   // Note: address_auths don't affect PQ classification
+   auth.address_auths[ graphene::protocol::address() ] = 10;
 
    auto classification = graphene::chain::classify_authority( auth );
    BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::classical_only );
    BOOST_CHECK( !classification.has_pq_keys );
-   BOOST_CHECK( !classification.has_classical_keys );
+   BOOST_CHECK( classification.has_classical_keys );
+   BOOST_CHECK_EQUAL( classification.classical_weight, 10 );
 }
 
 BOOST_AUTO_TEST_CASE( classify_pq_only_authority )
@@ -199,4 +201,53 @@ BOOST_AUTO_TEST_CASE( classify_empty_authority_nonzero_threshold )
    BOOST_CHECK( !classification.has_classical_keys );
    BOOST_CHECK( !classification.has_pq_keys );
    BOOST_CHECK_EQUAL( classification.total_weight, 0 );
+}
+
+// CLS-01: Impossible authority (total weight < threshold) should be mixed, not pq_only
+BOOST_AUTO_TEST_CASE( impossible_authority_is_mixed_not_pq_only )
+{
+   // PQ weight 10, threshold 20 -> total 10 < 20, impossible
+   graphene::protocol::authority auth;
+   auth.set_weight_threshold( 20 );
+   auth.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 10;
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::mixed );
+   BOOST_CHECK( classification.has_pq_keys );
+   BOOST_CHECK( !classification.has_classical_keys );
+   BOOST_CHECK_EQUAL( classification.pq_weight, 10 );
+   BOOST_CHECK_EQUAL( classification.total_weight, 10 );
+}
+
+// CLS-01: and_hybrid requires has_hybrid_keys (both classical and PQ keys)
+BOOST_AUTO_TEST_CASE( and_hybrid_requires_hybrid_keys )
+{
+   // Authority with both classical and PQ keys, neither alone meets threshold
+   // but combined they do -> should be and_hybrid
+   graphene::protocol::authority auth;
+   auth.set_weight_threshold( 30 );
+   auth.key_auths[ graphene::protocol::public_key_type() ] = 10;
+   auth.pq_key_auths.value[ graphene::protocol::pq_public_key_type() ] = 20;
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::and_hybrid );
+   BOOST_CHECK( classification.has_classical_keys );
+   BOOST_CHECK( classification.has_pq_keys );
+   BOOST_CHECK( classification.has_hybrid_keys );
+}
+
+// CLS-01: Authority with only classical keys that doesn't meet threshold -> mixed (impossible)
+BOOST_AUTO_TEST_CASE( impossible_classical_only_is_mixed )
+{
+   // Classical weight 10, threshold 20 -> total 10 < 20, impossible
+   graphene::protocol::authority auth;
+   auth.set_weight_threshold( 20 );
+   auth.key_auths[ graphene::protocol::public_key_type() ] = 10;
+
+   auto classification = graphene::chain::classify_authority( auth );
+   BOOST_CHECK_EQUAL( classification.pq_class, graphene::chain::authority_pq_class::mixed );
+   BOOST_CHECK( classification.has_classical_keys );
+   BOOST_CHECK( !classification.has_pq_keys );
+   BOOST_CHECK_EQUAL( classification.classical_weight, 10 );
+   BOOST_CHECK_EQUAL( classification.total_weight, 10 );
 }
