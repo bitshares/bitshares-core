@@ -18,7 +18,7 @@ FC_IMPLEMENT_DERIVED_EXCEPTION(
    pq_signature_invalid_tag, pq_signature_store_exception, 4050003,
    "PQ signature tag is not supported" )
 FC_IMPLEMENT_DERIVED_EXCEPTION(
-   pq_signature_over_length, pq_signature_store_exception, 4050001,
+   pq_signature_size_mismatch, pq_signature_store_exception, 4050001,
    "PQ signature exceeds expected length" )
 FC_IMPLEMENT_DERIVED_EXCEPTION(
    pq_signature_store_exception, fc::exception, 4050000,
@@ -95,7 +95,7 @@ void pq_signature_store::add( const pq_signature_type& sig )
    }
 
    if ( !size_ok )
-      FC_THROW_EXCEPTION( pq_signature_over_length,
+      FC_THROW_EXCEPTION( pq_signature_size_mismatch,
                           "PQ signature tag ${t} has invalid size ${a}",
                           ("t", sig.which())("a", sig.sig().size()) );
 

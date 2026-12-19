@@ -29,7 +29,7 @@ namespace graphene { namespace protocol {
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_store_exception, fc::exception, 4050000 )
 FC_DECLARE_DERIVED_EXCEPTION(
-   pq_signature_over_length, pq_signature_store_exception, 4050001 )
+   pq_signature_size_mismatch, pq_signature_store_exception, 4050001 )
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_duplicate_key_ref, pq_signature_store_exception, 4050002 )
 FC_DECLARE_DERIVED_EXCEPTION(

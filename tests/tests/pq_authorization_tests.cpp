@@ -11,7 +11,7 @@
 
 using graphene::protocol::pq_signature_store;
 using graphene::protocol::pq_signature_type;
-using graphene::protocol::pq_signature_over_length;
+using graphene::protocol::pq_signature_size_mismatch;
 using graphene::protocol::pq_signature_duplicate_key_ref;
 using graphene::protocol::pq_signature_invalid_tag;
 using graphene::protocol::pq_signature_count_exceeded;
@@ -34,7 +34,7 @@ BOOST_AUTO_TEST_CASE( over_length_rejected_before_verify )
    std::vector<char> bad_sig( 4628, 0x42 );
    pq_signature_type sig( 0, key_ref, bad_sig );
 
-   BOOST_CHECK_THROW( store.add( sig ), pq_signature_over_length );
+   BOOST_CHECK_THROW( store.add( sig ), pq_signature_size_mismatch );
 }
 
 // duplicate_key_ref_rejected: adding two signatures with the same key_ref
