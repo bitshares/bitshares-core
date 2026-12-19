@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-18T00:00:00Z",
+    "timestamp": "2026-12-19T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
@@ -21,9 +21,14 @@
     {
       "type": "library",
       "name": "ML-DSA-87",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 204 digital signature (CNSA 2.0 primary)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ed48d41066a9cc3f8410f6f2babab2f2b5a3d73d2963f7c734adb8763b3a426e"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -91,9 +96,14 @@
     {
       "type": "library",
       "name": "ML-DSA-65",
-      "version": "1.0.0",
-      "description": "FIPS 204 digital signature (reserved, not implemented)",
-      "hashes": [],
+      "version": "OpenSSL 3.5.10",
+      "description": "FIPS 204 digital signature (reserved / not implemented, tag 1)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ed48d41066a9cc3f8410f6f2babab2f2b5a3d73d2963f7c734adb8763b3a426e"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -114,7 +124,7 @@
         },
         {
           "name": "cbom:role",
-          "value": "digital signature (reserved, not implemented)"
+          "value": "digital signature (reserved / not implemented, tag 1)"
         },
         {
           "name": "cbom:backend",
@@ -122,7 +132,7 @@
         },
         {
           "name": "cbom:kat_status",
-          "value": "SKIP"
+          "value": "RESERVED"
         },
         {
           "name": "cbom:priority",
@@ -161,9 +171,14 @@
     {
       "type": "library",
       "name": "SLH-DSA-128s",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 205 signature agility slot / release signing (registry-only)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0f6bd963f8024d103f50f1e58bf5f6fd046927ef42a1f2f0c222f55ad0f3b9ac"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -227,9 +242,14 @@
     {
       "type": "library",
       "name": "SLH-DSA-256s",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 205 signature agility slot / cold owner keys (registry-only)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0f6bd963f8024d103f50f1e58bf5f6fd046927ef42a1f2f0c222f55ad0f3b9ac"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -293,9 +313,14 @@
     {
       "type": "library",
       "name": "ML-KEM-1024",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 203 key establishment (CNSA 2.0 primary)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c8a85153a8a609b20f626d63204052fd562b1ae6be1d5ae7a71c15f1c096b94f"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -367,9 +392,14 @@
     {
       "type": "library",
       "name": "AES-256-GCM",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 197 / SP 800-38D symmetric AEAD (memo encryption)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "af4acaec43d3e7b12e9c297dc5c4ef08305eb1fe94c622efff6d612bb622e585"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -433,9 +463,14 @@
     {
       "type": "library",
       "name": "SHA-384",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 180-4 hashing / KDF input",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "86aed5518f1963b91c9264f15ceb38623bf20c06e1bcc1aaaca490c1066966d5"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -491,9 +526,14 @@
     {
       "type": "library",
       "name": "HKDF-SHA-384",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "RFC 5869 / SP 800-56C key derivation / hybrid combiner",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c85ee874bc4fd683e474b039aa041adeea2622daf7e459d668fc70e40ab7fab9"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -549,9 +589,14 @@
     {
       "type": "library",
       "name": "Argon2id",
-      "version": "1.0.0",
+      "version": "vendored argon2 (CC0/Apache-2.0)",
       "description": "RFC 9106 password KDF (wallet v2)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "d6afa6459d44b1771dcf78c58c75ee859469122800beed1b3f96b406adfadc8e"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -611,9 +656,14 @@
     {
       "type": "library",
       "name": "SHA-256",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 180-4 legacy hash (identifiers, TaPoS, checksums)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "34b6a6c01098b86e647ad1c3a2704dc8c99de466a86c53a07cefab7d4076beef"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -669,9 +719,14 @@
     {
       "type": "library",
       "name": "SHA-512",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 180-4 legacy hash (memo checksum, address derivation)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "98baf4592e94a308007dd8dcf2aa2368d462b7518bad9302d737bf81eb24980e"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -727,9 +782,14 @@
     {
       "type": "library",
       "name": "SHA-1",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "FIPS 180-4 legacy hash (HTLC hash variant, deprecated)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7a34ce8ef120b5a407a66f74c18cb0e712222ea469bf3a6079d94f7c0345fef9"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -785,9 +845,14 @@
     {
       "type": "library",
       "name": "RIPEMD-160",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "RFC 2286 legacy hash (addresses, block/transaction ids)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "798e71c8a788bf0e7b49f52873a86aafc9af4f738d8872dea3e020423298d1d6"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -843,9 +908,14 @@
     {
       "type": "library",
       "name": "HMAC-SHA-256",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "RFC 2104 / FIPS 198-1 legacy HMAC (memo checksum, P2P)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7400b346d8345fcfadddffbb3a5f964f362add74ead63d1e300dca5357206088"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -886,7 +956,7 @@
         },
         {
           "name": "cbom:file",
-          "value": "libraries/fc/src/crypto/hmac.cpp"
+          "value": "libraries/fc/include/fc/crypto/hmac.hpp"
         },
         {
           "name": "cbom:repository",
@@ -905,9 +975,14 @@
     {
       "type": "library",
       "name": "HMAC-SHA-384",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "RFC 2104 / FIPS 198-1 legacy HMAC (P2P session key derivation)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "7400b346d8345fcfadddffbb3a5f964f362add74ead63d1e300dca5357206088"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
@@ -948,7 +1023,7 @@
         },
         {
           "name": "cbom:file",
-          "value": "libraries/fc/src/crypto/hmac.cpp"
+          "value": "libraries/fc/include/fc/crypto/hmac.hpp"
         },
         {
           "name": "cbom:repository",
@@ -967,9 +1042,14 @@
     {
       "type": "library",
       "name": "Hybrid signature",
-      "version": "1.0.0",
+      "version": "OpenSSL 3.5.10",
       "description": "SP 800-56C ML-DSA-87 + ML-KEM-1024 hybrid signature envelope (4692 bytes)",
-      "hashes": [],
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "c416da5f7e9ae1985d4fc17396a99a7e42ab4cb53216374587408939afff376b"
+        }
+      ],
       "licenses": [
         {
           "expression": "MIT"
