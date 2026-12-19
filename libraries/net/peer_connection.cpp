@@ -28,6 +28,8 @@
 
 #include <fc/io/raw.hpp>
 #include <fc/thread/thread.hpp>
+#include <fc/crypto/hybrid.hpp>
+#include <fc/crypto/hmac.hpp>
 
 #include <boost/scope_exit.hpp>
 
@@ -355,6 +357,86 @@ namespace graphene { namespace net
          return true;
       }
       return false;
+    }
+
+    void peer_connection::on_pq_key_confirmation_received( message_oriented_connection* originating_connection,
+                                                            const std::vector<char>& confirmation_data )
+    {
+      VERIFY_CORRECT_THREAD();
+      // Verify the HMAC using HKDF-derived confirmation key, role, and transcript hash.
+      // This binds the confirmation to the full handshake transcript to prevent reflection attacks (P2P-01).
+      if( pq_hs_state != pq_handshake_state::awaiting_confirmation )
+      {
+         wlog( "Unexpected PQ key confirmation received in state ${s}", ("s", static_cast<int>(pq_hs_state)) );
+         close_connection();
+         FC_THROW_EXCEPTION( fc::exception, "Unexpected PQ key confirmation" );
+      }
+
+      // Determine our role for confirmation binding.
+      bool is_initiator = (direction == peer_connection_direction::outbound);
+      const char* expected_role = is_initiator ? "responder" : "initiator"; // Peer's role is opposite of ours.
+      size_t expected_role_len = std::strlen( expected_role );
+
+      // Derive the confirmation key using HKDF-SHA384 (matches stcp_socket::rekey_with_pq_secret).
+      std::array<unsigned char, 32> confirm_key;
+      {
+         std::vector<char> ikm( pq_session_secret.data(), pq_session_secret.data() + 32 );
+         const char* confirm_label = "BTS-PQ-P2P/confirm-key";
+         std::vector<char> confirm_info( confirm_label, confirm_label + std::strlen( confirm_label ) );
+         std::vector<char> confirm_key_vec = fc::hkdf_sha384( ikm, {}, confirm_info, 32 );
+         memcpy( confirm_key.data(), confirm_key_vec.data(), 32 );
+      }
+
+      // Reconstruct expected confirmation payload: role (peer's role) || transcript_hash.
+      if( confirmation_data.size() < 32 ) // HMAC-SHA256 output is 32 bytes
+      {
+         wlog( "PQ key confirmation data too short" );
+         close_connection();
+         FC_THROW_EXCEPTION( fc::exception, "PQ key confirmation data too short" );
+      }
+
+      // We need the peer's confirmation payload to verify. The peer sends HMAC(confirm_key, peer_role || transcript_hash).
+      // Our transcript hash should match the peer's transcript hash.
+      if( !pq_transcript_hash.valid() )
+      {
+         wlog( "Transcript hash not available for confirmation verification" );
+         close_connection();
+         FC_THROW_EXCEPTION( fc::exception, "Transcript hash not available" );
+      }
+
+      // Build expected payload: peer's role || our transcript hash (which should equal peer's transcript hash).
+      std::vector<char> expected_payload;
+      expected_payload.insert( expected_payload.end(), expected_role, expected_role + expected_role_len );
+      expected_payload.insert( expected_payload.end(),
+          pq_transcript_hash->data(), pq_transcript_hash->data() + 48 );
+
+      // Compute expected HMAC.
+      fc::hmac<fc::sha256> hmac;
+      fc::sha256 expected_hmac = hmac.digest(
+          reinterpret_cast<const char*>(confirm_key.data()), 32,
+          expected_payload.data(), expected_payload.size() );
+      std::vector<char> expected_hmac_vec( expected_hmac.data(), expected_hmac.data() + expected_hmac.data_size() );
+
+      // Verify the received confirmation matches.
+      if( confirmation_data != expected_hmac_vec )
+      {
+         wlog( "PQ key confirmation mismatch — closing connection" );
+         close_connection();
+         FC_THROW_EXCEPTION( fc::exception, "PQ key confirmation mismatch" );
+      }
+
+      ilog( "PQ key confirmation verified (role=${r})", ("r", expected_role) );
+
+      // Mark that peer has confirmed.
+      pq_peer_confirmed = true;
+
+      // Rekey if we are awaiting confirmation and peer has confirmed.
+      if( pq_hs_state == pq_handshake_state::awaiting_confirmation && pq_peer_confirmed )
+      {
+         pq_hs_state = pq_handshake_state::confirmed;
+         _message_connection.rekey_with_pq_secret( pq_session_secret, is_initiator );
+         ilog( "Mutual PQ confirmation received — rekeyed to GCM (initiator=${i})", ("i", is_initiator) );
+      }
     }
 
     void peer_connection::send_queued_messages_task()

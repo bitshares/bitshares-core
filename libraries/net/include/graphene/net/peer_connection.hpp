@@ -330,6 +330,8 @@ namespace graphene { namespace net
       void on_message(message_oriented_connection* originating_connection, const message& received_message) override;
       void on_connection_closed(message_oriented_connection* originating_connection) override;
       bool on_pq_key_confirmed(message_oriented_connection* originating_connection) override;
+      void on_pq_key_confirmation_received(message_oriented_connection* originating_connection,
+                                            const std::vector<char>& confirmation_data) override;
 
       void send_queueable_message(std::unique_ptr<queued_message>&& message_to_send);
       virtual void send_message( const message& message_to_send, size_t message_send_time_field_offset = (size_t)-1 );
