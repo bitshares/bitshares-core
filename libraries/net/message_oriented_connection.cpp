@@ -227,46 +227,24 @@ namespace graphene { namespace net {
               try
               {
                 const auto& confirm_msg = m.as<pq_key_confirmation_message>();
-                // We have a stored session secret awaiting confirmation.
-                if( _sock.has_pq_session_secret_stored() )
+                // Basic check: session secret must be stored.
+                if( !_sock.has_pq_session_secret_stored() )
                 {
-                  // HMAC-SHA-256 per protocol spec (core_messages.hpp comment).
-                  fc::hmac<fc::sha256> hmac;
-                  std::string confirm_str = "confirm";
-                  fc::sha256 hmac_result = hmac.digest(
-                      reinterpret_cast<const char*>(_sock.get_pq_confirm_key().data()), 32,
-                      confirm_str.c_str(), confirm_str.size() );
-                  std::vector<char> expected( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
-                  if( confirm_msg.confirmation == expected )
-                  {
-                    ilog( "PQ key confirmation verified" );
-                    // Delegate decides whether to rekey now (e.g., after mutual confirmation).
-                    if( _delegate->on_pq_key_confirmed( _self ) )
-                    {
-                       _sock.rekey_with_pq_secret( _sock.get_pq_session_secret(), false );
-                    }
-                  }
-                  else
-                  {
-                    wlog( "PQ key confirmation mismatch — closing connection" );
-                    _self->close_connection();
-                    FC_THROW_EXCEPTION( fc::exception, "PQ key confirmation mismatch" );
-                  }
+                   // Unexpected confirmation before session secret established.
+                   wlog( "Unexpected PQ key confirmation received — closing connection" );
+                   _self->close_connection();
+                   FC_THROW_EXCEPTION( fc::exception, "Unexpected PQ key confirmation" );
                 }
-                else
-                {
-                  // Unexpected confirmation before session secret established.
-                  wlog( "Unexpected PQ key confirmation received — closing connection" );
-                  _self->close_connection();
-                  FC_THROW_EXCEPTION( fc::exception, "Unexpected PQ key confirmation" );
-                }
-              }
-              catch( const fc::exception& e )
-              {
-                wlog( "Failed to process PQ key confirmation: ${e}", ("e", e.to_detail_string()) );
-                _self->close_connection();
-                throw;
-              }
+                // Delegate handles full HMAC verification with role and transcript binding.
+                // Pass the confirmation data for verification.
+                _delegate->on_pq_key_confirmation_received( _self, confirm_msg.confirmation );
+               }
+               catch( const fc::exception& e )
+               {
+                 wlog( "Failed to process PQ key confirmation: ${e}", ("e", e.to_detail_string()) );
+                 _self->close_connection();
+                 throw;
+               }
             }
             else
             {

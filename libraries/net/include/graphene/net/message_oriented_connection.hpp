@@ -40,6 +40,11 @@ namespace graphene { namespace net {
     /// Called when a PQ key confirmation message is received and verified.
     /// Return true if the connection should rekey to GCM now.
     virtual bool on_pq_key_confirmed(message_oriented_connection* originating_connection) { return false; }
+    /// Called when a PQ key confirmation message is received.
+    /// The delegate must verify the HMAC using the confirmation key, role, and transcript hash.
+    /// If verification succeeds, the delegate should handle mutual confirmation and rekey.
+    virtual void on_pq_key_confirmation_received(message_oriented_connection* originating_connection,
+                                                  const std::vector<char>& confirmation_data) = 0;
   };
 
   /** uses a secure socket to create a connection that reads and writes a stream of `fc::net::message` objects */
