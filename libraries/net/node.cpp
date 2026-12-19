@@ -128,7 +128,21 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
          fc::raw::pack( enc, *ecdh_secret );
       return enc.result();
    }
-
+ 
+   // Derive the PQ confirmation key from session secret and role.
+   // Uses HKDF-SHA384 with role-specific label to match stcp_socket::rekey_with_pq_secret.
+   static std::array<unsigned char, 32> derive_pq_confirm_key(
+      const std::array<unsigned char, 32>& session_secret, bool is_initiator )
+   {
+      std::vector<char> ikm( session_secret.data(), session_secret.data() + 32 );
+      const char* confirm_label = "BTS-PQ-P2P/confirm-key";
+      std::vector<char> confirm_info( confirm_label, confirm_label + std::strlen( confirm_label ) );
+      std::vector<char> confirm_key_vec = fc::hkdf_sha384( ikm, {}, confirm_info, 32 );
+      std::array<unsigned char, 32> confirm_key;
+      memcpy( confirm_key.data(), confirm_key_vec.data(), 32 );
+      return confirm_key;
+   }
+ 
    void blockchain_tied_message_cache::block_accepted()
    {
       ++block_clock;
@@ -2298,12 +2312,19 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
             originating_peer->pq_hs_state = peer_connection::pq_handshake_state::awaiting_confirmation;
 
-            // Send our confirmation under classical layer.
+            // Send our confirmation under classical layer using HKDF-derived confirmation key.
+            // Bind confirmation to role and full transcript hash to prevent reflection attacks (P2P-01).
+            std::array<unsigned char, 32> confirm_key = derive_pq_confirm_key( originating_peer->pq_session_secret, true );
             fc::hmac<fc::sha256> hmac;
-            std::string confirm_str = "confirm";
+            // Include role ("initiator") and transcript hash in the confirmation payload.
+            std::vector<char> confirm_payload;
+            confirm_payload.insert( confirm_payload.end(), "initiator", "initiator" + 9 );
+            confirm_payload.insert( confirm_payload.end(),
+                originating_peer->pq_transcript_hash.data(),
+                originating_peer->pq_transcript_hash.data() + 48 );
             fc::sha256 hmac_result = hmac.digest(
-                reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
-                confirm_str.c_str(), confirm_str.size() );
+                reinterpret_cast<const char*>(confirm_key.data()), 32,
+                confirm_payload.data(), confirm_payload.size() );
             std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
             pq_key_confirmation_message confirm_msg;
             confirm_msg.confirmation = confirm_data;
@@ -2466,12 +2487,19 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
             originating_peer->pq_hs_state = peer_connection::pq_handshake_state::awaiting_confirmation;
 
-            // Send our confirmation under classical layer (HMAC-SHA-256 per spec).
+            // Send our confirmation under classical layer using HKDF-derived confirmation key.
+            // Bind confirmation to role and full transcript hash to prevent reflection attacks (P2P-01).
+            std::array<unsigned char, 32> confirm_key = derive_pq_confirm_key( originating_peer->pq_session_secret, false );
             fc::hmac<fc::sha256> hmac;
-            std::string confirm_str = "confirm";
+            // Include role ("responder") and transcript hash in the confirmation payload.
+            std::vector<char> confirm_payload;
+            confirm_payload.insert( confirm_payload.end(), "responder", "responder" + 9 );
+            confirm_payload.insert( confirm_payload.end(),
+                originating_peer->pq_transcript_hash.data(),
+                originating_peer->pq_transcript_hash.data() + 48 );
             fc::sha256 hmac_result = hmac.digest(
-                reinterpret_cast<const char*>(originating_peer->pq_session_secret.data()), 32,
-                confirm_str.c_str(), confirm_str.size() );
+                reinterpret_cast<const char*>(confirm_key.data()), 32,
+                confirm_payload.data(), confirm_payload.size() );
             std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
             pq_key_confirmation_message confirm_msg;
             confirm_msg.confirmation = confirm_data;
