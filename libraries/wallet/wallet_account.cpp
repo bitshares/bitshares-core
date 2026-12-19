@@ -213,6 +213,16 @@ namespace graphene { namespace wallet { namespace detail {
       return get_account(account_name_or_id).get_id();
    }
 
+   string wallet_api_impl::get_salt_account_name() const
+   {
+      if( _wallet.my_accounts.empty() )
+         return "";
+
+      // Use the first account by name (alphabetically) for salt binding
+      const auto& name_idx = _wallet.my_accounts.get<by_name>();
+      return name_idx.begin()->name;
+   }
+
    signed_transaction wallet_api_impl::create_account_with_private_key(fc::ecc::private_key owner_privkey,
          string account_name, string registrar_account, string referrer_account, bool broadcast,
          bool save_wallet )

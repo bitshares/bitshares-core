@@ -157,6 +157,13 @@ public:
    account_object get_account(string account_name_or_id) const;
    account_id_type get_account_id(string account_name_or_id) const;
 
+   /**
+    * Get the account name to use for Argon2id salt binding.
+    * Returns the first account name (alphabetically) from my_accounts,
+    * or empty string if no accounts exist.
+    */
+   string get_salt_account_name() const;
+
    std::string asset_id_to_string(asset_id_type id) const;
    
    optional<extended_asset_object> find_asset(asset_id_type id)const;

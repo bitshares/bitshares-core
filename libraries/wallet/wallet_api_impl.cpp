@@ -37,6 +37,8 @@
 #ifndef WIN32
 # include <sys/types.h>
 # include <sys/stat.h>
+# include <fcntl.h>
+# include <unistd.h>
 #endif
 
 // explicit instantiation for later use
@@ -463,6 +465,15 @@ namespace graphene { namespace wallet { namespace detail {
          fc::ofstream outfile{ fc::path( tmp_wallet_filename ) };
          outfile.write( data.c_str(), data.length() );
          outfile.flush();
+         // Explicit fsync for crash consistency
+         #ifdef __unix__
+         int fd = ::open( tmp_wallet_filename.c_str(), O_WRONLY );
+         if ( fd >= 0 )
+         {
+            ::fsync( fd );
+            ::close( fd );
+         }
+         #endif
          outfile.close();
 
          wlog( "saved successfully wallet to tmp file ${fn}", ("fn", tmp_wallet_filename) );

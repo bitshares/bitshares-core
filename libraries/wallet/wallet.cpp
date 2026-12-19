@@ -1418,8 +1418,8 @@ void wallet_api::unlock( const string& password )const
    FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
               "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
    // Derive key via Argon2id with account-bound salt
-   // Use empty string for account if no accounts exist yet (new wallet)
-   auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
+   // Use first account name (alphabetically) if accounts exist, empty string for new wallet
+   auto derived_key = fc::argon2id_hash( password, my->get_salt_account_name(), fc::argon2_tier::light );
    FC_ASSERT( derived_key.size() == 32 );
    std::array<unsigned char, 32> key_arr{};
    std::memcpy( key_arr.data(), derived_key.data(), 32 );
@@ -1448,8 +1448,8 @@ void wallet_api::set_password( const string& password )const
    FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
               "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
    // Derive key via Argon2id with account-bound salt
-   // Use empty string for account if no accounts exist yet (new wallet)
-   auto derived_key = fc::argon2id_hash( password, "", fc::argon2_tier::light );
+   // Use first account name (alphabetically) if accounts exist, empty string for new wallet
+   auto derived_key = fc::argon2id_hash( password, my->get_salt_account_name(), fc::argon2_tier::light );
    FC_ASSERT( derived_key.size() == 32 );
    std::vector<char> key_vec( derived_key.data(), derived_key.data() + 32 );
    my->_checksum = fc::sha256::hash( key_vec.data(), key_vec.size() );

@@ -134,8 +134,8 @@ namespace graphene { namespace wallet { namespace detail {
          auto plain_txt = fc::raw::pack(data);
 
          // Derive encryption key via Argon2id with account-bound salt
-         // Use empty string for account if no accounts exist yet (new wallet)
-         auto derived_key = fc::argon2id_hash( "wallet-encryption-key", "", fc::argon2_tier::light );
+         // Use first account name (alphabetically) if accounts exist, empty string for new wallet
+         auto derived_key = fc::argon2id_hash( "wallet-encryption-key", get_salt_account_name(), fc::argon2_tier::light );
          FC_ASSERT( derived_key.size() == 32 );
          std::array<unsigned char, 32> key_arr{};
          std::memcpy( key_arr.data(), derived_key.data(), 32 );
