@@ -336,7 +336,8 @@ namespace graphene { namespace protocol {
                           const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>(),
                           const pq_signature_store* pq_sigs = nullptr,
                           const fc::sha256& pq_leg_digest = fc::sha256(),
-                          const fc::sha256& full_tx_digest = fc::sha256() );
+                          const fc::sha256& full_tx_digest = fc::sha256(),
+                           bool pq_sunset_reached = false );
 
    /**
     *  @brief captures the result of evaluating the operations contained in the transaction

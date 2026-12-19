@@ -205,6 +205,17 @@ namespace {
                 *extensions.value.maximum_signature_data_size : 0;
    }
 
+uint32_t chain_parameters::get_maximum_signature_count() const
+{
+   // Derive from authority membership limits: max_authority_membership * max_authority_depth * typical_ops_per_block
+   // This ensures the count cap scales with the configured authority limits.
+   // These are top-level chain_parameters fields, not in the extensions struct.
+   const uint32_t max_membership = maximum_authority_membership > 0 ? maximum_authority_membership : 10;
+   const uint32_t max_depth = max_authority_depth > 0 ? max_authority_depth : 2;
+   const uint32_t typical_ops = 100;  // Conservative estimate for ops per block
+   return max_membership * max_depth * typical_ops;
+}
+
    uint32_t chain_parameters::get_pq_activation_block_num() const
    {
       return extensions.value.pq_activation_block_num.valid() ?

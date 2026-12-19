@@ -209,6 +209,7 @@ struct sign_state
 
          uint64_t total_weight = 0;
          uint64_t verified_pq_weight = 0;
+         bool has_pq_signature = false;
 
          for( const auto& k : auth.key_auths )
             if( signed_by( k.first ) )
@@ -265,6 +266,7 @@ struct sign_state
                      if( verified )
                      {
                         verified_pq_weight += k.second;
+                         has_pq_signature = true;
                      }
                      break;
                   }
@@ -310,6 +312,7 @@ struct sign_state
                      if( auth.key_auths.find( classical_pk ) == auth.key_auths.end() )
                         break;
                      verified_pq_weight += k.second;
+                     has_pq_signature = true;
                      break;
                   }
                   default: // 0xFF absent sentinel or any unknown tag is not a real signature
@@ -324,6 +327,12 @@ struct sign_state
          // when total (classical + verified PQ) >= threshold. Do not require
          // every PQ key to verify (CORE-01).
          total_weight += verified_pq_weight;
+
+         // CD-01: After sunset, reject classical-only authorities
+         // (require at least one verified PQ signature)
+         if( _pq_sunset_reached && !has_pq_signature )
+            return false;
+
          if( total_weight >= auth.weight_threshold )
             return true;
 
@@ -372,7 +381,8 @@ struct sign_state
                   const flat_set<public_key_type>& keys = empty_keyset,
                   const pq_signature_store* pq_sigs = nullptr,
                   const fc::sha256& pq_leg_digest = fc::sha256(),
-                  const fc::sha256& full_tx_digest = fc::sha256() )
+                  const fc::sha256& full_tx_digest = fc::sha256(),
+                  bool pq_sunset_reached = false )
       :  get_active(active),
          get_owner(owner),
          allow_non_immediate_owner(allow_owner),
@@ -380,7 +390,8 @@ struct sign_state
          available_keys(keys),
          _pq_sigs(pq_sigs),
          _pq_leg_digest(pq_leg_digest),
-         _full_tx_digest(full_tx_digest)
+         _full_tx_digest(full_tx_digest),
+         _pq_sunset_reached(pq_sunset_reached)
       {
          for( const auto& key : sigs )
             provided_signatures[ key ] = false;
@@ -396,6 +407,7 @@ struct sign_state
       const pq_signature_store*        _pq_sigs;
       const fc::sha256&                  _pq_leg_digest;
       const fc::sha256&                  _full_tx_digest;
+      const bool                       _pq_sunset_reached;
 
       flat_map<public_key_type,bool>   provided_signatures;
       flat_set<account_id_type>        approved_by;
@@ -414,7 +426,8 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
                        const flat_set<account_id_type>& owner_approvals,
                        const pq_signature_store* pq_sigs,
                        const fc::sha256& pq_leg_digest,
-                       const fc::sha256& full_tx_digest )
+                       const fc::sha256& full_tx_digest,
+                       bool pq_sunset_reached )
 {
    rejected_predicate_map rejected_custom_auths;
    try {
@@ -422,12 +435,11 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
    flat_set<account_id_type> required_owner;
    vector<authority> other;
 
-   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs, pq_leg_digest, full_tx_digest );
+   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs, pq_leg_digest, full_tx_digest, pq_sunset_reached );
    for( auto& id : active_aprovals )
       s.approved_by.insert( id );
    for( auto& id : owner_approvals )
       s.approved_by.insert( id );
-
    auto approved_by_custom_authority = [&s, &rejected_custom_auths, get_custom = std::move(get_custom)](
            account_id_type account,
            operation op ) mutable {
@@ -741,7 +753,7 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
                                          get_custom, allow_non_immediate_owner,
                                          ignore_custom_operation_required_auths, max_recursion, false,
                                          flat_set<account_id_type>(), flat_set<account_id_type>(), pq_sigs,
-                                         pq_leg_digest, full_tx_digest );
+                                         pq_leg_digest, full_tx_digest, false );
 } FC_CAPTURE_AND_RETHROW( (*this) ) }
 
 } } // graphene::protocol

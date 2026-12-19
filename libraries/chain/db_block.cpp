@@ -970,7 +970,7 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
       // BTS-PQ-1: Construct PQ signature store from transaction's PQ signatures
       const auto& chain_params = get_global_properties().parameters;
       graphene::protocol::pq_signature_store pq_sigs(
-          10000,  // max_count (default)
+          chain_params.get_maximum_signature_count(),  // max_count from derived chain parameters
           chain_params.get_maximum_signature_data_size(),  // max_bytes from chain parameters
           chain_params.get_disabled_pq_schemes()  // disabled PQ scheme tags (R3-CA-02)
       );

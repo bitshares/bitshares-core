@@ -51,7 +51,8 @@ class pq_signature_store
 {
    public:
       // Construction with budget limits. max_bytes == 0 means no byte budget
-      // is enforced (matches chain_parameters::get_maximum_signature_data_size).
+      // is enforced (unlimited, matching chain_parameters::get_maximum_signature_data_size).
+      // max_count defaults to a derived value from chain_parameters::get_maximum_signature_count().
       pq_signature_store( uint32_t max_count = 10000,
                           uint64_t max_bytes = 1000000,
                           uint32_t disabled_pq_schemes = 0 );

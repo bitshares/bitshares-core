@@ -125,6 +125,10 @@ namespace graphene { namespace protocol {
       /// otherwise return 0 (no per-block signature-byte budget enforced)
       uint32_t get_maximum_signature_data_size() const;
 
+      /// If @c maximum_signature_count in @ref extensions is valid, return the value it contains,
+      /// otherwise return a derived default based on authority membership limits
+      uint32_t get_maximum_signature_count() const;
+
       /// If @c pq_serialization_active in @ref extensions is valid, return its value,
       /// otherwise return false
       bool get_pq_serialization_active() const;

@@ -24,6 +24,7 @@
 #pragma once
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
+#include <graphene/protocol/pq_signature.hpp>
 
 namespace graphene { namespace protocol { 
    /**
@@ -79,6 +80,8 @@ namespace graphene { namespace protocol {
        vector<op_wrapper> proposed_ops;
        time_point_sec     expiration_time;
        optional<uint32_t> review_period_seconds;
+       // PQ signatures for the proposed transaction (BTS-PQ-1 / AR9-005)
+       fc::raw::pq_gated< std::vector< pq_signature_type > > pq_signatures;
        extensions_type    extensions;
 
        /**
@@ -175,7 +178,7 @@ FC_REFLECT( graphene::protocol::proposal_update_operation::fee_params_t, (fee)(p
 FC_REFLECT( graphene::protocol::proposal_delete_operation::fee_params_t, (fee) )
 
 FC_REFLECT( graphene::protocol::proposal_create_operation, (fee)(fee_paying_account)(expiration_time)
-            (proposed_ops)(review_period_seconds)(extensions) )
+            (proposed_ops)(review_period_seconds)(pq_signatures)(extensions) )
 FC_REFLECT( graphene::protocol::proposal_update_operation, (fee)(fee_paying_account)(proposal)
             (active_approvals_to_add)(active_approvals_to_remove)(owner_approvals_to_add)(owner_approvals_to_remove)
             (key_approvals_to_add)(key_approvals_to_remove)(extensions) )

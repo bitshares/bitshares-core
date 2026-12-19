@@ -109,10 +109,11 @@ void pq_signature_store::add( const pq_signature_type& sig )
       FC_THROW_EXCEPTION( pq_signature_count_exceeded,
                           "PQ signature store count cap ${c} exceeded", ("c", _max_count) );
 
-   // Byte cap check. A zero budget means no PQ signature bytes are
-   // allowed; only an explicit non-zero budget permits PQ signatures.
+   // Byte cap check. A zero budget means unlimited (no byte cap), matching
+   // the documented semantics in validate() and chain_parameters.
+   // An explicit non-zero budget limits total PQ signature bytes.
    uint64_t sig_bytes = 1 + 32 + sig.sig().size();  // tag + key_ref + sig
-   if ( _max_bytes == 0 || _total_bytes + sig_bytes > _max_bytes )
+   if ( _max_bytes != 0 && _total_bytes + sig_bytes > _max_bytes )
       FC_THROW_EXCEPTION( pq_signature_byte_budget_exceeded,
                           "PQ signature store byte budget ${b} exceeded", ("b", _max_bytes) );
 

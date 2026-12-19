@@ -506,17 +506,15 @@ BOOST_AUTO_TEST_CASE( and_hybrid_requires_both_legs )
    auto sig = class_sk.sign_compact( digest );
     std::vector<char> class_sig_data( sig.data(), sig.data() + 65 );
 
-   // Create signature store with PQ signature
-   graphene::protocol::pq_signature_store store;
-   store.add( graphene::protocol::pq_signature_type( 0, pq_key.key_id(), pq_signature ) );
+    // Create hybrid signature: [classical][PQ]
+    std::vector<char> hybrid_sig( fc::HYBRID_SIGNATURE_SIZE );
+    std::copy( class_sig_data.begin(), class_sig_data.end(), hybrid_sig.begin() );
+    std::copy( pq_signature.begin(), pq_signature.end(), hybrid_sig.begin() + 65 );
 
-   // Create hybrid signature: [classical][PQ]
-   std::vector<char> hybrid_sig( fc::HYBRID_SIGNATURE_SIZE );
-   std::copy( class_sig_data.begin(), class_sig_data.end(), hybrid_sig.begin() );
-   std::copy( pq_signature.begin(), pq_signature.end(), hybrid_sig.begin() + 65 );
-
-   // Also add hybrid signature to store for hybrid leg verification
-   store.add( graphene::protocol::pq_signature_type( 3, pq_key.key_id(), hybrid_sig ) );
+    // Create signature store with hybrid signature only
+    // (hybrid already contains the PQ signature)
+    graphene::protocol::pq_signature_store store;
+    store.add( graphene::protocol::pq_signature_type( 3, pq_key.key_id(), hybrid_sig ) );
 
    // Create and-hybrid authority: classical weight 1 + PQ weight 1, threshold 2
    // Neither alone suffices, combined they do
