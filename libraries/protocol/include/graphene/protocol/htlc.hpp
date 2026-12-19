@@ -34,7 +34,7 @@ namespace graphene { namespace protocol {
       typedef fc::sha1         htlc_algo_sha1;
       typedef fc::sha256       htlc_algo_sha256;
       typedef fc::hash160      htlc_algo_hash160;
-      typedef fc::sha512       htlc_algo_sha384; // SHA-512 used as SHA-384 placeholder (truncate to 48 bytes)
+      typedef fc::sha384       htlc_algo_sha384; // Real SHA-384: 48-byte digest per BSIP-143
 
       typedef fc::static_variant<
          htlc_algo_ripemd160,

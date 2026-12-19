@@ -117,8 +117,17 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
    }
 
    // BTS-PQ-1: PQ serialization cannot be activated before the hard fork
-   // time floor. The latch is one-way, so once set it stays set; the floor
-   // prevents premature activation before HARDFORK_BTS_PQ_1_TIME.
+   // time floor. The latch is one-way, so once set it cannot be cleared.
+   // pq_serialization_active cannot be cleared by omission or explicit false.
+   if( current_params.get_pq_serialization_active() &&
+       ( !o.new_parameters.extensions.value.pq_serialization_active.valid() ||
+         !*o.new_parameters.extensions.value.pq_serialization_active ) )
+   {
+      FC_THROW_EXCEPTION( pq_serialization_latch,
+         "PQ serialization activation latch is active; omission or explicit "
+         "false would clear it. Explicitly set pq_serialization_active=true "
+         "to preserve the latch." );
+   }
    if( o.new_parameters.extensions.value.pq_serialization_active.valid() &&
        *o.new_parameters.extensions.value.pq_serialization_active )
    {
