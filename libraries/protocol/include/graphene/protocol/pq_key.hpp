@@ -39,12 +39,13 @@ namespace fc { namespace raw {
          case 1: data_size = 1952; break;  // ML-DSA-65 (reserved)
          case 2:
             // SLH-DSA: first byte of data is the parameter-set byte
-            //   0x00 = SLH-DSA-128s (32-byte key), 0x01 = SLH-DSA-256s (64-byte key)
-            // Matches fc::raw codec for fc::slhdsa_public_key in pq_codec.hpp.
+            //   0x03 = SLH-DSA-128s (32-byte key), 0x07 = SLH-DSA-256s (64-byte key)
+            // Matches fc::raw codec for fc::slhdsa_public_key in pq_codec.hpp
+            // and JS/Python SDKs (0x03=128s, 0x07=256s per FIPS 205).
             s.read( (char*)&pset, 1 );
-            if ( pset == 0x00 )
+            if ( pset == 0x03 )
                data_size = 1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE;   // 33 = [pset][32-byte key]
-            else if ( pset == 0x01 )
+            else if ( pset == 0x07 )
                data_size = 1 + fc::SLH_DSA_256S_PUBLIC_KEY_SIZE;   // 65 = [pset][64-byte key]
             else
                FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
