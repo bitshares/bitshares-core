@@ -586,22 +586,25 @@ signed_block database::_generate_block(
    if( 0 == (skip & skip_witness_signature) )
       pending_block.sign( block_signing_private_key );
 
-   // Set state_anchor only once at first PQ block after activation (R2-HF-03).
-   // After the first anchor is emitted, subsequent blocks emit empty/zero anchor.
+   // Set state_anchor at first PQ block after activation (BSIP-145 / Spec §10.2).
+   // After the first anchor is emitted, subsequent blocks re-emit the stored value
+   // instead of emitting zero. (Fixes AD-9-061)
    if( is_pq_serialization_active() )
    {
       const auto& gpo = get_global_properties();
       if( !gpo.pq_state_anchor_emitted )
       {
-         pending_block.state_anchor.value = compute_state_hash();
-         // Mark anchor as emitted so subsequent blocks emit empty anchor
-         this->modify(gpo, [this](global_property_object& g) {
+         fc::sha256 anchor_hash = compute_state_hash();
+         pending_block.state_anchor.value = anchor_hash;
+         // Store anchor value and mark as emitted
+         this->modify(get_global_properties(), [anchor_hash](global_property_object& g) {
+            g.pq_state_anchor = anchor_hash;
             g.pq_state_anchor_emitted = true;
          });
       }
       else
       {
-         pending_block.state_anchor.value = fc::sha256(); // empty/zero
+         pending_block.state_anchor.value = gpo.pq_state_anchor;
       }
    }
 
@@ -737,21 +740,23 @@ signed_block database::_generate_block(
       {
          // Set state_anchor BEFORE PQ signing so the ML-DSA-87 signature binds
          // to the state anchor value (Spec M.6).
-         // Only emit full anchor once; subsequent blocks get empty anchor.
+         // After first emission, subsequent blocks re-emit the stored value.
          if( is_pq_serialization_active() )
          {
             const auto& gpo = get_global_properties();
             if( !gpo.pq_state_anchor_emitted )
             {
-               pending_block.state_anchor.value = compute_state_hash();
-               // Mark anchor as emitted so subsequent blocks emit empty anchor
-               this->modify(gpo, [this](global_property_object& g) {
+               fc::sha256 anchor_hash = compute_state_hash();
+               pending_block.state_anchor.value = anchor_hash;
+               // Store anchor value and mark as emitted
+               this->modify(get_global_properties(), [anchor_hash](global_property_object& g) {
+                  g.pq_state_anchor = anchor_hash;
                   g.pq_state_anchor_emitted = true;
                });
             }
             else
             {
-               pending_block.state_anchor.value = fc::sha256(); // empty/zero
+               pending_block.state_anchor.value = gpo.pq_state_anchor;
             }
          }
 

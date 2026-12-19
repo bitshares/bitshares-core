@@ -54,9 +54,13 @@ namespace graphene { namespace chain {
          // 0 means not yet activated. Once set, never changes (one-way latch).
          uint32_t                           pq_activation_height = 0;
 
-          // True if the first PQ state anchor has been emitted (at activation+10min / first PQ block).
-          // After this is true, subsequent blocks emit empty/zero state_anchor.
-          bool                                 pq_state_anchor_emitted = false;
+         // True if the first PQ state anchor has been emitted.
+         // After this is true, subsequent blocks re-emit the stored anchor value.
+         bool                                 pq_state_anchor_emitted = false;
+
+         // The PQ state anchor hash computed at first emission. Re-emitted on
+         // subsequent PQ blocks instead of emitting zero. (BSIP-145 / Spec §10.2)
+         fc::sha256                           pq_state_anchor;
    };
 
    /**
