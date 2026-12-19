@@ -1042,14 +1042,15 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    // verification entirely).
    const auto& chain_params = get_global_properties().parameters;
    const uint32_t sunset_deadline = chain_params.get_pq_sunset_deadline();
-   // R3-CA-04: when emergency sunset is active but no explicit deadline is set,
-   // use head_block_time + maintenance_interval as the effective deadline to
-   // give accounts a grace period instead of an immediate cut-off.
+   // BLOCKER-4: When emergency sunset is active, pq_authority_deadline must be
+   // set (enforced in committee_member_evaluator::do_evaluate). Use it as the
+   // fixed effective deadline instead of recomputing head_block_time +
+   // maintenance_interval every block, which would keep the deadline always in
+   // the future and prevent sunset_reached from ever becoming true.
    uint32_t effective_deadline = sunset_deadline;
    if( effective_deadline == 0 && chain_params.get_pq_emergency_sunset() )
    {
-      effective_deadline = head_block_time().sec_since_epoch() +
-         chain_params.maintenance_interval;
+      effective_deadline = chain_params.get_pq_authority_deadline();
    }
    bool sunset_reached = effective_deadline != 0 &&
                           head_block_time() >= fc::time_point_sec( effective_deadline );
