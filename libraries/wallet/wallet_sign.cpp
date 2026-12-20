@@ -433,7 +433,7 @@ namespace graphene { namespace wallet { namespace detail {
       // Published canary data from BSIP-149
       static const string CANARY_SEED = "BTS-PQ-1 Canary Seed: 2026-12-08";
       static const string CANARY_MESSAGE = "BTS-PQ-1 ECDSA Canary: The classical curve is broken";
-      static const string CANARY_PUBLIC_KEY_B58 = "BTS3L2RPzdkr9jwGSDMUxn9f1hhbmWA7uHunURgdgn9GNMmJAgpEkS";
+      static const string CANARY_PUBLIC_KEY_B58 = "BTS86ooEtMVyM2nnPKEgmHE66zoVjnkZUX4C9A3Nfx4mPHxFsahNT";
       static const string CANARY_SIGNATURE_HEX = "75dd91b7e86828f804519c8651fb2fe722c31ce961836a29e6593074c751e5de1728baa22881c8a822144d7bb0e56f904c24ec3f49d3de1a4a9a3b49829da14e";
 
       // 1. Derive seed hash from CANARY_SEED
