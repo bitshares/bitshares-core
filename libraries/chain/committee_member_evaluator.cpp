@@ -152,8 +152,23 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
       if( newly_disabled != 0 )
       {
          const auto& account_idx = db().get_index_type<account_index>();
+         // AR9-010: Bound the strand-funds account scan to prevent chain-halting DoS.
+         // Without a cap, a proposal disabling a PQ scheme on a chain with millions
+         // of accounts would iterate every account, blocking block production.
+         // This scan only runs when a PQ scheme is being disabled (rare governance
+         // event), so a bounded scan is acceptable: if the limit is reached, the
+         // proposal is rejected and manual review is required.
+         constexpr uint32_t PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS = 100000;
+         uint32_t scanned_accounts = 0;
          for( const auto& acnt : account_idx.indices() )
          {
+            if( ++scanned_accounts > PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS )
+            {
+               FC_THROW_EXCEPTION( fc::exception,
+                  "PQ scheme disable strand-funds scan exceeded ${n} accounts; "
+                  "manual review required before disabling scheme",
+                  ("n", PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS) );
+            }
             // Check both owner and active authorities. GLM F13: the strand-funds
             // scan previously only checked active, leaving owner-only PQ keys
             // stranded when their scheme was disabled.
