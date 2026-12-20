@@ -106,6 +106,13 @@ namespace {
                  "Maintenance interval must be a multiple of block interval" );
       FC_ASSERT( maximum_transaction_size >= GRAPHENE_MIN_TRANSACTION_SIZE_LIMIT,
                  "Transaction size limit is too low" );
+      /* Note: the default GRAPHENE_DEFAULT_MAX_TRANSACTION_SIZE (config.hpp)
+       * is now 1 MiB so a hard-fork chain can carry PQ authorities and
+       * ML-DSA-87 signatures (4627 bytes each). A committee proposal may still
+       * lower this via maximum_transaction_size; values below one PQ signature
+       * would make PQ transactions unbroadcastable but that is a governance
+       * decision, not a consensus validation error (db_block.cpp rejects
+       * oversized transactions at apply time). */
       FC_ASSERT( maximum_block_size >= GRAPHENE_MIN_BLOCK_SIZE_LIMIT,
                  "Block size limit is too low" );
       FC_ASSERT( maximum_time_until_expiration > block_interval,
