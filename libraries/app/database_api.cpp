@@ -3096,6 +3096,14 @@ vector< fc::variant > database_api_impl::get_required_fees( const vector<operati
    // determine its fee, see #435
    //
 
+   // AD-9-064 / API-03: Wrap fee computation in scoped_pq_format so PQ-gated
+   // fields (authorities with pq_key_auths, signed_transaction with
+   // pq_signatures) are serialized correctly when the chain is in PQ format.
+   // Without this, PQ operations would have their PQ fields silently dropped
+   // during fee calculation, producing wrong or incomplete fee quotes.
+   fc::raw::scoped_pq_format fmt(
+      _db.is_pq_serialization_active() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy );
+
    vector< fc::variant > result;
    result.reserve(ops.size());
    const asset_object& a = *get_asset_from_string(asset_id_or_symbol);
