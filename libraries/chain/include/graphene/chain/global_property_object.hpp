@@ -54,6 +54,12 @@ namespace graphene { namespace chain {
          // 0 means not yet activated. Once set, never changes (one-way latch).
          uint32_t                           pq_activation_height = 0;
 
+         // Chain time (seconds since epoch) when PQ serialization first activated.
+         // Used by db_block.cpp to enforce the ten-minute delay before emitting
+         // the first PQ state anchor (BSIP-145 / Spec §10.2).
+         // 0 means not yet activated.
+         uint32_t                           pq_activation_time = 0;
+
          // True if the first PQ state anchor has been emitted.
          // After this is true, subsequent blocks re-emit the stored anchor value.
          bool                                 pq_state_anchor_emitted = false;

@@ -1525,11 +1525,12 @@ void database::perform_chain_maintenance( const signed_block& next_block )
              p.parameters.get_pq_activation_block_num() == 0 )
          {
             p.parameters.extensions.value.pq_activation_block_num = next_block.block_num() + 1;
-            // Also stamp the immutable activation height in global_property_object
-            // so serialization_format_for_block() can use it deterministically.
+            // Also stamp the immutable activation height and time in global_property_object
+            // so serialization_format_for_block() and anchor emission can use them deterministically.
             const global_property_object& gpo = get_global_properties();
             this->modify(gpo, [this, &next_block](global_property_object& g) {
                g.pq_activation_height = next_block.block_num() + 1;
+               g.pq_activation_time = next_block.timestamp.sec_since_epoch();
             });
          }
       }

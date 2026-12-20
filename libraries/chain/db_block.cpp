@@ -598,18 +598,26 @@ signed_block database::_generate_block(
    // Set state_anchor at first PQ block after activation (BSIP-145 / Spec §10.2).
    // After the first anchor is emitted, subsequent blocks re-emit the stored value
    // instead of emitting zero. (Fixes AD-9-061)
+   // Spec §10.2: wait at least ten minutes after activation before emitting
+   // the first state anchor.
    if( is_pq_serialization_active() )
    {
       const auto& gpo = get_global_properties();
       if( !gpo.pq_state_anchor_emitted )
       {
-         fc::sha256 anchor_hash = compute_state_hash();
-         pending_block.state_anchor.value = anchor_hash;
-         // Store anchor value and mark as emitted
-         this->modify(get_global_properties(), [anchor_hash](global_property_object& g) {
-            g.pq_state_anchor = anchor_hash;
-            g.pq_state_anchor_emitted = true;
-         });
+         uint32_t activation_time = gpo.pq_activation_time;
+         if( activation_time == 0 ||
+             head_block_time().sec_since_epoch() >= activation_time + 600 )
+         {
+            fc::sha256 anchor_hash = compute_state_hash();
+            pending_block.state_anchor.value = anchor_hash;
+            // Store anchor value and mark as emitted
+            this->modify(get_global_properties(), [anchor_hash](global_property_object& g) {
+               g.pq_state_anchor = anchor_hash;
+               g.pq_state_anchor_emitted = true;
+            });
+         }
+         // If activation time hasn't elapsed yet, don't emit anchor (leave as zero)
       }
       else
       {
