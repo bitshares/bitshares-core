@@ -99,6 +99,16 @@ namespace graphene { namespace protocol {
        *  chain parameter (Fork 2, opt-in). */
       fc::raw::pq_gated< optional< protected_profile > > pq_protected_profile;
 
+      /** Commitment-mode fields (BSIP-152, gated: zero bytes in legacy format).
+       *  commitment_mode: 0=none, 1=commitment, 2=reveal.
+       *  commitment: hash commitment to a future authority.
+       *  commitment_ref: reference to a prior commitment being opened.
+       *  Evaluator enforcement of commitment-mode rules is deferred to the
+       *  chain layer (G21-CORE-CHAIN-EVAL). */
+      fc::raw::pq_gated< uint8_t >                                      commitment_mode;
+      fc::raw::pq_gated< optional< fc::sha256 > >                       commitment;
+      fc::raw::pq_gated< optional< fc::sha256 > >                       commitment_ref;
+
       /// Whether this account is voting
       inline bool is_voting() const
       {
@@ -395,7 +405,7 @@ namespace graphene { namespace protocol {
 
 } } // graphene::protocol
 
-FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key)(pq_protected_profile) )
+FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key)(pq_protected_profile)(commitment_mode)(commitment)(commitment_ref) )
 FC_REFLECT(graphene::protocol::protected_profile, (owner_change_delay_sec)(recovery_contest_period_sec)(guardians)(vault_mode)(light_profile) )
 FC_REFLECT(graphene::protocol::recovery_commitment_operation::fee_params_t, (fee)(price_per_kbyte) )
 FC_REFLECT(graphene::protocol::recovery_commitment_operation, (fee)(account)(commitment)(recovery_key)(guardian_approvals)(expiration)(extensions) )
