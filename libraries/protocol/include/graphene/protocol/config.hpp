@@ -60,7 +60,13 @@ constexpr int64_t GRAPHENE_MAX_SHARE_SUPPLY (1000000000000000LL); // 10 ^ 15
 #define GRAPHENE_MAX_BLOCK_INTERVAL  30 /* seconds */
 
 #define GRAPHENE_DEFAULT_BLOCK_INTERVAL  5 /* seconds */
-#define GRAPHENE_DEFAULT_MAX_TRANSACTION_SIZE 2048
+/* PQ-appropriate default transaction cap: an ML-DSA-87 signature alone is
+ * 4627 bytes and an ML-DSA-87 public key is 2592 bytes, so the legacy 2048
+ * byte cap cannot carry a single PQ-signed transaction. Raise the default to
+ * 1 MiB so the hard-fork chain parameters can carry PQ authorities and
+ * signatures without every PQ transaction being rejected as oversized.
+ * Committee may still lower/raise via maximum_transaction_size chain parameter. */
+#define GRAPHENE_DEFAULT_MAX_TRANSACTION_SIZE (1u << 20)
 #define GRAPHENE_DEFAULT_MAX_BLOCK_SIZE  (2*1000*1000) /* < 2 MiB (less than MAX_MESSAGE_SIZE in graphene/net/config.hpp) */
 #define GRAPHENE_DEFAULT_MAX_TIME_UNTIL_EXPIRATION (60*60*24) // seconds,  aka: 1 day
 #define GRAPHENE_DEFAULT_MAINTENANCE_INTERVAL  (60*60*24) // seconds, aka: 1 day
