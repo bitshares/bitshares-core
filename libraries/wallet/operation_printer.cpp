@@ -368,6 +368,49 @@ std::string operation_printer::operator()(const htlc_create_operation& op) const
    return "";
 }
 
+std::string operation_printer::operator()(const graphene::protocol::unblind_to_pq_account_operation& op) const
+{
+   auto to = wallet.get_account( op.to );
+   out << "Unblind " << format_asset( op.amount )
+       << " from blinded balance to " << to.name;
+   if( op.pq_memo_key )
+      out << " with PQ memo key " << op.pq_memo_key->to_string();
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::account_migrate_pq_operation& op) const
+{
+   auto account = wallet.get_account( op.account );
+   out << "Migrate account '" << account.name << "' to PQ authority";
+   if( op.owner )
+      out << " (new owner authority)";
+   if( op.active )
+      out << " (new active authority)";
+   if( op.new_memo_key )
+      out << " with new PQ memo key " << op.new_memo_key->to_string();
+   if( op.migrate_address_auths )
+      out << " migrating " << op.address_keys.size() << " address authorities";
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::recovery_commitment_operation& op) const
+{
+   auto account = wallet.get_account( op.account );
+   out << "Recovery commitment for account '" << account.name << "'";
+   out << " commitment: " << op.commitment.str();
+   if( op.recovery_key )
+      out << " recovery key: " << op.recovery_key->to_string();
+   out << " " << op.guardian_approvals.size() << " guardian approval(s)";
+   out << " expires " << op.expiration;
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
 std::string operation_result_printer::operator()(const void_result& x) const
 {
    return "";

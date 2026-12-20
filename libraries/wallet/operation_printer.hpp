@@ -115,6 +115,9 @@ public:
    std::string operator()(const graphene::protocol::htlc_create_operation& op)const;
    std::string operator()(const graphene::protocol::htlc_redeem_operation& op)const;
    std::string operator()(const graphene::protocol::htlc_redeemed_operation& op)const;
+   std::string operator()(const graphene::protocol::unblind_to_pq_account_operation& op)const;
+   std::string operator()(const graphene::protocol::account_migrate_pq_operation& op)const;
+   std::string operator()(const graphene::protocol::recovery_commitment_operation& op)const;
 
 protected:
    std::string print_memo( const fc::optional<graphene::protocol::memo_data>& memo)const;
