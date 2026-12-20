@@ -1,1 +1,2 @@
 "bts-testnet-seed1.abit-more.com:1779", // Abit
+"43.167.238.79:1779",                   // Clone (Japan)
