@@ -103,7 +103,11 @@ namespace graphene { namespace protocol {
                 (a.account_auths == b.account_auths) &&
                 (a.key_auths == b.key_auths) &&
                 (a.address_auths == b.address_auths) &&
-                (a.pq_key_auths.value == b.pq_key_auths.value);
+                (a.pq_key_auths.value == b.pq_key_auths.value) &&
+                (a.commitment_mode == b.commitment_mode) &&
+                (a.commitment == b.commitment) &&
+                (a.reveal_key == b.reveal_key) &&
+                (a.commitment_ref == b.commitment_ref);
       }
       friend bool operator!= ( const authority& a, const authority& b ) { return !(a==b); }
       uint32_t num_auths()const { return account_auths.size() + key_auths.size() + address_auths.size() + pq_key_auths.value.size(); }
@@ -113,6 +117,10 @@ namespace graphene { namespace protocol {
          key_auths.clear();
          address_auths.clear();
          pq_key_auths.value.clear();
+         commitment_mode = 0;
+         commitment.reset();
+         reveal_key.reset();
+         commitment_ref.reset();
          weight_threshold = 0;
       }
 
@@ -129,6 +137,18 @@ namespace graphene { namespace protocol {
       flat_map<address,weight_type>            address_auths;
       /** Post-quantum key authorities (gated: zero bytes in legacy format). */
       fc::raw::pq_gated< flat_map< pq_public_key_type, weight_type > > pq_key_auths;
+
+      /** Commitment-mode fields (BSIP-152, gated: zero bytes in legacy format).
+       *  commitment_mode: 0=none, 1=commitment, 2=reveal.
+       *  commitment: hash commitment to a future authority.
+       *  reveal_key: revealed classical public key when opening a commitment.
+       *  commitment_ref: reference to a prior commitment being opened.
+       *  Evaluator enforcement of commitment-mode rules is deferred to the
+       *  chain layer (G21-CORE-CHAIN-EVAL). */
+      fc::raw::pq_gated< uint8_t >                                      commitment_mode = 0;
+      fc::raw::pq_gated< optional< fc::sha256 > >                       commitment;
+      fc::raw::pq_gated< optional< public_key_type > >                  reveal_key;
+      fc::raw::pq_gated< optional< fc::sha256 > >                       commitment_ref;
    };
 
    /**
@@ -156,6 +176,10 @@ namespace fc { namespace raw {
       fc::raw::pack( s, v.key_auths, _max_depth );
       fc::raw::pack( s, v.address_auths, _max_depth );
       fc::raw::pack( s, v.pq_key_auths, _max_depth );
+      fc::raw::pack( s, v.commitment_mode, _max_depth );
+      fc::raw::pack( s, v.commitment, _max_depth );
+      fc::raw::pack( s, v.reveal_key, _max_depth );
+      fc::raw::pack( s, v.commitment_ref, _max_depth );
    }
 
    template<typename Stream>
@@ -167,6 +191,10 @@ namespace fc { namespace raw {
       fc::raw::unpack( s, v.key_auths, _max_depth );
       fc::raw::unpack( s, v.address_auths, _max_depth );
       fc::raw::unpack( s, v.pq_key_auths, _max_depth );
+      fc::raw::unpack( s, v.commitment_mode, _max_depth );
+      fc::raw::unpack( s, v.commitment, _max_depth );
+      fc::raw::unpack( s, v.reveal_key, _max_depth );
+      fc::raw::unpack( s, v.commitment_ref, _max_depth );
    }
 
    // The reflected dispatch (detail::if_reflected -> detail::if_enum) would
@@ -197,12 +225,17 @@ namespace fc { namespace raw {
              fc::raw::pack_size( v.account_auths ) +
              fc::raw::pack_size( v.key_auths ) +
              fc::raw::pack_size( v.address_auths ) +
-             fc::raw::pack_size( v.pq_key_auths );
+             fc::raw::pack_size( v.pq_key_auths ) +
+             fc::raw::pack_size( v.commitment_mode ) +
+             fc::raw::pack_size( v.commitment ) +
+             fc::raw::pack_size( v.reveal_key ) +
+             fc::raw::pack_size( v.commitment_ref );
    }
 
 } } // namespace fc::raw
 
 FC_REFLECT( graphene::protocol::authority,
     (weight_threshold)(account_auths)(key_auths)(address_auths)(pq_key_auths)
+    (commitment_mode)(commitment)(reveal_key)(commitment_ref)
 )
 FC_REFLECT_ENUM( graphene::protocol::authority::classification, (owner)(active)(key) )
