@@ -53,4 +53,40 @@ BOOST_AUTO_TEST_CASE( pq_signature_pack_round_trip )
    BOOST_CHECK_EQUAL( unpacked.sig().size(), 4627u );
 }
 
+BOOST_AUTO_TEST_CASE( pq_signed_transaction_fits_within_pq_cap )
+{
+   // A full PQ-signed transaction (several ML-DSA-87 signatures, 4,627 B each)
+   // must fit within the PQ-appropriate default cap of 1 MiB (config.hpp).
+   graphene::protocol::signed_transaction trx;
+   for( int i = 0; i < 4; ++i )
+   {
+      graphene::protocol::pq_signature_type sig;
+      sig._tag = 0; // ML-DSA-87
+      sig._key_ref = fc::sha256::hash( "k" );
+      sig._sig.assign( 4627, 0x42 );
+      trx.pq_signatures.value.emplace_back( sig );
+   }
+   fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+   auto packed = fc::raw::pack( trx );
+   BOOST_CHECK_LE( packed.size(), (size_t)(1u << 20) );
+}
+
+BOOST_AUTO_TEST_CASE( pq_signed_transaction_exceeds_legacy_cap )
+{
+   // The legacy 2048-byte cap cannot carry even a small PQ-signed transaction,
+   // which is why the default was raised to 1 MiB.
+   graphene::protocol::signed_transaction trx;
+   for( int i = 0; i < 4; ++i )
+   {
+      graphene::protocol::pq_signature_type sig;
+      sig._tag = 0; // ML-DSA-87
+      sig._key_ref = fc::sha256::hash( "k" );
+      sig._sig.assign( 4627, 0x42 );
+      trx.pq_signatures.value.emplace_back( sig );
+   }
+   fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
+   auto packed = fc::raw::pack( trx );
+   BOOST_CHECK_GT( packed.size(), (size_t)2048 );
+}
+
 BOOST_AUTO_TEST_SUITE_END()
