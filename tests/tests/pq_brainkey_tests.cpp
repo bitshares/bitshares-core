@@ -35,7 +35,7 @@ std::vector<char> derive_seed( const std::string& role, size_t len )
    std::vector<char> chain = from_hex_vec(
       "4018d7844c78f6a6c41c6a552b898022310fc5dec06da467ee7905a8dad512c8" );
    std::vector<char> mldsa_seed, mlkem_seed;
-   fc::derive_pq_keys_from_brainkey( bk, chain, 0, role, mldsa_seed, mlkem_seed );
+   fc::derive_pq_keys_from_brainkey( bk, chain, 0, role, {}, mldsa_seed, mlkem_seed );
    return len == 32 ? mldsa_seed : mlkem_seed;
 }
 
@@ -96,8 +96,8 @@ BOOST_AUTO_TEST_CASE( bsip138_account_index_changes_keys )
    std::vector<char> chain = from_hex_vec(
       "4018d7844c78f6a6c41c6a552b898022310fc5dec06da467ee7905a8dad512c8" );
    std::vector<char> s0a, s0b, s1a, s1b;
-   fc::derive_pq_keys_from_brainkey( bk, chain, 0, "owner", s0a, s0b );
-   fc::derive_pq_keys_from_brainkey( bk, chain, 1, "owner", s1a, s1b );
+   fc::derive_pq_keys_from_brainkey( bk, chain, 0, "owner", {}, s0a, s0b );
+   fc::derive_pq_keys_from_brainkey( bk, chain, 1, "owner", {}, s1a, s1b );
    BOOST_CHECK_NE( fc::to_hex( s0a ), fc::to_hex( s1a ) );
    BOOST_CHECK_NE( fc::to_hex( s0b ), fc::to_hex( s1b ) );
 }

@@ -533,7 +533,7 @@ BOOST_AUTO_TEST_CASE( memo_data_legacy_bytes_match_upstream )
    md.from = fc::ecc::public_key_data( fc::ecc::public_key_data( fc::ecc::public_key() ) );
    md.to = fc::ecc::public_key_data( fc::ecc::public_key_data( fc::ecc::public_key() ) );
    md.nonce = 12345;
-   md.message = { 0xde, 0xad, 0xbe, 0xef };
+   md.message = { static_cast<char>(0xde), static_cast<char>(0xad), static_cast<char>(0xbe), static_cast<char>(0xef) };
 
    auto packed = fc::raw::pack( md );
 

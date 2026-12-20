@@ -38,7 +38,7 @@ static fc::mlkem_encapsulation_key make_test_kek( const std::string& seed )
    fc::sha256 seed_hash = fc::sha256::hash( seed );
    std::array<unsigned char, 32> seed_arr;
    std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
-   return fc::mlkem1024_keypair( seed_arr ).first;
+   return fc::mlkem1024_keypair_from_seed( seed_arr ).first;
 }
 
 static fc::mlkem_decapsulation_key make_test_dek( const std::string& seed )
@@ -46,7 +46,7 @@ static fc::mlkem_decapsulation_key make_test_dek( const std::string& seed )
    fc::sha256 seed_hash = fc::sha256::hash( seed );
    std::array<unsigned char, 32> seed_arr;
    std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
-   return fc::mlkem1024_keypair( seed_arr ).second;
+   return fc::mlkem1024_keypair_from_seed( seed_arr ).second;
 }
 
 static fc::mldsa87_private_key make_test_signing_key( const std::string& seed )
