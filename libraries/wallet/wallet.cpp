@@ -194,8 +194,9 @@ namespace graphene { namespace wallet {
       for( const char* role : { "owner", "active", "memo" } )
       {
          std::vector<char> mldsa_seed, mlkem_seed;
+         std::vector<char> extra_entropy; // no independent entropy by default
          fc::derive_pq_keys_from_brainkey( brainkey_bytes, chain_bytes, account_index, role,
-                                           mldsa_seed, mlkem_seed );
+                                           extra_entropy, mldsa_seed, mlkem_seed );
          FC_ASSERT( mldsa_seed.size() == 32 && mlkem_seed.size() == 64,
                     "brainkey PQ derivation returned unexpected seed sizes" );
 
