@@ -467,6 +467,13 @@ object_id_type proposal_create_evaluator::do_apply( const proposal_create_operat
    const proposal_object& proposal = d.create<proposal_object>( [&o, this, chain_time](proposal_object& proposal) {
       _proposed_trx.expiration = o.expiration_time;
       proposal.proposed_transaction = _proposed_trx;
+      // Copy PQ signatures from the operation to the proposed transaction
+      // (BTS-PQ-1 / AR9-005). Without this, PQ signatures submitted with a
+      // proposal are silently dropped and PQ-keyed authorities brick proposal execution.
+      if( o.pq_signatures.value )
+      {
+          proposal.proposed_transaction.pq_signatures.value = *o.pq_signatures.value;
+      }
       proposal.expiration_time = o.expiration_time;
       proposal.proposer = o.fee_paying_account;
       if( o.review_period_seconds )
