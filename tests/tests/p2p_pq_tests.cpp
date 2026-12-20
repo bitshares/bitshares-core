@@ -20,6 +20,7 @@
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/hybrid.hpp>
+#include <fc/crypto/hmac.hpp>
 #include <fc/crypto/sha256.hpp>
 
 #include <array>
@@ -36,7 +37,7 @@ using namespace graphene::protocol;
 static fc::mlkem_encapsulation_key make_test_kek( const std::string& seed )
 {
    fc::sha256 seed_hash = fc::sha256::hash( seed );
-   std::array<unsigned char, 32> seed_arr;
+   std::array<unsigned char, 64> seed_arr{};
    std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
    return fc::mlkem1024_keypair_from_seed( seed_arr ).first;
 }
@@ -44,7 +45,7 @@ static fc::mlkem_encapsulation_key make_test_kek( const std::string& seed )
 static fc::mlkem_decapsulation_key make_test_dek( const std::string& seed )
 {
    fc::sha256 seed_hash = fc::sha256::hash( seed );
-   std::array<unsigned char, 32> seed_arr;
+   std::array<unsigned char, 64> seed_arr{};
    std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
    return fc::mlkem1024_keypair_from_seed( seed_arr ).second;
 }
@@ -64,9 +65,9 @@ BOOST_AUTO_TEST_CASE( tampered_hello_ek_is_rejected )
 {
    // Create initiator and responder PQ keys
    auto initiator_ek = make_test_kek( "initiator-ek-seed" );
-   auto initiator_dk = make_test_kek( "initiator-dk-seed" );
+   auto initiator_dk = make_test_dek( "initiator-dk-seed" );
    auto responder_ek = make_test_kek( "responder-ek-seed" );
-   auto responder_dk = make_test_kek( "responder-dk-seed" );
+   auto responder_dk = make_test_dek( "responder-dk-seed" );
    auto responder_sk = make_test_signing_key( "responder-signing-seed" );
 
    // Build a hello message with tampered PQ memo key
@@ -83,11 +84,14 @@ BOOST_AUTO_TEST_CASE( tampered_hello_ek_is_rejected )
    hello.node_public_key = node_id;
    hello.chain_id = fc::sha256();
 
-   // Tampered PQ memo key (wrong bytes)
-   hello.user_data["pq_memo_key"] = "BTSKEM" + std::string( 64, '\x00' );
-   hello.user_data["pq_identity_key"] = fc::to_base58(
+   // Build a new user_data with PQ fields
+   std::string tampered_memo_key = "BTSKEM" + std::string( 64, '\x00' );
+   fc::mutable_variant_object mvo;
+   mvo( "pq_memo_key", tampered_memo_key );
+   mvo( "pq_identity_key", fc::to_base58(
       std::vector<char>( responder_sk.public_key().data().begin(),
-                         responder_sk.public_key().data().end() ) );
+                         responder_sk.public_key().data().end() ) ) );
+   hello.user_data = mvo;
 
    // Verify that tampered EK fails decapsulation
    BOOST_CHECK_THROW(
@@ -134,9 +138,9 @@ BOOST_AUTO_TEST_CASE( pq_session_key_derivation_matches_both_peers )
 {
    // Create initiator and responder keys
    auto initiator_ek = make_test_kek( "initiator-ek-seed" );
-   auto initiator_dk = make_test_kek( "initiator-dk-seed" );
+   auto initiator_dk = make_test_dek( "initiator-dk-seed" );
    auto responder_ek = make_test_kek( "responder-ek-seed" );
-   auto responder_dk = make_test_kek( "responder-dk-seed" );
+   auto responder_dk = make_test_dek( "responder-dk-seed" );
 
    // Generate classical ECDH shared secret (both peers derive the same)
    fc::ecc::private_key initiator_classical_sk = fc::ecc::private_key::generate();
@@ -151,12 +155,14 @@ BOOST_AUTO_TEST_CASE( pq_session_key_derivation_matches_both_peers )
    // Initiator encapsulates to responder's EK
    auto initiator_encap = fc::mlkem1024_encaps( responder_ek );
    // Responder decapsulates initiator's CT
-   auto ss_r2i = fc::mlkem1024_decaps( responder_dk, initiator_encap.ciphertext );
+   auto ss_r2i_arr = fc::mlkem1024_decaps( responder_dk, initiator_encap.ciphertext );
+   std::vector<char> ss_r2i( ss_r2i_arr.data(), ss_r2i_arr.data() + ss_r2i_arr.size() );
 
    // Responder encapsulates to initiator's EK
    auto responder_encap = fc::mlkem1024_encaps( initiator_ek );
    // Initiator decapsulates responder's CT
-   auto ss_i2r = fc::mlkem1024_decaps( initiator_dk, responder_encap.ciphertext );
+   auto ss_i2r_arr = fc::mlkem1024_decaps( initiator_dk, responder_encap.ciphertext );
+   std::vector<char> ss_i2r( ss_i2r_arr.data(), ss_i2r_arr.data() + ss_i2r_arr.size() );
 
    // Both peers combine secrets via HKDF-SHA384
    fc::sha512 classical_secret = initiator_shared_secret; // Same on both sides
@@ -202,14 +208,17 @@ BOOST_AUTO_TEST_CASE( pq_key_confirmation_hmac_verification )
    fc::sha384 transcript_hash = fc::sha384::hash( "test-transcript" );
    std::vector<char> confirm_payload;
    confirm_payload.insert( confirm_payload.end(), "initiator", "initiator" + 9 );
-   confirm_payload.insert( confirm_payload.end(),
-                           transcript_hash.data(), transcript_hash.data() + 48 );
+   std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
+   confirm_payload.insert( confirm_payload.end(), transcript_vec.begin(), transcript_vec.end() );
 
    // Compute HMAC
-   fc::hmac<fc::sha256> hmac;
-   std::vector<char> expected_confirmation = hmac.digest(
+   fc::hmac_sha256 hmac;
+   fc::sha256 expected_confirmation_sha = hmac.digest(
       reinterpret_cast<const char*>( initiator_confirm_key.data() ), 32,
       confirm_payload.data(), confirm_payload.size() );
+   std::vector<char> expected_confirmation(
+      expected_confirmation_sha.data(),
+      expected_confirmation_sha.data() + expected_confirmation_sha.data_size() );
 
    // Verify that the HMAC matches
    BOOST_CHECK_EQUAL( expected_confirmation.size(), 32 );
@@ -217,9 +226,12 @@ BOOST_AUTO_TEST_CASE( pq_key_confirmation_hmac_verification )
    // Verify with a different key (should fail)
    std::array<unsigned char, 32> wrong_key{};
    std::memset( wrong_key.data(), 0x00, 32 );
-   std::vector<char> wrong_confirmation = hmac.digest(
+   fc::sha256 wrong_confirmation_sha = hmac.digest(
       reinterpret_cast<const char*>( wrong_key.data() ), 32,
       confirm_payload.data(), confirm_payload.size() );
+   std::vector<char> wrong_confirmation(
+      wrong_confirmation_sha.data(),
+      wrong_confirmation_sha.data() + wrong_confirmation_sha.data_size() );
 
    BOOST_CHECK( expected_confirmation != wrong_confirmation );
 }
@@ -258,9 +270,11 @@ BOOST_AUTO_TEST_CASE( pq_key_confirmation_message_round_trip )
    msg.confirmation = confirmation_data;
 
    // Pack and unpack
-   fc::datastream< std::vector<char> > ds;
+   std::vector<char> packed_buffer( fc::raw::pack_size( msg ) );
+   fc::datastream< char* > ds( packed_buffer.data(), packed_buffer.size() );
    fc::raw::pack( ds, msg );
-   std::vector<char> packed = ds.data();
+   packed_buffer.resize( ds.tellp() );
+   std::vector<char> packed = packed_buffer;
 
    fc::datastream< const char* > ds2( packed.data(), packed.size() );
    pq_key_confirmation_message unpacked;
