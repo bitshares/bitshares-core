@@ -4010,7 +4010,31 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       // (it's possible that we request an item during normal operation and then get kicked into sync
       // mode before we receive and process the item.  In that case, we should process the item as a normal
       // item to avoid confusing the sync code)
-      graphene::net::block_message block_message_to_process(message_to_process.as<graphene::net::block_message>());
+      // BTS-PQ-1 / FIXME-ses_d8e29e78-20261214-164500:
+      // Attempt legacy unpack first, validate block.id() == block_id, and retry
+      // under current format on mismatch. This handles chains activated via time
+      // floor or emergency sunset where pq_activation_height may be 0.
+      graphene::net::block_message block_message_to_process;
+      {
+         // Try legacy format first
+         fc::raw::scoped_pq_format fmt( fc::raw::pq_format::legacy );
+         block_message_to_process = message_to_process.as<graphene::net::block_message>();
+         // Validate block.id() matches block_id (both should agree when format is correct)
+         if( block_message_to_process.block.id() != block_message_to_process.block_id )
+         {
+            // Legacy unpack failed or block was serialized in current format;
+            // retry under current format.
+            fc::raw::scoped_pq_format fmt_cur( fc::raw::pq_format::current );
+            block_message_to_process = message_to_process.as<graphene::net::block_message>();
+            if( block_message_to_process.block.id() != block_message_to_process.block_id )
+            {
+               FC_THROW_EXCEPTION( fc::exception,
+                  "Block ID mismatch: block.id() ${actual} != block_id ${expected}",
+                  ("actual", block_message_to_process.block.id())
+                  ("expected", block_message_to_process.block_id) );
+            }
+         }
+      }
       auto item_iter = originating_peer->items_requested_from_peer.find(
                              item_id(graphene::net::block_message_type, message_hash));
       if (item_iter != originating_peer->items_requested_from_peer.end())
