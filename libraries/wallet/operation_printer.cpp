@@ -403,9 +403,9 @@ std::string operation_printer::operator()(const graphene::protocol::recovery_com
    out << "Recovery commitment for account '" << account.name << "'";
    out << " commitment: " << op.commitment.str();
    if( op.recovery_key )
-      out << " recovery key: " << op.recovery_key->to_string();
+      out << " recovery key: " << fc::to_base58( reinterpret_cast<const char*>( op.recovery_key->_key.data() ), op.recovery_key->_key.size() );
    out << " " << op.guardian_approvals.size() << " guardian approval(s)";
-   out << " expires " << op.expiration;
+   out << " expires " << op.expiration.to_iso_string();
    print_fee( op.fee );
    print_result();
    return "";
