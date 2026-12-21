@@ -252,6 +252,19 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
          updated.extensions.value.pq_activation_block_num =
             p.parameters.extensions.value.pq_activation_block_num;
 
+      // When PQ serialization is being activated for the first time via
+      // governance, record the activation block height so that
+      // serialization_format_for_block() can correctly serve historical
+      // blocks in their original format. Without this, blocks produced
+      // between governance activation and the maintenance stamp would be
+      // served in the wrong wire format.
+      if( !current_params.get_pq_serialization_active() &&
+          updated.extensions.value.pq_serialization_active.valid() &&
+          *updated.extensions.value.pq_serialization_active )
+      {
+         updated.extensions.value.pq_activation_block_num = d.head_block_num() + 1;
+      }
+
       // R4-PM-07: Record the chain time when disable_confidential is first voted in.
       // The BSIP-141 exit window is computed from this recorded vote time (+ pq_exit_window_seconds),
       // not from the compile-time hardfork constant.
