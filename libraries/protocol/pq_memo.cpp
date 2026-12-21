@@ -75,10 +75,11 @@ std::array<unsigned char, 32> derive_memo_key( const std::vector<char>& classica
 //------------------------------------------------------------------------------
 std::vector<char> pq_memo_envelope::serialize() const
 {
-   // Hybrid format: version || sender_ek || kem_ct || sender_classical_pub || nonce || aead_ct
-   // Pure PQ format: version || sender_ek || kem_ct || nonce || aead_ct (sender_classical_pub is 33 zero bytes)
+   // Hybrid format: version || sender_ek || kem_ct || sender_classical_pub || nonce || aead_ct || sender_key_id || recipient_key_id
+   // Pure PQ format: version || sender_ek || kem_ct || nonce || aead_ct || sender_key_id || recipient_key_id
    constexpr size_t CLASSICAL_PUB_LEN = 33;
-   size_t reserve_size = 1 + sender_ek.size() + kem_ct.size() + CLASSICAL_PUB_LEN + NONCE_LEN + aead_ct.size();
+   constexpr size_t KEY_ID_LEN = 32;
+   size_t reserve_size = 1 + sender_ek.size() + kem_ct.size() + CLASSICAL_PUB_LEN + NONCE_LEN + aead_ct.size() + 2 * KEY_ID_LEN;
    std::vector<char> out;
    out.reserve( reserve_size );
    out.push_back( static_cast<char>( version_byte ) );
@@ -87,13 +88,16 @@ std::vector<char> pq_memo_envelope::serialize() const
    out.insert( out.end(), sender_classical_pub.begin(), sender_classical_pub.end() );
    out.insert( out.end(), nonce.begin(), nonce.end() );
    out.insert( out.end(), aead_ct.begin(), aead_ct.end() );
+   out.insert( out.end(), sender_key_id.data(), sender_key_id.data() + KEY_ID_LEN );
+   out.insert( out.end(), recipient_key_id.data(), recipient_key_id.data() + KEY_ID_LEN );
    return out;
 }
 
 pq_memo_envelope pq_memo_envelope::parse( const std::vector<char>& payload )
 {
    constexpr size_t CLASSICAL_PUB_LEN = 33;
-   const size_t minimum = 1 + SENDER_EK_LEN + KEM_CT_LEN + CLASSICAL_PUB_LEN + NONCE_LEN + TAG_LEN;
+   constexpr size_t KEY_ID_LEN = 32;
+   const size_t minimum = 1 + SENDER_EK_LEN + KEM_CT_LEN + CLASSICAL_PUB_LEN + NONCE_LEN + TAG_LEN + 2 * KEY_ID_LEN;
    if( payload.size() < minimum )
       FC_THROW_EXCEPTION( fc::exception, "pq_memo: payload too short" );
 
@@ -111,7 +115,11 @@ pq_memo_envelope pq_memo_envelope::parse( const std::vector<char>& payload )
    pos += CLASSICAL_PUB_LEN;
    std::memcpy( env.nonce.data(), payload.data() + pos, NONCE_LEN );
    pos += NONCE_LEN;
-   env.aead_ct.assign( payload.begin() + pos, payload.end() );
+   env.aead_ct.assign( payload.begin() + pos, payload.end() - 2 * KEY_ID_LEN );
+   pos = payload.size() - 2 * KEY_ID_LEN;
+   std::memcpy( env.sender_key_id.data(), payload.data() + pos, KEY_ID_LEN );
+   pos += KEY_ID_LEN;
+   std::memcpy( env.recipient_key_id.data(), payload.data() + pos, KEY_ID_LEN );
    return env;
 }
 
@@ -192,6 +200,25 @@ pq_memo_envelope pq_memo_encrypt(
    std::memcpy( env.nonce.data(), box.nonce.data(), NONCE_LEN );
    env.aead_ct = std::move( box.ciphertext );
    env.aead_ct.insert( env.aead_ct.end(), box.tag.begin(), box.tag.end() );
+
+   // MEM-01: Compute key_ids per A3 4.2: SHA-384(tag || data)[:32], tag 0 = ML-KEM-1024 EK
+   {
+      std::vector<char> buf;
+      buf.reserve( 1 + recipient_ek.data().size() );
+      buf.push_back( 0 ); // tag 0: ML-KEM-1024 EK
+      buf.insert( buf.end(), recipient_ek.data().begin(), recipient_ek.data().end() );
+      fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
+      std::memcpy( env.recipient_key_id.data(), h.data(), 32 );
+   }
+   {
+      std::vector<char> buf;
+      buf.reserve( 1 + sender_ek.size() );
+      buf.push_back( 0 ); // tag 0: ML-KEM-1024 EK
+      buf.insert( buf.end(), sender_ek.begin(), sender_ek.end() );
+      fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
+      std::memcpy( env.sender_key_id.data(), h.data(), 32 );
+   }
+
    return env;
 }
 

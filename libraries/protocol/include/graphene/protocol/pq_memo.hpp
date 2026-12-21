@@ -37,6 +37,8 @@ struct pq_memo_envelope
    std::vector<char> sender_classical_pub; // ephemeral secp256k1 classical PK (33 B), hybrid only
    std::array<unsigned char, 12> nonce;  // AES-256-GCM nonce
    std::vector<char> aead_ct;            // ciphertext + 16-byte tag
+   fc::sha256 sender_key_id;             // SHA-384(tag||data)[:32] of sender's PQ key (A3 4.2)
+   fc::sha256 recipient_key_id;          // SHA-384(tag||data)[:32] of recipient's PQ key (A3 4.2)
 
    pq_memo_envelope() = default;
 
@@ -55,7 +57,9 @@ struct pq_memo_envelope
              kem_ct == o.kem_ct &&
              sender_classical_pub == o.sender_classical_pub &&
              nonce == o.nonce &&
-             aead_ct == o.aead_ct;
+             aead_ct == o.aead_ct &&
+             sender_key_id == o.sender_key_id &&
+             recipient_key_id == o.recipient_key_id;
    }
    bool operator!=( const pq_memo_envelope& o ) const { return !(*this == o); }
 };

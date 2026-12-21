@@ -49,11 +49,13 @@ BOOST_AUTO_TEST_CASE( canonical_payload_layout )
 
    auto payload = env.serialize();
 
-   // 1 version + 1568 sender ek + 1568 kem ct + 33 sender_classical_pub + 12 nonce + ct||tag
+   // 1 version + 1568 sender ek + 1568 kem ct + 33 sender_classical_pub +
+   // 12 nonce + ct||tag + 32 sender_key_id + 32 recipient_key_id (MEM-01)
    BOOST_CHECK_EQUAL( payload[0], static_cast<char>( 1 ) );
    BOOST_CHECK_EQUAL( payload.size(),
                       1 + fc::ML_KEM_1024_ENCAP_KEY_SIZE +
-                      fc::ML_KEM_1024_CIPHERTEXT_SIZE + 33 + 12 + env.aead_ct.size() );
+                      fc::ML_KEM_1024_CIPHERTEXT_SIZE + 33 + 12 +
+                      env.aead_ct.size() + 32 + 32 );
 
    auto parsed = pq_memo_envelope::parse( payload );
    BOOST_CHECK( parsed == env );
