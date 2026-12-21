@@ -92,19 +92,27 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
 {
-   const uint32_t activation = get_global_properties().pq_activation_height;
-   if( activation != 0 )
+   const uint32_t activation_height = get_global_properties().pq_activation_height;
+   // Use the governance-recorded activation height if available (set at maintenance
+   // after PQ serialization is promoted).
+   if( activation_height != 0 )
    {
-      return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+      return block_num >= activation_height ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
    }
-   // activation == 0: PQ serialization may be active via time floor or emergency
-   // sunset. pq_activation_height is only set by governance activation
-   // (db_maint.cpp), not by time-floor activation. When PQ is active via time
-   // floor, approximate the activation block from head_block_time() and the
-   // PQ fork time so historical blocks are served in their original format.
+   // Fall back to pq_activation_block_num from chain parameters if set by
+   // committee proposal before maintenance stamps pq_activation_height.
+   const uint32_t activation_block_num = get_global_properties().parameters.get_pq_activation_block_num();
+   if( activation_block_num != 0 )
+   {
+      return block_num >= activation_block_num ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+   }
+   // activation == 0 and no block_num recorded: PQ serialization may be active
+   // via time floor or emergency sunset. Approximate the activation block from
+   // head_block_time() and the PQ fork time so historical blocks are served in
+   // their original format.
    if( is_pq_serialization_active() )
    {
-      const uint32_t fork_time = HARDFORK_BTS_PQ_1_TIME;
+      const uint32_t fork_time = HARDFORK_BTS_PQ_1_TIME.sec_since_epoch();
       const uint32_t head_time = head_block_time().sec_since_epoch();
       if( head_time >= fork_time )
       {
@@ -119,7 +127,8 @@ fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num 
       }
       return fc::raw::pq_format::legacy;
    }
-   return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+   // activation == 0 and PQ serialization not active: serve everything as legacy
+   return fc::raw::pq_format::legacy;
 }
 
 optional<signed_block> database::fetch_block_for_serving( const block_id_type& id )const

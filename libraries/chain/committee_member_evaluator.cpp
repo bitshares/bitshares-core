@@ -258,7 +258,7 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
       // blocks in their original format. Without this, blocks produced
       // between governance activation and the maintenance stamp would be
       // served in the wrong wire format.
-      if( !current_params.get_pq_serialization_active() &&
+      if( !p.parameters.get_pq_serialization_active() &&
           updated.extensions.value.pq_serialization_active.valid() &&
           *updated.extensions.value.pq_serialization_active )
       {
