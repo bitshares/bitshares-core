@@ -696,6 +696,12 @@ void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitmen
                  ("g", o.guardian_approvals.size())("r", required) );
    }
 
+   // BLOCKER-5: recovery_commitment_operation is Fork 2 scope. In Fork 1 it is
+   // reserved-but-rejected: no fee-taking no-op consensus op is shipped.
+   FC_THROW_EXCEPTION( fc::exception,
+      "recovery_commitment_operation is not implemented until Fork 2; "
+      "tag 80 is reserved and rejected in BTS-PQ-1" );
+
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to evaluate recovery commitment for '${a}'", ("a",o.account) ) }
 
