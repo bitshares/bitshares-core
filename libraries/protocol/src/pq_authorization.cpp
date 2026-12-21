@@ -9,10 +9,10 @@ FC_IMPLEMENT_DERIVED_EXCEPTION(
    pq_signature_count_exceeded, pq_signature_store_exception, 4050004,
    "PQ signature store count cap exceeded" )
 FC_IMPLEMENT_DERIVED_EXCEPTION(
-   pq_signature_duplicate_key_ref, pq_signature_store_exception, 4050002,
+   pq_duplicate_key_reference, pq_signature_store_exception, 4050002,
    "Duplicate PQ key reference in signature store" )
 FC_IMPLEMENT_DERIVED_EXCEPTION(
-   pq_signature_byte_budget_exceeded, pq_signature_store_exception, 4050005,
+   pq_signature_budget_exceeded, pq_signature_store_exception, 4050005,
    "PQ signature store byte budget exceeded" )
 FC_IMPLEMENT_DERIVED_EXCEPTION(
    pq_signature_invalid_tag, pq_signature_store_exception, 4050003,
@@ -101,7 +101,7 @@ void pq_signature_store::add( const pq_signature_type& sig )
 
    // Duplicate key_ref check.
    if ( _key_refs.find( sig.key_ref() ) != _key_refs.end() )
-      FC_THROW_EXCEPTION( pq_signature_duplicate_key_ref,
+      FC_THROW_EXCEPTION( pq_duplicate_key_reference,
                           "Duplicate PQ key reference in signature store" );
 
    // Count cap check.
@@ -114,7 +114,7 @@ void pq_signature_store::add( const pq_signature_type& sig )
    // An explicit non-zero budget limits total PQ signature bytes.
    uint64_t sig_bytes = 1 + 32 + sig.sig().size();  // tag + key_ref + sig
    if ( _max_bytes != 0 && _total_bytes + sig_bytes > _max_bytes )
-      FC_THROW_EXCEPTION( pq_signature_byte_budget_exceeded,
+      FC_THROW_EXCEPTION( pq_signature_budget_exceeded,
                           "PQ signature store byte budget ${b} exceeded", ("b", _max_bytes) );
 
    // All checks passed; add the signature.

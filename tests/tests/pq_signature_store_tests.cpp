@@ -115,7 +115,7 @@ BOOST_AUTO_TEST_CASE( duplicate_key_ref_rejected )
 {
    pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x05, 4627 ) );
-   expect_sig_exception<pq_signature_duplicate_key_ref>( [&]{ store.add( make_sig( 0, 0x05, 4627 ) ); } );
+   expect_sig_exception<pq_duplicate_key_reference>( [&]{ store.add( make_sig( 0, 0x05, 4627 ) ); } );
    BOOST_CHECK_EQUAL( store.size(), 1u );
 }
 
@@ -124,7 +124,7 @@ BOOST_AUTO_TEST_CASE( duplicate_key_ref_is_tag_independent )
    // Reuse a key_ref across two different accepted tags: tag 0 then tag 2.
    pq_signature_store store( 10000, 1000000 );
    store.add( make_sig( 0, 0x71, 4627 ) );
-   expect_sig_exception<pq_signature_duplicate_key_ref>(
+   expect_sig_exception<pq_duplicate_key_reference>(
       [&]{ store.add( make_sig( 2, 0x71, 7856, 0x03 ) ); } );
    BOOST_CHECK_EQUAL( store.size(), 1u );
 }

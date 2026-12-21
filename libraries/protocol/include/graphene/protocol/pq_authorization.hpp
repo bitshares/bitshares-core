@@ -31,13 +31,13 @@ FC_DECLARE_DERIVED_EXCEPTION(
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_size_mismatch, pq_signature_store_exception, 4050001 )
 FC_DECLARE_DERIVED_EXCEPTION(
-   pq_signature_duplicate_key_ref, pq_signature_store_exception, 4050002 )
+   pq_duplicate_key_reference, pq_signature_store_exception, 4050002 )
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_invalid_tag, pq_signature_store_exception, 4050003 )
 FC_DECLARE_DERIVED_EXCEPTION(
    pq_signature_count_exceeded, pq_signature_store_exception, 4050004 )
 FC_DECLARE_DERIVED_EXCEPTION(
-   pq_signature_byte_budget_exceeded, pq_signature_store_exception, 4050005 )
+   pq_signature_budget_exceeded, pq_signature_store_exception, 4050005 )
 
 } } // graphene::protocol
 

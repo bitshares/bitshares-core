@@ -12,10 +12,10 @@
 using graphene::protocol::pq_signature_store;
 using graphene::protocol::pq_signature_type;
 using graphene::protocol::pq_signature_size_mismatch;
-using graphene::protocol::pq_signature_duplicate_key_ref;
+using graphene::protocol::pq_duplicate_key_reference;
 using graphene::protocol::pq_signature_invalid_tag;
 using graphene::protocol::pq_signature_count_exceeded;
-using graphene::protocol::pq_signature_byte_budget_exceeded;
+using graphene::protocol::pq_signature_budget_exceeded;
 
 //------------------------------------------------------------------------------
 // Task 2.2: PQ Signature Store with Cheap Rejection
@@ -52,7 +52,7 @@ BOOST_AUTO_TEST_CASE( duplicate_key_ref_rejected )
    pq_signature_type s2( 0, key_ref, sig2 );
 
    store.add( s1 );
-   BOOST_CHECK_THROW( store.add( s2 ), pq_signature_duplicate_key_ref );
+   BOOST_CHECK_THROW( store.add( s2 ), pq_duplicate_key_reference );
 }
 
 // 10000_sigs_rejected_cheaply: exceeding the count cap must be rejected
@@ -100,7 +100,7 @@ BOOST_AUTO_TEST_CASE( byte_budget_exceeded )
    fc::sha256 key_ref3 = fc::sha256::hash( "budget-key-3" );
    BOOST_CHECK_THROW(
       store.add( pq_signature_type( 0, key_ref3, sig_data ) ),
-      pq_signature_byte_budget_exceeded );
+      pq_signature_budget_exceeded );
 }
 
 // invalid_tag_rejected: unknown tag must be rejected.
