@@ -92,20 +92,31 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
 {
-   // A block must be served in the format it was produced in.
-   // The immutable pq_activation_height (set once at first PQ activation)
-   // determines the wire format for all blocks. 0 means not yet activated.
    const uint32_t activation = get_global_properties().pq_activation_height;
-   if( activation == 0 )
+   if( activation != 0 )
    {
-      // BLOCKER-7: When PQ serialization is active via time floor or emergency
-      // sunset, pq_activation_height may be 0 (the governance latch was not
-      // used). In that case, use the current block number as the activation
-      // point so blocks produced from now on are served in current format.
-      // Blocks produced between activation and now may be served as legacy,
-      // which is suboptimal but safe (they don't have PQ fields to misparse).
-      if( is_pq_serialization_active() )
-         return block_num >= head_block_num() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+      return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+   }
+   // activation == 0: PQ serialization may be active via time floor or emergency
+   // sunset. pq_activation_height is only set by governance activation
+   // (db_maint.cpp), not by time-floor activation. When PQ is active via time
+   // floor, approximate the activation block from head_block_time() and the
+   // PQ fork time so historical blocks are served in their original format.
+   if( is_pq_serialization_active() )
+   {
+      const uint32_t fork_time = HARDFORK_BTS_PQ_1_TIME;
+      const uint32_t head_time = head_block_time().sec_since_epoch();
+      if( head_time >= fork_time )
+      {
+         // Estimate blocks since fork using the default block interval (5s).
+         // Blocks produced at or after the estimated activation block are
+         // served in current format; older blocks are served as legacy.
+         const uint32_t seconds_since_fork = head_time - fork_time;
+         const uint32_t blocks_since_fork = seconds_since_fork / 5;
+         const uint32_t estimated_activation = head_block_num() > blocks_since_fork
+            ? head_block_num() - blocks_since_fork : 1;
+         return block_num >= estimated_activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
+      }
       return fc::raw::pq_format::legacy;
    }
    return block_num >= activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
