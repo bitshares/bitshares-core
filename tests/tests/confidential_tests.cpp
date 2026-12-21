@@ -126,6 +126,14 @@ BOOST_AUTO_TEST_CASE( confidential_test )
 
    BOOST_REQUIRE_EQUAL( get_balance( nathan, core ), 750-300-10-10 );
 
+   // Regression for public issue #2882: a blind transfer to a non-existent
+   // account must be rejected during evaluation, not create orphan balances.
+   BOOST_TEST_MESSAGE( "Attempting blind transfer to a non-existent account" );
+   from_blind.to = account_id_type( 999999 );
+   trx.operations = {from_blind};
+   trx.clear_signatures();
+   BOOST_REQUIRE_THROW( PUSH_TX(db, trx), fc::exception );
+
 } FC_LOG_AND_RETHROW() }
 
 

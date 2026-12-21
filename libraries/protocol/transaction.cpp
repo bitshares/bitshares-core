@@ -165,7 +165,12 @@ struct sign_state
                return false;
             }
          }
-         return provided_signatures[itr->second] = true;
+         // Neither a provided signature nor an available key matched this
+         // address. The old fall-through dereferenced the end iterator and
+         // evaluated to true, granting address_auths weight without a
+         // signature (public issue #2881). Historical replay compatibility
+         // must be verified separately; the safe behavior is to reject.
+         return false;
       }
 
       bool check_authority( account_id_type id )

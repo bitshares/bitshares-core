@@ -80,7 +80,8 @@ void transfer_to_blind_evaluator::pay_fee()
 void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blind_operation& o )
 { try {
    const auto& d = db();
-   o.fee.asset_id(d);  // verify fee is a legit asset 
+   o.fee.asset_id(d);  // verify fee is a legit asset
+   o.to(d);            // public issue #2882: reject a non-existent destination
    const auto& bbi = d.get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
    for( const auto& in : o.inputs )
