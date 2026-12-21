@@ -512,6 +512,9 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
          FC_ASSERT( address_weight_sum == key_weight_sum, "address_keys weights must match address_auths weights" );
       }
       FC_ASSERT( !o.owner->is_impossible(), "Owner authority threshold impossible to reach" );
+      // BLOCKER-6: verify weights/thresholds against CURRENT state, not just new authority
+      FC_ASSERT( o.owner->weight_threshold == acnt->owner.weight_threshold,
+                 "Owner weight threshold must match current state" );
    }
    if( o.active )
    {
@@ -530,6 +533,9 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
          FC_ASSERT( address_weight_sum == key_weight_sum, "address_keys weights must match address_auths weights" );
       }
       FC_ASSERT( !o.active->is_impossible(), "Active authority threshold impossible to reach" );
+      // BLOCKER-6: verify weights/thresholds against CURRENT state, not just new authority
+      FC_ASSERT( o.active->weight_threshold == acnt->active.weight_threshold,
+                 "Active weight threshold must match current state" );
    }
    if( o.new_memo_key )
    {
@@ -572,6 +578,7 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          if( o.migrate_address_auths )
          {
             new_owner.address_auths.clear();
+            new_owner.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
             for( const auto& k : o.address_keys )
                new_owner.pq_key_auths.value[k.first] = k.second;
          }
@@ -583,6 +590,7 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          if( o.migrate_address_auths )
          {
             new_active.address_auths.clear();
+            new_active.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
             for( const auto& k : o.address_keys )
                new_active.pq_key_auths.value[k.first] = k.second;
          }
