@@ -91,10 +91,11 @@ BOOST_AUTO_TEST_CASE( account_migrate_pq_with_address_keys )
       op.new_memo_key = kem_key;
       op.migrate_address_auths = true;
 
-      // Add address keys with weights (address_keys uses classical public_key_type)
-      fc::ecc::private_key addr_sk = fixture.generate_private_key( "migration_addr" );
-      fc::ecc::public_key addr_pk = addr_sk.get_public_key();
-      op.address_keys.push_back( std::make_pair( addr_pk, weight_type(50) ) );
+      // Add address keys with weights (address_keys uses pq_public_key_type)
+      fc::mldsa87_private_key addr_sk = fc::mldsa87_private_key::generate();
+      fc::mldsa87_public_key addr_pk = addr_sk.public_key();
+      pq_public_key_type addr_pq_key( 0, std::vector<char>( addr_pk.data() ) );
+      op.address_keys.push_back( std::make_pair( addr_pq_key, weight_type(50) ) );
 
       auto unpacked = roundtrip_op( op );
 

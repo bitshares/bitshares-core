@@ -257,8 +257,10 @@ namespace graphene { namespace protocol {
       bool migrate_address_auths = false;
 
       /// Replacement public keys (with preserved weights) that replace
-      /// address_auths when migrate_address_auths is true.
-      std::vector< std::pair< public_key_type, weight_type > > address_keys;
+      /// address_auths when migrate_address_auths is true. Keys are PQ variants
+      /// inserted into pq_key_auths (never classical key_auths) so accounts
+      /// remain PQ-spendable after sunset.
+      std::vector< std::pair< pq_public_key_type, weight_type > > address_keys;
 
       account_id_type fee_payer()const { return account; }
       void       validate()const;

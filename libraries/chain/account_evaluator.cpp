@@ -499,12 +499,12 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    {
       FC_ASSERT( o.owner->num_auths() != 0, "Owner authority cannot be empty" );
       if( !o.migrate_address_auths )
-         FC_ASSERT( o.owner->address_auths.size() == 0, "pq_migration_address_auths_present" );
+         FC_ASSERT( acnt->owner.address_auths.size() == 0, "pq_migration_address_auths_present" );
       else
       {
          FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
          share_type address_weight_sum = 0;
-         for( const auto& a : o.owner->address_auths )
+         for( const auto& a : acnt->owner.address_auths )
             address_weight_sum += a.second;
          share_type key_weight_sum = 0;
          for( const auto& k : o.address_keys )
@@ -517,12 +517,12 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    {
       FC_ASSERT( o.active->num_auths() != 0, "Active authority cannot be empty" );
       if( !o.migrate_address_auths )
-         FC_ASSERT( o.active->address_auths.size() == 0, "pq_migration_address_auths_present" );
+         FC_ASSERT( acnt->active.address_auths.size() == 0, "pq_migration_address_auths_present" );
       else
       {
          FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
          share_type address_weight_sum = 0;
-         for( const auto& a : o.active->address_auths )
+         for( const auto& a : acnt->active.address_auths )
             address_weight_sum += a.second;
          share_type key_weight_sum = 0;
          for( const auto& k : o.address_keys )
@@ -542,7 +542,7 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    // per-key correspondence. Refuse the operation to avoid silently applying
    // the wrong keys to one authority.
    if( o.migrate_address_auths && o.owner && o.active &&
-       o.owner->address_auths.size() > 0 && o.active->address_auths.size() > 0 )
+       acnt->owner.address_auths.size() > 0 && acnt->active.address_auths.size() > 0 )
    {
       FC_THROW_EXCEPTION( fc::exception,
                           "account_migrate_pq: both owner and active have address_auths; "
@@ -573,7 +573,7 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          {
             new_owner.address_auths.clear();
             for( const auto& k : o.address_keys )
-               new_owner.key_auths[ k.first ] = k.second;
+               new_owner.pq_key_auths.value[k.first] = k.second;
          }
          a.owner = new_owner;
       }
@@ -584,7 +584,7 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          {
             new_active.address_auths.clear();
             for( const auto& k : o.address_keys )
-               new_active.key_auths[ k.first ] = k.second;
+               new_active.pq_key_auths.value[k.first] = k.second;
          }
          a.active = new_active;
       }
