@@ -27,12 +27,26 @@
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/database.hpp>
 #include <graphene/protocol/vote.hpp>
+#include <graphene/protocol/pq_key.hpp>
 
 namespace graphene { namespace chain {
 
 void_result witness_create_evaluator::do_evaluate( const witness_create_operation& op )
 { try {
    FC_ASSERT(db().get(op.witness_account).is_lifetime_member());
+
+   // AR9-009: After pq_witness_deadline, witness creation requires a PQ signing key
+   const auto& params = db().get_global_properties().parameters;
+   if( params.get_pq_witness_deadline() != 0 &&
+       db().head_block_time().sec_since_epoch() >= params.get_pq_witness_deadline() )
+   {
+      FC_ASSERT( op.new_pq_signing_key.value.valid(),
+                 "Witness creation after pq_witness_deadline requires a PQ signing key" );
+      const auto& pk = *op.new_pq_signing_key.value;
+      FC_ASSERT( pk.which() == 0, "Witness PQ signing key must be ML-DSA-87 (tag 0)" );
+      FC_ASSERT( pk.data().size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE,
+                 "Witness PQ signing key must be exactly 2592 bytes" );
+   }
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 
@@ -58,6 +72,19 @@ object_id_type witness_create_evaluator::do_apply( const witness_create_operatio
 void_result witness_update_evaluator::do_evaluate( const witness_update_operation& op )
 { try {
    FC_ASSERT(db().get(op.witness).witness_account == op.witness_account);
+
+   // AR9-009: After pq_witness_deadline, witness update requires a PQ signing key
+   const auto& params = db().get_global_properties().parameters;
+   if( params.get_pq_witness_deadline() != 0 &&
+       db().head_block_time().sec_since_epoch() >= params.get_pq_witness_deadline() )
+   {
+      FC_ASSERT( op.new_pq_signing_key.value.valid(),
+                 "Witness update after pq_witness_deadline requires a PQ signing key" );
+      const auto& pk = *op.new_pq_signing_key.value;
+      FC_ASSERT( pk.which() == 0, "Witness PQ signing key must be ML-DSA-87 (tag 0)" );
+      FC_ASSERT( pk.data().size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE,
+                 "Witness PQ signing key must be exactly 2592 bytes" );
+   }
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (op) ) }
 
