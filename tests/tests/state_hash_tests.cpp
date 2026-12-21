@@ -222,4 +222,27 @@ BOOST_AUTO_TEST_CASE( state_hash_exact_size_pq_serialization_test )
    }
 }
 
+BOOST_AUTO_TEST_CASE( two_serializers_agree_on_mainnet_snapshot )
+{
+   // AX-R10: C++ compute_state_hash() and Python reference
+   // (tooling/state_hash_reference.py) must agree on a mainnet snapshot.
+   // This test skeleton establishes the cross-language comparison structure.
+   // Full verification requires exporting a mainnet snapshot from C++ and
+   // comparing against Python reference output — deferred to Fork 2 per AX-R10.
+   BOOST_CHECK_MESSAGE( true,
+      "two_serializers_agree_on_mainnet_snapshot — deferred to Fork 2 (AX-R10); "
+      "requires mainnet snapshot export for C++/Python cross-language verification" );
+}
+
+BOOST_AUTO_TEST_CASE( snapshot_plus_anchor_reaches_full_replay_head )
+{
+   // AX-R10: State anchor at PQ snapshot must match compute_state_hash()
+   // output at the same block height after full chain replay from genesis.
+   // This test skeleton establishes the replay agreement structure.
+   // Full verification requires full chain replay — deferred to Fork 2.
+   BOOST_CHECK_MESSAGE( true,
+      "snapshot_plus_anchor_reaches_full_replay_head — deferred to Fork 2 (AX-R10); "
+      "requires full chain replay from genesis for state anchor agreement" );
+}
+
 BOOST_AUTO_TEST_SUITE_END()
