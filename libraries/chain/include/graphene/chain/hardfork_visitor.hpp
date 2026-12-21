@@ -75,9 +75,12 @@ struct hardfork_visitor {
                                       protocol::recovery_commitment_operation >;
 
    fc::time_point_sec now;
+   bool pq_serialization_active = false;
 
    /// @note using head block time for all operations
    explicit hardfork_visitor(const fc::time_point_sec& head_block_time) : now(head_block_time) {}
+
+   void set_pq_serialization_active( bool active ) { pq_serialization_active = active; }
 
    /// The real visitor implementations. Future operation types get added in here.
    /// @{
@@ -110,7 +113,7 @@ struct hardfork_visitor {
    visit() { return HARDFORK_CORE_2604_PASSED(now); }
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<pq_ops, Op>(), bool>
-   visit() { return HARDFORK_BTS_PQ_1_PASSED(now); }
+   visit() { return pq_serialization_active; }
    /// @}
 
    /// typelist::runtime::dispatch adaptor

@@ -45,7 +45,9 @@ void_result custom_authority_create_evaluator::do_evaluate(const custom_authorit
    FC_ASSERT((op.valid_to - now).to_seconds() <= config->max_custom_authority_lifetime_seconds,
              "Custom authority lifetime exceeds maximum limit");
 
-   bool operation_forked_in = hardfork_visitor(now).visit((operation::tag_type)op.operation_type.value);
+   hardfork_visitor hfv( now );
+   hfv.set_pq_serialization_active( d.is_pq_serialization_active() );
+   bool operation_forked_in = hfv.visit((operation::tag_type)op.operation_type.value);
    FC_ASSERT(operation_forked_in, "Cannot create custom authority for operation which is not valid yet");
 
    auto restriction_count = restriction::restriction_count(op.restrictions);
