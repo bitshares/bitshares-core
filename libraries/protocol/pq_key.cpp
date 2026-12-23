@@ -41,10 +41,12 @@ size_t pq_key_exact_size( uint8_t tag, const std::vector<char>& data )
       case 1: return 1952;  // ML-DSA-65, reserved
       case 2:
       {
+         // I4 / BSIP-137: 0x03 = SLH-DSA-128s (32-byte key), 0x07 = SLH-DSA-256s
+         // (64-byte key), matching the wire codec in pq_key.hpp and FIPS 205.
          FC_ASSERT( !data.empty(), "SLH-DSA public key is missing its parameter-set byte" );
-         if( static_cast<uint8_t>( data[0] ) == 0x00 )
+         if( static_cast<uint8_t>( data[0] ) == 0x03 )
             return 1 + ::fc::SLH_DSA_128S_PUBLIC_KEY_SIZE;
-         if( static_cast<uint8_t>( data[0] ) == 0x01 )
+         if( static_cast<uint8_t>( data[0] ) == 0x07 )
             return 1 + ::fc::SLH_DSA_256S_PUBLIC_KEY_SIZE;
          FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
       }

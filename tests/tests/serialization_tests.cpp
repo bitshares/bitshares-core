@@ -149,10 +149,10 @@ BOOST_AUTO_TEST_CASE( public_key_type_legacy_wire_serialization_test )
 
       // Test SLH-DSA public key (tag 2) via pq_public_key_type
       // Wire format: [tag][parameter-set byte][key bytes]
-      //   parameter-set byte 0x00 = SLH-DSA-128s (32-byte key)
-      //   parameter-set byte 0x01 = SLH-DSA-256s (64-byte key)
+      // I4 / BSIP-137: parameter-set byte 0x03 = SLH-DSA-128s (32-byte key)
+      //                                   0x07 = SLH-DSA-256s (64-byte key)
       std::vector<char> slhdsa_data;
-      slhdsa_data.push_back( 0x00 );  // parameter-set byte: SLH-DSA-128s
+      slhdsa_data.push_back( 0x03 );  // parameter-set byte: SLH-DSA-128s
       slhdsa_data.insert( slhdsa_data.end(), fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x44 );
       pq_public_key_type slhdsa_key( 2, slhdsa_data );
 
@@ -164,9 +164,9 @@ BOOST_AUTO_TEST_CASE( public_key_type_legacy_wire_serialization_test )
       BOOST_CHECK_EQUAL( unpacked_slhdsa.data().size(),
                          1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE );
 
-      // Test SLH-DSA-256s public key (tag 2, parameter-set byte 0x01)
+      // Test SLH-DSA-256s public key (tag 2, parameter-set byte 0x07)
       std::vector<char> slhdsa_256s_data;
-      slhdsa_256s_data.push_back( 0x01 );  // parameter-set byte: SLH-DSA-256s
+      slhdsa_256s_data.push_back( 0x07 );  // parameter-set byte: SLH-DSA-256s
       slhdsa_256s_data.insert( slhdsa_256s_data.end(), fc::SLH_DSA_256S_PUBLIC_KEY_SIZE, 0x45 );
       pq_public_key_type slhdsa_256s_key( 2, slhdsa_256s_data );
 
@@ -177,12 +177,17 @@ BOOST_AUTO_TEST_CASE( public_key_type_legacy_wire_serialization_test )
       BOOST_CHECK_EQUAL( unpacked_256s.data().size(),
                          1 + fc::SLH_DSA_256S_PUBLIC_KEY_SIZE );
 
-      // Test that an invalid parameter-set byte is rejected
-      std::vector<char> bad_data( 1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x42 );
-      bad_data[0] = 0x02;  // invalid parameter-set byte
-      pq_public_key_type bad_key( 2, bad_data );
-      auto packed_bad = fc::raw::pack( bad_key );
-      BOOST_CHECK_THROW( fc::raw::unpack<pq_public_key_type>( packed_bad ), fc::exception );
+      // Test that non-normative parameter-set bytes are rejected.
+      // 0x00/0x01 were the old codec-local values; I4 retires them in favor of
+      // 0x03/0x07. 0x02 was never valid.
+      for( uint8_t bad_pset : { 0x00, 0x01, 0x02 } )
+      {
+         std::vector<char> bad_data( 1 + fc::SLH_DSA_128S_PUBLIC_KEY_SIZE, 0x42 );
+         bad_data[0] = static_cast<char>( bad_pset );
+         pq_public_key_type bad_key( 2, bad_data );
+         auto packed_bad = fc::raw::pack( bad_key );
+         BOOST_CHECK_THROW( fc::raw::unpack<pq_public_key_type>( packed_bad ), fc::exception );
+      }
    }
    catch ( const fc::exception& e )
    {
@@ -530,8 +535,8 @@ BOOST_AUTO_TEST_CASE( memo_data_legacy_bytes_match_upstream )
    // LC-01: memo_data legacy format packs from/to/nonce/message, pq_ciphertext is zero bytes.
    fc::raw::scoped_pq_format legacy_scope( fc::raw::pq_format::legacy );
    memo_data md;
-   md.from = fc::ecc::public_key_data( fc::ecc::public_key_data( fc::ecc::public_key() ) );
-   md.to = fc::ecc::public_key_data( fc::ecc::public_key_data( fc::ecc::public_key() ) );
+   md.from = fc::ecc::private_key::generate().get_public_key().serialize();
+   md.to = fc::ecc::private_key::generate().get_public_key().serialize();
    md.nonce = 12345;
    md.message = { static_cast<char>(0xde), static_cast<char>(0xad), static_cast<char>(0xbe), static_cast<char>(0xef) };
 
@@ -561,20 +566,22 @@ BOOST_AUTO_TEST_CASE( account_options_legacy_bytes_match_upstream )
    // LC-04: account_options legacy format should match upstream byte-for-byte.
    fc::raw::scoped_pq_format legacy_scope( fc::raw::pq_format::legacy );
    account_options opts;
-   opts.memo_key = fc::ecc::public_key_data( fc::ecc::public_key() );
+   opts.memo_key = fc::ecc::private_key::generate().get_public_key().serialize();
    opts.num_witness = 0;
    opts.num_committee = 0;
    opts.votes = {};
 
    auto packed = fc::raw::pack( opts );
 
-   // memo_key (33 bytes) + num_witness (uint16) + num_committee (uint16) + votes (empty vector = 0x00)
-   BOOST_REQUIRE_GE( packed.size(), 33 + 2 + 2 + 1 );
-   BOOST_CHECK_EQUAL( packed[33 + 0], 0x00 );  // num_witness = 0
-   BOOST_CHECK_EQUAL( packed[33 + 1], 0x00 );
-   BOOST_CHECK_EQUAL( packed[33 + 2], 0x00 );  // num_committee = 0
-   BOOST_CHECK_EQUAL( packed[33 + 3], 0x00 );
-   BOOST_CHECK_EQUAL( packed[33 + 4], 0x00 );  // votes: empty vector = 0x00 count
+   // memo_key (33 bytes) + voting_account (varint, 5 -> 1 byte)
+   // + num_witness (uint16) + num_committee (uint16) + votes (empty vector = 0x00)
+   BOOST_REQUIRE_GE( packed.size(), 33 + 1 + 2 + 2 + 1 );
+   BOOST_CHECK_EQUAL( packed[33], 0x05 );      // voting_account = 1.2.5 (proxy to self)
+   BOOST_CHECK_EQUAL( packed[34 + 0], 0x00 );  // num_witness = 0
+   BOOST_CHECK_EQUAL( packed[34 + 1], 0x00 );
+   BOOST_CHECK_EQUAL( packed[34 + 2], 0x00 );  // num_committee = 0
+   BOOST_CHECK_EQUAL( packed[34 + 3], 0x00 );
+   BOOST_CHECK_EQUAL( packed[34 + 4], 0x00 );  // votes: empty vector = 0x00 count
 }
 
 //------------------------------------------------------------------------------

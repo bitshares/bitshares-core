@@ -28,6 +28,8 @@ std::string encode_raw( const std::string& prefix, uint8_t tag,
 
 } // namespace
 
+BOOST_AUTO_TEST_SUITE( pq_key_string_tests )
+
 BOOST_AUTO_TEST_CASE( pq_key_mldsa87_prefix_and_round_trip )
 {
    std::vector<char> data( 2592, 0x42 );
@@ -56,7 +58,7 @@ BOOST_AUTO_TEST_CASE( pq_key_commitment_prefix_and_round_trip )
 BOOST_AUTO_TEST_CASE( pq_key_slhdsa_prefix_and_round_trip )
 {
    std::vector<char> data;
-   data.push_back( 0x00 );                       // SLH-DSA-128s parameter set
+   data.push_back( 0x03 );                       // SLH-DSA-128s parameter set (I4)
    data.insert( data.end(), 32, 0x11 );
    pq_public_key_type key( 2, data );
    std::string s = key.to_string();
@@ -65,6 +67,39 @@ BOOST_AUTO_TEST_CASE( pq_key_slhdsa_prefix_and_round_trip )
    pq_public_key_type back = pq_public_key_type::from_string( s );
    BOOST_CHECK_EQUAL( back.which(), 2 );
    BOOST_CHECK( back.data() == data );
+}
+
+BOOST_AUTO_TEST_CASE( pq_key_slhdsa_256s_prefix_and_round_trip )
+{
+   std::vector<char> data;
+   data.push_back( 0x07 );                       // SLH-DSA-256s parameter set (I4)
+   data.insert( data.end(), 64, 0x22 );
+   pq_public_key_type key( 2, data );
+   std::string s = key.to_string();
+   BOOST_CHECK_EQUAL( s.substr( 0, 6 ), "BTSLHS" );
+
+   pq_public_key_type back = pq_public_key_type::from_string( s );
+   BOOST_CHECK_EQUAL( back.which(), 2 );
+   BOOST_CHECK( back.data() == data );
+}
+
+BOOST_AUTO_TEST_CASE( pq_key_slhdsa_non_normative_pset_rejected )
+{
+   // I4 retires 0x00/0x01: the only valid SLH-DSA parameter-set bytes are
+   // 0x03 (128s) and 0x07 (256s). Both encode and decode must reject them.
+   for( uint8_t bad_pset : { 0x00, 0x01, 0x02 } )
+   {
+      std::vector<char> data;
+      data.push_back( static_cast<char>( bad_pset ) );
+      data.insert( data.end(), 32, 0x11 );
+
+      pq_public_key_type key( 2, data );
+      BOOST_CHECK_THROW( key.to_string(), fc::exception );
+
+      // Decode path: bypass to_string() with a raw base58 body.
+      std::string s = encode_raw( "BTSLHS", 2, data );
+      BOOST_CHECK_THROW( pq_public_key_type::from_string( s ), fc::exception );
+   }
 }
 
 BOOST_AUTO_TEST_CASE( pq_key_mldsa65_prefix_is_not_confused_with_mldsa87 )
@@ -121,3 +156,5 @@ BOOST_AUTO_TEST_CASE( pq_key_key_id_is_tag_then_data )
    memcpy( expected.data(), full.data(), 32 );
    BOOST_CHECK( key.key_id() == expected );
 }
+
+BOOST_AUTO_TEST_SUITE_END()
