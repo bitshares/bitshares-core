@@ -250,11 +250,13 @@ message(STATUS "Boost version: ${Boost_VERSION} (floor 1.83 for BTS-PQ-1)")
 # slot and secondary dual-verifier backend, not the production default (spec §8.3).
 # ---------------------------------------------------------------------------
 option(FC_PQ_IMPL "Post-quantum crypto backend: openssl (default), liboqs, or aws-lc" openssl)
+option(FC_PQ_REQUIRE_DUAL_VERIFIER "Require dual verifier for consensus (fail if not available)" ON)
 set(FC_PQ_IMPL_VALUES openssl aws-lc liboqs)
 if(NOT FC_PQ_IMPL IN_LIST FC_PQ_IMPL_VALUES)
   message(FATAL_ERROR "FC_PQ_IMPL must be one of ${FC_PQ_IMPL_VALUES}, got '${FC_PQ_IMPL}'")
 endif()
 message(STATUS "FC_PQ_IMPL = ${FC_PQ_IMPL}")
+message(STATUS "FC_PQ_REQUIRE_DUAL_VERIFIER = ${FC_PQ_REQUIRE_DUAL_VERIFIER}")
 
 # Backend find-module stubs
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMakeModules/PQ")
