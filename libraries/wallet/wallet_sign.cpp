@@ -128,17 +128,27 @@ namespace graphene { namespace wallet { namespace detail {
    {
       if( !is_locked() )
       {
-         plain_keys data;
+         // R14-04 / A3 I3: seal the classical and PQ key maps together in one
+         // AES-256-GCM blob. _checksum holds the 32-byte key-encryption key
+         // derived from the user password by unlock()/set_password(); lock()
+         // zeroes it. Nothing PQ-related is written outside this blob.
+         if( !_wallet.seal_key_account )
+            _wallet.seal_key_account = get_salt_account_name();
+
+         plain_keys_v2 data;
          data.keys = _keys;
-         data.checksum = _checksum;
+         data.pq_private_keys = _pq_keys;
+         data.pq_memo_keys = _pq_memo_keys;
+
+         // Checksum over the key maps with the checksum field zeroed, so the
+         // value is not self-referential.
+         auto body = fc::raw::pack(data);
+         data.checksum = fc::sha256::hash(body.data(), static_cast<uint32_t>(body.size()));
+
          auto plain_txt = fc::raw::pack(data);
 
-         // Derive encryption key via Argon2id with account-bound salt
-         // Use first account name (alphabetically) if accounts exist, empty string for new wallet
-         auto derived_key = fc::argon2id_hash( "wallet-encryption-key", get_salt_account_name(), fc::argon2_tier::light );
-         FC_ASSERT( derived_key.size() == 32 );
          std::array<unsigned char, 32> key_arr{};
-         std::memcpy( key_arr.data(), derived_key.data(), 32 );
+         std::memcpy( key_arr.data(), _checksum.data(), 32 );
 
          // Encrypt with AES-256-GCM
          fc::aes_gcm_sealed_box box = fc::aes_256_gcm_seal( key_arr, plain_txt );

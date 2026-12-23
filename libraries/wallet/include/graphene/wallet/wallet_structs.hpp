@@ -42,6 +42,27 @@ struct plain_keys
    fc::sha256                    checksum;
 };
 
+/**
+ * BTS-PQ-1 (R14-04, A3 I3): the sealed wallet payload.
+ *
+ * Classical and post-quantum key material live together inside the
+ * AES-256-GCM blob in wallet_data::cipher_keys. The key-encryption key is
+ * derived from the user password (Argon2id, account-bound salt, then
+ * HKDF-SHA-384 with info "BTS-PQ-WALLET-KEK/v1"), so unlock() can reopen the
+ * blob and lock() can wipe it. Nothing in this struct is ever serialized
+ * outside the blob.
+ *
+ * The checksum covers the three key maps with the checksum field itself
+ * zeroed, so it is not self-referential.
+ */
+struct plain_keys_v2
+{
+   map<public_key_type, string>            keys;
+   map<chain::pq_public_key_type, string>  pq_private_keys;
+   map<chain::pq_kem_key_type, string>     pq_memo_keys;
+   fc::sha256                             checksum;
+};
+
 struct brain_key_info
 {
    string brain_priv_key;
@@ -223,12 +244,17 @@ struct wallet_data
    // Maps recipient account_id + key_id to plaintext memo
    map< pair<account_id_type, fc::sha256>, string > local_memo_store;
 
-   // BTS-PQ-1: PQ private keys (ML-DSA-87) persisted to wallet file
+   // BTS-PQ-1 (R14-04): PQ key material is sealed inside cipher_keys as
+   // plain_keys_v2 and is never serialized outside that blob. These two
+   // fields are kept only so legacy call sites still compile; they are
+   // deliberately absent from FC_REFLECT and are wiped by lock().
    map<public_key_type, string> pq_private_keys;
-
-   // BTS-PQ-1: PQ memo decapsulation keys (ML-KEM-1024) persisted to wallet file.
-   // Key is base58-encoded pq_public_key_type, value is hex-encoded decapsulation key.
    map<string, string> pq_memo_keys;
+
+   // Account name pinned into the Argon2id salt when the blob is sealed.
+   // Pinning keeps unlock() derivable even if my_accounts changes later.
+   // Holds no secret material.
+   fc::optional<string> seal_key_account;
 };
 
 struct exported_account_keys
@@ -378,6 +404,7 @@ FC_REFLECT( graphene::wallet::blind_confirmation::output,
 FC_REFLECT( graphene::wallet::blind_confirmation, (trx)(outputs) )
 
 FC_REFLECT( graphene::wallet::plain_keys, (keys)(checksum) )
+FC_REFLECT( graphene::wallet::plain_keys_v2, (keys)(pq_private_keys)(pq_memo_keys)(checksum) )
 
 FC_REFLECT( graphene::wallet::wallet_data,
             (chain_id)
@@ -392,7 +419,7 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (ws_server)
             (ws_user)
             (ws_password)
-            (pq_private_keys)
+            (seal_key_account)
           )
 
 FC_REFLECT( graphene::wallet::brain_key_info,

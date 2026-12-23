@@ -1394,6 +1394,32 @@ void wallet_api::encrypt_keys()const
    my->encrypt_keys();
 }
 
+namespace {
+
+/**
+ * R14-04 / A3 I3: derive the wallet key-encryption key from the user password.
+ *
+ * Argon2id (light tier, account-bound salt) makes guessing expensive; HKDF-
+ * SHA-384 then expands it with the wallet domain-separation string. The result
+ * is held in wallet_api_impl::_checksum while the wallet is unlocked and is
+ * the only key that opens wallet_data::cipher_keys.
+ */
+fc::sha256 derive_wallet_seal_key( const string& password, const string& salt_account )
+{
+   std::vector<char> kek = fc::argon2id_hash( password, salt_account, fc::argon2_tier::light );
+   FC_ASSERT( kek.size() == 32, "Argon2id wallet KDF returned ${n} bytes", ("n", kek.size()) );
+
+   const std::string info_str = "BTS-PQ-WALLET-KEK/v1";
+   std::vector<char> info( info_str.begin(), info_str.end() );
+   std::vector<char> salt;   // empty: the Argon2id output is already salted
+   std::vector<char> seal_key = fc::hkdf_sha384( kek, salt, info, 32 );
+   FC_ASSERT( seal_key.size() == 32, "HKDF wallet KDF returned ${n} bytes", ("n", seal_key.size()) );
+
+   return fc::sha256( seal_key.data(), seal_key.size() );
+}
+
+} // anonymous namespace
+
 void wallet_api::lock()const
 { try {
    FC_ASSERT( !is_locked() );
@@ -1411,6 +1437,13 @@ void wallet_api::lock()const
    for( auto& key : my->_pq_memo_keys )
       explicit_bzero( (void*)key.second.data(), key.second.size() );
    my->_pq_memo_keys.clear();
+   // Legacy wallet_data fields must not keep PQ secrets alive after a lock.
+   for( auto& key : my->_wallet.pq_private_keys )
+      explicit_bzero( (void*)key.second.data(), key.second.size() );
+   my->_wallet.pq_private_keys.clear();
+   for( auto& key : my->_wallet.pq_memo_keys )
+      explicit_bzero( (void*)key.second.data(), key.second.size() );
+   my->_wallet.pq_memo_keys.clear();
    my->_checksum = fc::sha256();
    my->self.lock_changed(true);
 } FC_CAPTURE_AND_RETHROW() }
@@ -1421,12 +1454,11 @@ void wallet_api::unlock( const string& password )const
    // Entropy floor: 60 bits for light tier (Spec §7.2 light tier minimum)
    FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
               "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
-   // Derive key via Argon2id with account-bound salt
-   // Use first account name (alphabetically) if accounts exist, empty string for new wallet
-   auto derived_key = fc::argon2id_hash( password, my->get_salt_account_name(), fc::argon2_tier::light );
-   FC_ASSERT( derived_key.size() == 32 );
-   std::array<unsigned char, 32> key_arr{};
-   std::memcpy( key_arr.data(), derived_key.data(), 32 );
+
+   const string salt_account = my->_wallet.seal_key_account
+                                  ? *my->_wallet.seal_key_account
+                                  : my->get_salt_account_name();
+   const fc::sha256 seal_key = derive_wallet_seal_key( password, salt_account );
 
    // Parse sealed box: nonce (12) || ciphertext || tag (16)
    const auto& sealed = my->_wallet.cipher_keys;
@@ -1437,12 +1469,65 @@ void wallet_api::unlock( const string& password )const
    box.ciphertext.assign( sealed.begin() + 12, sealed.begin() + tag_offset );
    box.tag.assign( sealed.begin() + tag_offset, sealed.end() );
 
-   auto decrypted = fc::aes_256_gcm_open( key_arr, box );
-   auto pk = fc::raw::unpack<plain_keys>( decrypted );
-   FC_ASSERT( pk.checksum == fc::sha256::hash( decrypted.data(), decrypted.size() ) );
-   my->_keys = std::move(pk.keys);
-   my->_checksum = pk.checksum;
-   my->self.lock_changed(false);
+   std::array<unsigned char, 32> key_arr{};
+   std::memcpy( key_arr.data(), seal_key.data(), 32 );
+
+   bool opened = false;
+   std::vector<char> decrypted;
+   try
+   {
+      decrypted = fc::aes_256_gcm_open( key_arr, box );
+      opened = true;
+   }
+   catch( const fc::exception& )
+   {
+      // Wrong password or legacy sealing; handled below.
+   }
+
+   if( opened )
+   {
+      plain_keys_v2 pk = fc::raw::unpack<plain_keys_v2>( decrypted );
+      fc::sha256 stored_checksum = pk.checksum;
+      pk.checksum = fc::sha256();
+      auto body = fc::raw::pack(pk);
+      FC_ASSERT( stored_checksum == fc::sha256::hash(body.data(), static_cast<uint32_t>(body.size())),
+                 "Wallet checksum mismatch: sealed key data is corrupt" );
+      my->_keys = std::move(pk.keys);
+      my->_pq_keys = std::move(pk.pq_private_keys);
+      my->_pq_memo_keys = std::move(pk.pq_memo_keys);
+      my->_checksum = seal_key;
+      my->self.lock_changed(false);
+      return;
+   }
+
+   // Legacy migration: wallets written before R14-04 sealed the classical keys
+   // with a constant, publicly derivable password, and kept PQ keys outside the
+   // blob (where they were never actually persisted). Open such a blob once,
+   // then re-seal it under the real password so the secret stops being in clear.
+   try
+   {
+      std::vector<char> legacy = fc::argon2id_hash( "wallet-encryption-key", salt_account,
+                                                   fc::argon2_tier::light );
+      FC_ASSERT( legacy.size() == 32 );
+      std::array<unsigned char, 32> legacy_arr{};
+      std::memcpy( legacy_arr.data(), legacy.data(), 32 );
+
+      std::vector<char> legacy_plain = fc::aes_256_gcm_open( legacy_arr, box );
+      plain_keys pk = fc::raw::unpack<plain_keys>( legacy_plain );
+      // The v1 checksum was not a hash of the plaintext (the old assertion was
+      // unsatisfiable), so only the GCM tag is treated as integrity evidence.
+      my->_keys = std::move(pk.keys);
+      my->_checksum = seal_key;
+      my->encrypt_keys(); // upgrade in memory to the password-sealed format
+      my->self.lock_changed(false);
+      return;
+   }
+   catch( const fc::exception& )
+   {
+      // Fall through to the invalid-password error.
+   }
+
+   FC_THROW( "Invalid password" );
 } FC_CAPTURE_AND_RETHROW() }
 
 void wallet_api::set_password( const string& password )const
@@ -1451,12 +1536,11 @@ void wallet_api::set_password( const string& password )const
       FC_ASSERT( !is_locked(), "The wallet must be unlocked before the password can be set" );
    FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
               "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
-   // Derive key via Argon2id with account-bound salt
-   // Use first account name (alphabetically) if accounts exist, empty string for new wallet
-   auto derived_key = fc::argon2id_hash( password, my->get_salt_account_name(), fc::argon2_tier::light );
-   FC_ASSERT( derived_key.size() == 32 );
-   std::vector<char> key_vec( derived_key.data(), derived_key.data() + 32 );
-   my->_checksum = fc::sha256::hash( key_vec.data(), key_vec.size() );
+   // Pin the salt account when the blob is first sealed so a later change to
+   // my_accounts cannot make the wallet unopenable.
+   if( !my->_wallet.seal_key_account )
+      my->_wallet.seal_key_account = my->get_salt_account_name();
+   my->_checksum = derive_wallet_seal_key( password, *my->_wallet.seal_key_account );
    lock();
 }
 
