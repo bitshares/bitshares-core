@@ -94,6 +94,39 @@ std::string pq_wif_from_seed( const std::array<unsigned char, 32>& seed )
           + fc::to_base58( reinterpret_cast<const char*>( seed.data() ), seed.size() );
 }
 
+/** I1: per_key_message = SHA-256( pq_leg_digest || key_id ). */
+fc::sha256 per_key_message( const signed_transaction& tx, const chain_id_type& chain_id,
+                            const pq_public_key_type& key )
+{
+   fc::sha256 pq_leg_digest = tx.pq_leg_digest( chain_id );
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, pq_leg_digest );
+   fc::raw::pack( enc, key.key_id() );
+   return enc.result();
+}
+
+/** Register an account whose active and owner authorities are PQ-only. */
+void register_pq_account( database_fixture& fx, const std::string& name, const pq_public_key_type& pq_key )
+{
+   authority auth;
+   auth.weight_threshold = 50;
+   auth.pq_key_auths.value[ pq_key ] = 50;
+
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = name;
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = fx.db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   fx.db.push_transaction( trx, database::skip_nothing );
+   fx.generate_block();
+}
+
 } // anonymous namespace
 
 /***
@@ -218,6 +251,94 @@ BOOST_AUTO_TEST_CASE( wallet_rejects_wrong_password )
    wallet->unlock( WALLET_TEST_PASSWORD );
    BOOST_CHECK( !wallet->is_locked() );
 
+
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * R14-02 (wallet side / I1): the wallet signs SHA-256(pq_leg_digest || key_id),
+ * the exact message check_authority() verifies, not the bare pq_leg_digest.
+ */
+BOOST_AUTO_TEST_CASE( wallet_signs_per_key_pq_message )
+{ try {
+   const std::array<unsigned char, 32> pq_seed = seed_from_label( "g02-wallet-sign" );
+   fc::mldsa87_private_key pq_sk = fc::mldsa87_private_key::from_seed( pq_seed );
+   pq_public_key_type pq_key( 0, pq_sk.public_key().data() );
+
+   register_pq_account( *this, "pqwalletsign", pq_key );
+   const account_object& acnt = get_account( "pqwalletsign" );
+   transfer( account_id_type(), acnt.get_id(), asset( 1000000 ) );
+
+   auto wallet = make_test_wallet( *this, ( data_dir.path() / "wallet_g02_sign.wallet" ).string() );
+   wallet->set_password( WALLET_TEST_PASSWORD );
+   wallet->unlock( WALLET_TEST_PASSWORD );
+   BOOST_REQUIRE( wallet->import_pq_key( "pqwalletsign", pq_wif_from_seed( pq_seed ) ) );
+
+   transfer_operation xfer_op;
+   xfer_op.from = acnt.get_id();
+   xfer_op.to = account_id_type();
+   xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
+
+   signed_transaction xfer;
+   xfer.operations.push_back( xfer_op );
+   db.current_fee_schedule().set_fee( xfer.operations.back() );
+   xfer.expiration = db.head_block_time() + fc::seconds( 60 );
+   xfer.validate();
+
+   signed_transaction signed_xfer = wallet->sign_transaction( xfer, false );
+
+   BOOST_REQUIRE_EQUAL( signed_xfer.pq_signatures.value.size(), 1u );
+   const pq_signature_type& pq_sig = signed_xfer.pq_signatures.value[0];
+   BOOST_CHECK( pq_sig.key_ref() == pq_key.key_id() );
+
+   // I1: the signature verifies over the per-key message ...
+   fc::sha256 msg = per_key_message( signed_xfer, db.get_chain_id(), pq_key );
+   std::vector<char> msg_bytes( msg.data(), msg.data() + 32 );
+   BOOST_CHECK( fc::pq_single_verify( pq_sk.public_key(), msg_bytes, pq_sig.sig() ) );
+
+   // ... and not over the bare pq_leg_digest (the pre-repair wallet message).
+   fc::sha256 base_digest = signed_xfer.pq_leg_digest( db.get_chain_id() );
+   std::vector<char> old_msg( base_digest.data(), base_digest.data() + 32 );
+   BOOST_CHECK( !fc::pq_single_verify( pq_sk.public_key(), old_msg, pq_sig.sig() ) );
+
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * R14-02 cross-group acceptance (G01 owns verify_authority): a transaction
+ * signed by the wallet's production signing path is accepted by the chain.
+ */
+BOOST_AUTO_TEST_CASE( wallet_pq_signature_authorizes_transaction )
+{ try {
+   const std::array<unsigned char, 32> pq_seed = seed_from_label( "g02-wallet-sign" );
+   fc::mldsa87_private_key pq_sk = fc::mldsa87_private_key::from_seed( pq_seed );
+   pq_public_key_type pq_key( 0, pq_sk.public_key().data() );
+
+   register_pq_account( *this, "pqwalletauth", pq_key );
+   const account_object& acnt = get_account( "pqwalletauth" );
+   transfer( account_id_type(), acnt.get_id(), asset( 1000000 ) );
+
+   auto wallet = make_test_wallet( *this, ( data_dir.path() / "wallet_g02_auth.wallet" ).string() );
+   wallet->set_password( WALLET_TEST_PASSWORD );
+   wallet->unlock( WALLET_TEST_PASSWORD );
+   BOOST_REQUIRE( wallet->import_pq_key( "pqwalletauth", pq_wif_from_seed( pq_seed ) ) );
+
+   transfer_operation xfer_op;
+   xfer_op.from = acnt.get_id();
+   xfer_op.to = account_id_type();
+   xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
+
+   signed_transaction xfer;
+   xfer.operations.push_back( xfer_op );
+   db.current_fee_schedule().set_fee( xfer.operations.back() );
+   xfer.expiration = db.head_block_time() + fc::seconds( 60 );
+   xfer.validate();
+
+   signed_transaction signed_xfer = wallet->sign_transaction( xfer, false );
+   BOOST_REQUIRE_EQUAL( signed_xfer.pq_signatures.value.size(), 1u );
+
+   // The chain's authority check must accept the wallet-produced signature.
+   db.push_transaction( signed_xfer, database::skip_nothing );
 
 } FC_LOG_AND_RETHROW() }
 

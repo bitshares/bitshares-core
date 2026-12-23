@@ -542,19 +542,27 @@ namespace graphene { namespace wallet { namespace detail {
          tx.sign( get_private_key(key), _chain_id );
 
       // BTS-PQ-1: Sign with PQ keys for accounts that have PQ authorities.
-      // Compute the format-independent PQ-leg digest (excludes pq_signatures),
-      // sign with each owned PQ key, and append to tx.pq_signatures.
+      // A3 I1 / BSIP-147: each ML-DSA-87 signature covers the per-key message
+      // SHA-256(pq_leg_digest || key_id), exactly what check_authority() verifies.
+      // pq_leg_digest itself excludes all signatures (it packs the base
+      // transaction under the legacy format), so signing order does not matter.
       set<chain::pq_public_key_type> required_pq_keys = get_owned_required_pq_keys( tx );
       if( !required_pq_keys.empty() )
       {
          fc::sha256 pq_leg_digest = tx.pq_leg_digest( _chain_id );
          for( const chain::pq_public_key_type& key : required_pq_keys )
          {
+            fc::sha256 key_id = key.key_id();
+            fc::sha256::encoder enc;
+            fc::raw::pack( enc, pq_leg_digest );
+            fc::raw::pack( enc, key_id );
+            fc::sha256 per_key_message = enc.result();
+
             fc::mldsa87_private_key priv_key = get_pq_private_key( key );
             std::vector<char> sig = priv_key.sign( std::vector<char>(
-               pq_leg_digest.data(), pq_leg_digest.data() + 32 ) );
+               per_key_message.data(), per_key_message.data() + 32 ) );
             tx.pq_signatures.value.push_back(
-               graphene::protocol::pq_signature_type( 0, key.key_id(), sig ) );
+               graphene::protocol::pq_signature_type( 0, key_id, sig ) );
          }
       }
 
@@ -730,21 +738,32 @@ namespace graphene { namespace wallet { namespace detail {
       return sign_transaction(tx, broadcast);
    }
 
+// BTS-PQ-1: parse a stored PQ private key. Two encodings exist in the wallet:
+//   "PQ-WIF:" + base58(32-byte ML-DSA-87 seed)   (import_pq_key / brainkey import)
+//   fc::variant text of fc::mldsa87_private_key  (native format)
+static fc::mldsa87_private_key parse_pq_private_key_string( const std::string& stored )
+{
+   if( stored.rfind( fc::PQ_WIF_PREFIX, 0 ) == 0 )
+   {
+      std::vector<char> seed_bytes = fc::from_base58( stored.substr( strlen( fc::PQ_WIF_PREFIX ) ) );
+      FC_ASSERT( seed_bytes.size() == 32, "PQ-WIF seed must be 32 bytes, got ${n}",
+                 ("n", seed_bytes.size()) );
+      std::array<unsigned char, 32> seed_arr{};
+      std::memcpy( seed_arr.data(), seed_bytes.data(), 32 );
+      return fc::mldsa87_private_key::from_seed( seed_arr );
+   }
+
+   fc::variant v( stored );
+   return v.as<fc::mldsa87_private_key>( 1 );
+}
+
 // BTS-PQ-1: Get PQ private key for decryption
 fc::mldsa87_private_key wallet_api_impl::get_pq_private_key( const chain::pq_public_key_type& id )const
 {
    auto it = _pq_keys.find(id);
    FC_ASSERT( it != _pq_keys.end(), "PQ private key not found in wallet for key_id: ${id}", ("id", id) );
-   
-   // Parse the PQ private key (WIF-like format: "PQ-WIF:base58data")
-   std::string key_str = it->second;
-   if (key_str.rfind(fc::PQ_WIF_PREFIX, 0) == 0)
-   {
-      key_str = key_str.substr(strlen(fc::PQ_WIF_PREFIX));
-   }
-   
-   fc::variant v(key_str);
-   return v.as<fc::mldsa87_private_key>(1);
+
+   return parse_pq_private_key_string( it->second );
 }
 
 /**
@@ -756,50 +775,17 @@ fc::mldsa87_private_key wallet_api_impl::get_pq_private_key( const chain::pq_pub
  */
 bool wallet_api_impl::import_pq_key( string account_name_or_id, string pq_wif_key )
 {
-   // Parse the PQ private key to get the public key
-   std::string key_str = pq_wif_key;
-   if (key_str.rfind(fc::PQ_WIF_PREFIX, 0) == 0)
+   try
    {
-      // PQ-WIF format: "PQ-WIF:" + base58-encoded 32-byte ML-DSA-87 seed
-      key_str = key_str.substr(strlen(fc::PQ_WIF_PREFIX));
-      try
-      {
-         std::vector<char> seed_bytes = fc::from_base58(key_str);
-         if (seed_bytes.size() == 32)
-         {
-            std::array<unsigned char, 32> seed_arr{};
-            std::memcpy(seed_arr.data(), seed_bytes.data(), 32);
-            fc::mldsa87_private_key priv_key = fc::mldsa87_private_key::from_seed(seed_arr);
-            fc::mldsa87_public_key pub_key = priv_key.public_key();
-            chain::pq_public_key_type pq_pub_key( 0, pub_key.data() ); // tag 0 = ML-DSA-87
-            _pq_keys[pq_pub_key] = pq_wif_key;
-            return true;
-         }
-      }
-      catch (const fc::exception&)
-      {
-         // Ignore and fall through to error
-      }
+      fc::mldsa87_private_key priv_key = parse_pq_private_key_string( pq_wif_key );
+      chain::pq_public_key_type pq_pub_key( 0, priv_key.public_key().data() ); // tag 0 = ML-DSA-87
+      _pq_keys[pq_pub_key] = pq_wif_key;
+      return true;
    }
-   else
+   catch (const fc::exception&)
    {
-      // Try to decode as variant (native format) using fc::variant
-      try
-      {
-         fc::variant v(key_str);
-         fc::mldsa87_private_key priv_key = v.as<fc::mldsa87_private_key>(1);
-         fc::mldsa87_public_key pub_key = priv_key.public_key();
-         chain::pq_public_key_type pq_pub_key( 0, pub_key.data() ); // tag 0 = ML-DSA-87
-         _pq_keys[pq_pub_key] = pq_wif_key;
-         return true;
-      }
-      catch (const fc::exception&)
-      {
-         // Ignore and fall through to error
-      }
+      return false;
    }
-   
-   return false;
 }
 
 bool wallet_api_impl::import_pq_memo_key( string account_name_or_id, string dk_hex )
@@ -851,11 +837,7 @@ string wallet_api_impl::import_pq_key_from_brain_key( const string& brain_key, u
       }
 
       // Register the ML-DSA key for signing.
-      std::vector<char> seed_bytes = fc::from_base58( info.wif_priv_key.substr( 7 ) );
-      FC_ASSERT( seed_bytes.size() == 32, "derived PQ-WIF seed has unexpected size" );
-      std::array<unsigned char, 32> seed_arr{};
-      std::memcpy( seed_arr.data(), seed_bytes.data(), 32 );
-      fc::mldsa87_private_key priv_key = fc::mldsa87_private_key::from_seed( seed_arr );
+      fc::mldsa87_private_key priv_key = parse_pq_private_key_string( info.wif_priv_key );
       chain::pq_public_key_type pq_pub_key( 0, priv_key.public_key().data() );
       _pq_keys[pq_pub_key] = info.wif_priv_key;
       return info.mldsa_pub_key;
