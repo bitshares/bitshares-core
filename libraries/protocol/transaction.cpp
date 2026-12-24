@@ -109,10 +109,9 @@ const signature_type& graphene::protocol::signed_transaction::sign(const private
 
 signature_type graphene::protocol::signed_transaction::sign(const private_key_type& key, const chain_id_type& chain_id)const
 {
-   digest_type::encoder enc;
-   fc::raw::pack( enc, chain_id );
-   fc::raw::pack( enc, *this );
-   return key.sign_compact(enc.result());
+   // Sign the base-transaction digest, never the signatures themselves:
+   // packing *this would fold pq_signatures into the signed message.
+   return key.sign_compact( sig_digest( chain_id ) );
 }
 
 void transaction::set_expiration( fc::time_point_sec expiration_time )
@@ -217,16 +216,12 @@ struct sign_state
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold )
-                  return true;
             }
 
          for( const auto& k : auth.address_auths )
             if( signed_by( k.first ) )
             {
                total_weight += k.second;
-               if( total_weight >= auth.weight_threshold )
-                  return true;
             }
 
          for( const auto& k : auth.pq_key_auths.value )
@@ -293,9 +288,11 @@ struct sign_state
                      fc::mldsa87_public_key pk( k.first.data() );
                      // CD-02: Verify PQ leg using hybrid_leg_digest:
                      // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_ref)
+                     // tx_digest must EXCLUDE pq_signatures to avoid circularity.
+                     // Use _pq_leg_digest which is the format-independent PQ-leg digest.
                      fc::sha384::encoder hyb_enc;
                      fc::raw::pack( hyb_enc, "BTS-PQ-HYBRID/v1" );
-                     fc::raw::pack( hyb_enc, _full_tx_digest );
+                     fc::raw::pack( hyb_enc, _pq_leg_digest );
                      fc::raw::pack( hyb_enc, hyb.classical_signature() );
                      fc::raw::pack( hyb_enc, k.first.key_id() );
                      fc::sha384 hyb_leg_digest_full = hyb_enc.result();
@@ -759,11 +756,15 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
    // Compute format-independent PQ-leg digest (excludes pq_signatures)
    fc::sha256 pq_leg_digest = this->pq_leg_digest( chain_id );
 
-   // Compute full tx digest for classical signatures
-   fc::sha256::encoder enc;
-   fc::raw::pack( enc, chain_id );
-   fc::raw::pack( enc, *this );
-   fc::sha256 full_tx_digest = enc.result();
+   // Full transaction digest for the classical leg (PLAN I1):
+   // SHA-256(chain_id || pack_legacy(transaction base)) == sig_digest.
+   // Packing in legacy format excludes pq_signatures, so verification is not
+   // self-referential, and is independent of the ambient serialization format.
+   fc::sha256 full_tx_digest;
+   {
+      fc::raw::scoped_pq_format fmt( fc::raw::pq_format::legacy );
+      full_tx_digest = sig_digest( chain_id );
+   }
 
    // Pass both digests: pq_leg_digest for PQ signatures, full_tx_digest for classical
    graphene::protocol::verify_authority( operations, get_signature_keys( chain_id ), get_active, get_owner,

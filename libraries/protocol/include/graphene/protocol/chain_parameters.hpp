@@ -97,6 +97,10 @@ namespace graphene { namespace protocol {
          optional< uint32_t > pq_exit_window_seconds; ///< BSIP-141: exit window seconds from vote to disable (default 365 days)
          optional< uint32_t > pq_activation_block_num; ///< Block at which pq_serialization_active took effect. 0 or unset = not active. Set once at promotion.
          optional< uint32_t > pq_confidential_disabled_time; ///< Chain time when disable_confidential was voted in; exit window computed from this value
+
+         // BSIP-149: ECDSA Canary parameters
+         optional< std::string > pq_canary_public_key;  ///< Base58-encoded canary public key (BTS-PQ-1)
+         optional< std::string > pq_canary_signature;   ///< Hex-encoded canary signature (65-byte compact)
       };
 
       extension<ext> extensions;
@@ -175,6 +179,12 @@ namespace graphene { namespace protocol {
       /// Used to compute the BSIP-141 exit window (vote time + pq_exit_window_seconds).
       uint32_t get_pq_confidential_disabled_time() const;
 
+      /// Returns the canary public key as a Base58 string, or empty if not set.
+      std::string get_pq_canary_public_key() const;
+
+      /// Returns the canary signature as a hex string, or empty if not set.
+      std::string get_pq_canary_signature() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -210,6 +220,8 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_exit_window_seconds)
       (pq_activation_block_num)
       (pq_confidential_disabled_time)
+      (pq_canary_public_key)
+      (pq_canary_signature)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

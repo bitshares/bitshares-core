@@ -155,6 +155,32 @@ bool database::is_pq_serialization_active()const
    return false;
 }
 
+namespace {
+
+// Emit the BSIP-145 state anchor for the block being produced (PLAN I2).
+// The anchor commits to the pre-block state, which is the exact state
+// validate_block_header() recomputes on every validator when the block is
+// pushed. The ten-minute acceptance delay after PQ activation applies to both
+// the classical and the PQ block-signing paths. The global property that
+// records the emitted anchor is written from the applied block in
+// _apply_block(), inside the block's undo session, so producer and validator
+// always hash the same state.
+void set_pending_state_anchor( database& db, signed_block& pending_block )
+{
+   if( !db.is_pq_serialization_active() )
+      return;
+   const uint32_t activation_time = db.get_global_properties().pq_activation_time;
+   // Spec §10.2: wait at least ten minutes after activation before emitting
+   // the first state anchor. Activation time 0 means not stamped (devnet),
+   // where the anchor is emitted immediately as before.
+   if( activation_time != 0 &&
+       db.head_block_time().sec_since_epoch() < activation_time + 600 )
+      return;
+   pending_block.state_anchor.value = db.compute_state_hash();
+}
+
+} // namespace
+
 const signed_transaction& database::get_recent_transaction(const transaction_id_type& trx_id) const
 {
    auto& index = get_index_type<transaction_index>().indices().get<by_trx_id>();
@@ -615,35 +641,11 @@ signed_block database::_generate_block(
    if( 0 == (skip & skip_witness_signature) )
       pending_block.sign( block_signing_private_key );
 
-   // Set state_anchor at first PQ block after activation (BSIP-145 / Spec §10.2).
-   // After the first anchor is emitted, subsequent blocks re-emit the stored value
-   // instead of emitting zero. (Fixes AD-9-061)
-   // Spec §10.2: wait at least ten minutes after activation before emitting
-   // the first state anchor.
-   if( is_pq_serialization_active() )
-   {
-      const auto& gpo = get_global_properties();
-      if( !gpo.pq_state_anchor_emitted )
-      {
-         uint32_t activation_time = gpo.pq_activation_time;
-         if( activation_time == 0 ||
-             head_block_time().sec_since_epoch() >= activation_time + 600 )
-         {
-            fc::sha256 anchor_hash = compute_state_hash();
-            pending_block.state_anchor.value = anchor_hash;
-            // Store anchor value and mark as emitted
-            this->modify(get_global_properties(), [anchor_hash](global_property_object& g) {
-               g.pq_state_anchor = anchor_hash;
-               g.pq_state_anchor_emitted = true;
-            });
-         }
-         // If activation time hasn't elapsed yet, don't emit anchor (leave as zero)
-      }
-      else
-      {
-         pending_block.state_anchor.value = gpo.pq_state_anchor;
-      }
-   }
+   // Set the state anchor for this block (BSIP-145 / Spec §10.2, PLAN I2).
+   // The anchor commits to the pre-block state, so the validator recomputes
+   // the same hash, and it is recorded in the global properties by
+   // _apply_block() once the block is applied.
+   set_pending_state_anchor( *this, pending_block );
 
    push_block( pending_block, skip | skip_transaction_signatures ); // skip authority check when pushing
                                                                     // self-generated blocks
@@ -784,27 +786,10 @@ signed_block database::_generate_block(
       const auto& witness_obj = witness_id(*this);
       if( witness_obj.pq_signing_key.valid() )
       {
-         // Set state_anchor BEFORE PQ signing so the ML-DSA-87 signature binds
-         // to the state anchor value (Spec M.6).
-         // After first emission, subsequent blocks re-emit the stored value.
-         if( is_pq_serialization_active() )
-         {
-            const auto& gpo = get_global_properties();
-            if( !gpo.pq_state_anchor_emitted )
-            {
-               fc::sha256 anchor_hash = compute_state_hash();
-               pending_block.state_anchor.value = anchor_hash;
-               // Store anchor value and mark as emitted
-               this->modify(get_global_properties(), [anchor_hash](global_property_object& g) {
-                  g.pq_state_anchor = anchor_hash;
-                  g.pq_state_anchor_emitted = true;
-               });
-            }
-            else
-            {
-               pending_block.state_anchor.value = gpo.pq_state_anchor;
-            }
-         }
+         // Set the state anchor BEFORE PQ signing so the ML-DSA-87 signature
+         // binds to the anchor value (Spec M.6). The same pre-block state,
+         // delay, and recording rules apply as in the classical path.
+         set_pending_state_anchor( *this, pending_block );
 
          // Sign the block with the witness ML-DSA-87 key. The signature binds the
          // block header, the classical witness signature, and the PQ key id.
@@ -911,6 +896,17 @@ void database::_apply_block( const signed_block& next_block )
               ("id",next_block.id()) );
 
    const witness_object& signing_witness = validate_block_header(skip, next_block);
+
+   // PLAN I2: record the block's state anchor in chain state. This runs on
+   // every node inside the block's undo session, so producer and validator
+   // converge: the next block's pre-block hash includes exactly this value.
+   if( is_pq_serialization_active() && next_block.state_anchor.value != fc::sha256() )
+   {
+      modify( get_global_properties(), [&next_block]( global_property_object& g ) {
+         g.pq_state_anchor = next_block.state_anchor.value;
+         g.pq_state_anchor_emitted = true;
+      } );
+   }
    const auto& dynamic_global_props = get_dynamic_global_properties();
    bool maint_needed = (dynamic_global_props.next_maintenance_time <= next_block.timestamp);
 
@@ -1357,12 +1353,14 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
             set<pq_public_key_type> pq_keys = trx->get_signature_keys_pq(
                get_active, get_owner, true );
 
-            // Verify each ML-DSA-87 signature against the transaction digest.
+            // Verify each ML-DSA-87 signature against the BSIP-147 per-key
+            // message (PLAN I1): SHA-256(pq_leg_digest || key_id), where
+            // pq_leg_digest = SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest)
+            // and tx_digest excludes pq_signatures. This is byte-identical to the
+            // message check_authority() verifies, so the pre-verifier can never
+            // disagree with the authority check.
             // Each signature is verified independently, so this is parallel-safe.
-            fc::sha256::encoder enc;
-            fc::raw::pack( enc, get_chain_id() );
-            fc::raw::pack( enc, *trx );
-            fc::sha256 tx_digest = enc.result();
+            const fc::sha256 pq_leg_digest = trx->pq_leg_digest( get_chain_id() );
             for( const auto& sig : trx->pq_signatures.value )
             {
                if( sig._tag != 0 )
@@ -1371,10 +1369,14 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
                   [&sig]( const pq_public_key_type& k ) { return k.key_id() == sig.key_ref(); } );
                if( pk_it == pq_keys.end() )
                   continue; // no matching authority key; verify_authority will reject
+               fc::sha256::encoder per_key_enc;
+               fc::raw::pack( per_key_enc, pq_leg_digest );
+               fc::raw::pack( per_key_enc, sig.key_ref() );
+               const fc::sha256 per_key_message = per_key_enc.result();
                fc::mldsa87_public_key mldsa_pk( pk_it->data() );
                bool ok = fc::pq_single_verify(
                   mldsa_pk,
-                  std::vector<char>( tx_digest.data(), tx_digest.data() + 32 ),
+                  std::vector<char>( per_key_message.data(), per_key_message.data() + 32 ),
                   sig.sig() );
                FC_ASSERT( ok, "PQ signature pre-verification failed for key_ref ${kr}",
                           ("kr", sig.key_ref()) );
@@ -1460,8 +1462,9 @@ fc::sha256 database::compute_state_hash()const
          if( excluded( space_id, type_id ) )
             return;
          idx.inspect_all_objects( [&]( const object& obj ) {
-            std::vector<char> packed = fc::raw::pack( obj );
-            h.write( packed.data(), packed.size() );
+            // PLAN I2: commit full object contents through the canonical
+            // packer. Packing the base object would only write its id.
+            obj.pack_state( h );
          });
       });
 

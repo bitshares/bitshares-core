@@ -24,11 +24,18 @@
 
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/account_object.hpp>
+#include <graphene/chain/global_property_object.hpp>
+#include <graphene/chain/witness_object.hpp>
 #include <graphene/protocol/authority.hpp>
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/transaction.hpp>
 #include <graphene/protocol/types.hpp>
 #include <graphene/chain/database.hpp>  // for skip_nothing
+#include <fc/crypto/sha384.hpp>
+#include <fc/io/raw.hpp>
+
+#include <cstring>
+#include <functional>
 
 #include "../common/database_fixture.hpp"
 
@@ -54,30 +61,175 @@ static pq_public_key_type make_test_pq_key( const fc::mldsa87_private_key& sk )
    return pq_public_key_type( 0, key_data );
 }
 
-// Sign a transaction's PQ leg with an ML-DSA-87 key and append to pq_signatures
+// Sign a transaction's PQ leg with an ML-DSA-87 key and append to pq_signatures.
+// The signed message is the BSIP-147 per-key message derived from the
+// production PQ-leg digest: SHA-256(trx.pq_leg_digest(chain_id) || key_id).
 static void sign_pq_leg(
    signed_transaction& trx,
    const chain_id_type& chain_id,
    const fc::mldsa87_private_key& pq_sk,
    const pq_public_key_type& pq_key )
 {
-   // BSIP-147: per-key digest = SHA-256(base_digest || key_id)
-   // where base_digest = SHA-256("BTS-PQ-HYBRID/v1" || chain_id || tx_digest)
    fc::sha256::encoder enc;
-   fc::raw::pack( enc, std::string( "BTS-PQ-HYBRID/v1" ) );
-   fc::raw::pack( enc, chain_id );
-   fc::raw::pack( enc, trx.digest() );
-   fc::sha256 base_digest = enc.result();
+   fc::raw::pack( enc, trx.pq_leg_digest( chain_id ) );
+   fc::raw::pack( enc, pq_key.key_id() );
+   fc::sha256 per_key_digest = enc.result();
 
-   fc::sha256::encoder enc2;
-   fc::raw::pack( enc2, base_digest );
-   fc::raw::pack( enc2, pq_key.key_id() );
-   fc::sha256 hybrid_leg_digest = enc2.result();
-
-   std::vector<char> msg( hybrid_leg_digest.data(), hybrid_leg_digest.data() + hybrid_leg_digest.data_size() );
+   std::vector<char> msg( per_key_digest.data(), per_key_digest.data() + per_key_digest.data_size() );
    std::vector<char> sig = pq_sk.sign( msg );
    pq_signature_type pq_sig( 0, pq_key.key_id(), sig );
    trx.pq_signatures.value.push_back( pq_sig );
+}
+
+// Hybrid PQ-leg message, mirroring check_authority() in transaction.cpp:
+// SHA-384("BTS-PQ-HYBRID/v1" || pq_leg_digest || classical_sig || key_id),
+// truncated to the first 32 bytes for ML-DSA-87.
+static fc::sha256 hybrid_pq_leg_message( const signed_transaction& trx,
+                                        const chain_id_type& chain_id,
+                                        const std::vector<char>& classical_sig,
+                                        const pq_public_key_type& pq_key )
+{
+   fc::sha384::encoder enc;
+   fc::raw::pack( enc, "BTS-PQ-HYBRID/v1" );
+   fc::raw::pack( enc, trx.pq_leg_digest( chain_id ) );
+   fc::raw::pack( enc, classical_sig );
+   fc::raw::pack( enc, pq_key.key_id() );
+   fc::sha384 full = enc.result();
+   fc::sha256 out;
+   std::memcpy( out.data(), full.data(), 32 );
+   return out;
+}
+
+// Create an account whose active+owner authority is @p auth, using the
+// temporary account as registrar (same pattern as the round-trip tests below).
+// Returns the typed id of the created account.
+static account_id_type create_pq_account( database_fixture& fixture,
+                                          const std::string& name,
+                                          const authority& auth )
+{
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = name;
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = fixture.db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   fixture.db.push_transaction( trx, database::skip_nothing );
+
+   const auto& idx = fixture.db.get_index_type< account_index >().indices().get< by_name >();
+   auto itr = idx.find( name );
+   BOOST_REQUIRE( itr != idx.end() );
+   return itr->get_id();
+}
+
+// A transfer from @p from, with a valid expiration and nothing signed yet.
+static signed_transaction make_transfer( database_fixture& fixture, account_id_type from )
+{
+   transfer_operation op;
+   op.from = from;
+   op.to = account_id_type();
+   op.amount = asset( 1000 );
+   op.memo = fc::optional<memo_data>();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = fixture.db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   return trx;
+}
+
+static custom_authority_lookup no_custom_authorities()
+{
+   return []( account_id_type, const operation&, rejected_predicate_map* )
+          { return std::vector<authority>(); };
+}
+
+//------------------------------------------------------------------------------
+// R14-02 / R14-11: block pre-verifier verifies the production per-key message
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( pq_preverifier_accepts_production_per_key_message, database_fixture )
+{
+   generate_block();
+
+   auto sk = make_test_private_key( "g01-preverify-seed" );
+   auto pq_key = make_test_pq_key( sk );
+
+   authority auth;
+   auth.weight_threshold = 50;
+   auth.pq_key_auths.value[ pq_key ] = 50;
+
+   const account_id_type acnt = create_pq_account( *this, "pqpreverify", auth );
+   generate_block();
+
+   signed_transaction xfer_trx = make_transfer( *this, acnt );
+   sign_pq_leg( xfer_trx, db.get_chain_id(), sk, pq_key );
+
+   // PQ pre-verification only runs when PQ serialization is active.
+   db.modify( db.get_global_properties(), []( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+   } );
+
+   precomputable_transaction ptx( xfer_trx );
+   // Before the fix the pre-verifier checked SHA-256(chain_id || pack(full
+   // signed_transaction)), which contains the signature being verified, so this
+   // valid BSIP-147 signature was rejected here.
+   BOOST_CHECK_NO_THROW( db.precompute_parallel( ptx ).wait() );
+}
+
+//------------------------------------------------------------------------------
+// R14-02 / R14-11: hybrid classical leg is verified against sig_digest
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( hybrid_classical_leg_verifies_under_current_format, database_fixture )
+{
+   generate_block();
+
+   auto pq_sk = make_test_private_key( "g01-hybrid-full-digest" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   fc::ecc::private_key class_sk = fc::ecc::private_key::generate();
+   public_key_type class_pk = class_sk.get_public_key();
+
+   authority auth;
+   auth.weight_threshold = 1;
+   auth.key_auths[ class_pk ] = 1;
+   auth.pq_key_auths.value[ pq_key ] = 1;
+
+   const account_id_type acnt = create_pq_account( *this, "hybridfull", auth );
+   generate_block();
+
+   signed_transaction xfer_trx = make_transfer( *this, acnt );
+
+   // Classical leg over the base-transaction digest, taken before the PQ
+   // signatures exist. The const overload does not append a signature.
+   const signed_transaction& const_trx = xfer_trx;
+   signature_type class_sig = const_trx.sign( class_sk, db.get_chain_id() );
+   std::vector<char> class_sig_data( class_sig.data(), class_sig.data() + 65 );
+
+   fc::sha256 hyb_msg = hybrid_pq_leg_message( xfer_trx, db.get_chain_id(), class_sig_data, pq_key );
+   std::vector<char> hyb_msg_bytes( hyb_msg.data(), hyb_msg.data() + 32 );
+   std::vector<char> pq_sig = pq_sk.sign( hyb_msg_bytes );
+
+   std::vector<char> hybrid_sig( fc::HYBRID_SIGNATURE_SIZE );
+   std::copy( class_sig_data.begin(), class_sig_data.end(), hybrid_sig.begin() );
+   std::copy( pq_sig.begin(), pq_sig.end(), hybrid_sig.begin() + 65 );
+
+   pq_signature_store store;
+   store.add( pq_signature_type( 3, pq_key.key_id(), hybrid_sig ) );
+
+   auto get_active = [this]( account_id_type id ){ return &id( db ).active; };
+   auto get_owner  = [this]( account_id_type id ){ return &id( db ).owner; };
+
+   // Block application verifies under the current serialization format. The
+   // old _full_tx_digest packed the full signed_transaction (including
+   // pq_signatures) under the ambient format, so the classical leg could never
+   // recover the signing key here.
+   fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
+   BOOST_CHECK_NO_THROW( xfer_trx.verify_authority(
+      db.get_chain_id(), get_active, get_owner, no_custom_authorities(),
+      false, false, db.get_global_properties().parameters.max_authority_depth, &store ) );
 }
 
 //------------------------------------------------------------------------------
@@ -307,4 +459,98 @@ BOOST_FIXTURE_TEST_CASE( cheap_reject_oversized_pq_count, database_fixture )
 
    // Push should fail cheaply — too many PQ signatures
    BOOST_CHECK_THROW( db.push_transaction( xfer_trx, database::skip_nothing ), fc::exception );
+}
+
+//------------------------------------------------------------------------------
+// R14-03 / PLAN I2: state hash commits object contents, not just object ids
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( state_hash_commits_object_contents, database_fixture )
+{
+   generate_block();
+   const account_object& acct = create_account(
+      "statehashacct", generate_private_key( "statehashacct" ).get_public_key() );
+
+   const fc::sha256 before = db.compute_state_hash();
+   // Content-only change: the object id is untouched.
+   db.modify( acct, []( account_object& a ) { a.options.commitment_mode.value = 7; } );
+   const fc::sha256 after = db.compute_state_hash();
+
+   // Packing the base object writes only the id, so before the fix these were
+   // equal. pack_state commits the contents.
+   BOOST_CHECK( before != after );
+}
+
+//------------------------------------------------------------------------------
+// R14-03 / PLAN I2: PQ block production waits the ten-minute acceptance delay
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( pq_block_anchor_waits_for_acceptance_delay, database_fixture )
+{
+   generate_block();
+
+   // Activate PQ serialization for the next block, just now: the anchor must
+   // not be emitted until ten minutes after activation (Spec §10.2).
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.parameters.extensions.value.pq_activation_block_num = db.head_block_num() + 1;
+      p.pq_activation_height = db.head_block_num() + 1;
+      p.pq_activation_time = db.head_block_time().sec_since_epoch();
+   } );
+
+   auto pq_sk = make_test_private_key( "g01-block-anchor-delay" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+
+   // skip_witness_signature is NOT set: the producer validates its own block,
+   // so producer and validator must agree on the state hash.
+   signed_block blk = db.generate_block( db.get_slot_time( 1 ), wid, init_account_priv_key, pq_sk,
+                                        database::skip_undo_history_check );
+   db.clear_pending();
+
+   // Before the fix the PQ-signing path emitted the anchor immediately.
+   BOOST_CHECK( blk.state_anchor.value == fc::sha256() );
+}
+
+//------------------------------------------------------------------------------
+// R14-03 / PLAN I2: producer and validator hash the same pre-block state
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( pq_block_anchor_matches_validator_state, database_fixture )
+{
+   generate_block();
+
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.parameters.extensions.value.pq_activation_block_num = db.head_block_num() + 1;
+      p.pq_activation_height = db.head_block_num() + 1;
+      // Activation more than ten minutes ago: the delay has elapsed.
+      p.pq_activation_time = db.head_block_time().sec_since_epoch() - 700;
+   } );
+
+   auto pq_sk = make_test_private_key( "g01-block-anchor-state" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+
+   const fc::sha256 expected = db.compute_state_hash();
+   // Before the fix the producer mutated the global properties before pushing
+   // its own block, so the validator recomputed a different hash and rejected
+   // it (or the block carried a stale re-emitted anchor).
+   signed_block blk = db.generate_block( db.get_slot_time( 1 ), wid, init_account_priv_key, pq_sk,
+                                        database::skip_undo_history_check );
+   db.clear_pending();
+
+   BOOST_CHECK( blk.state_anchor.value == expected );
+   // The anchor is recorded from the applied block, on producer and validator
+   // alike, so it becomes part of the next block's pre-state.
+   BOOST_CHECK( db.get_global_properties().pq_state_anchor == expected );
+   BOOST_CHECK( db.get_global_properties().pq_state_anchor_emitted );
+
+   // Next block commits a fresh anchor over the updated state (not a stale
+   // re-emission of the stored value).
+   const fc::sha256 next_expected = db.compute_state_hash();
+   BOOST_CHECK( next_expected != expected );
+   signed_block blk2 = db.generate_block( db.get_slot_time( 1 ), wid, init_account_priv_key, pq_sk,
+                                         database::skip_undo_history_check );
+   db.clear_pending();
+   BOOST_CHECK( blk2.state_anchor.value == next_expected );
 }

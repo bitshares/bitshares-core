@@ -292,5 +292,20 @@ uint32_t chain_parameters::get_maximum_signature_count() const
    {
       return extensions.value.pq_confidential_disabled_time.valid() ?
                 *extensions.value.pq_confidential_disabled_time : 0u;
-   }}}
+   }
+
+/// Returns the canary public key as a Base58 string, or empty if not set.
+std::string chain_parameters::get_pq_canary_public_key() const
+{
+   return extensions.value.pq_canary_public_key.valid() ?
+             *extensions.value.pq_canary_public_key : std::string();
+}
+
+/// Returns the canary signature as a hex string, or empty if not set.
+std::string chain_parameters::get_pq_canary_signature() const
+{
+   return extensions.value.pq_canary_signature.valid() ?
+             *extensions.value.pq_canary_signature : std::string();
+}
+}}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

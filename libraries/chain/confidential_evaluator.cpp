@@ -22,6 +22,7 @@
  * THE SOFTWARE.
  */
 #include <graphene/chain/exceptions.hpp>
+#include <graphene/protocol/config.hpp>
 #include <graphene/protocol/confidential.hpp>
 #include <graphene/chain/confidential_evaluator.hpp>
 #include <graphene/chain/confidential_object.hpp>
@@ -245,15 +246,51 @@ void_result unblind_to_pq_account_evaluator::do_evaluate( const unblind_to_pq_ac
               "Exit window has closed; blinded balances are permanently locked after sunset" );
 
    o.fee.asset_id(d);  // verify fee is a legit asset
+   FC_ASSERT( o.fee.asset_id == o.amount.asset_id,
+              "The fee and the unblinded amount must use the same asset" );
+
+   // R14-05: bound the amount before it is turned into a uint64 Pedersen value.
+   // A negative share_type would wrap into a huge commitment value, and an
+   // amount above the chain-wide supply cap cannot be backed by the
+   // confidential pool.
+   FC_ASSERT( o.amount.amount > 0,
+              "The unblinded amount must be positive", ("amount", o.amount) );
+   FC_ASSERT( o.amount.amount <= GRAPHENE_MAX_SHARE_SUPPLY,
+              "The unblinded amount exceeds the maximum share supply", ("amount", o.amount) );
 
    const auto& bbi = d.get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
+   std::vector<fc::ecc::commitment_type> input_commitments;
+   input_commitments.reserve( o.inputs.size() );
    for( const auto& in : o.inputs )
    {
       auto itr = cidx.find( in.commitment );
       FC_ASSERT( itr != cidx.end(), "Unknown commitment in unblind operation", ("commitment",in.commitment) );
-      FC_ASSERT( itr->owner == in.owner );
+      FC_ASSERT( itr->owner == in.owner, "Blinded balance owner does not match the input owner" );
+      // Asset binding: a blinded balance of asset X must not be unblinded as asset Y.
+      FC_ASSERT( itr->asset_id == o.amount.asset_id,
+                 "Blinded balance asset does not match the unblinded amount asset",
+                 ("balance_asset", itr->asset_id)("amount_asset", o.amount.asset_id) );
+      input_commitments.push_back( itr->commitment );
    }
+
+   // Pedersen opening and sum equality: sum(inputs) must equal
+   // blind(blinding_factor, amount) = blinding_factor*G + amount*H.
+   // Individual openings cannot be checked because the operation carries one
+   // blinding factor for the whole input set; the sum is the strongest
+   // statement the wire format supports. It proves that the supplied blinding
+   // factor opens the inputs to exactly o.amount, and rejects both a wrong
+   // amount and a wrong blinding factor.
+   const std::vector<fc::ecc::commitment_type> unblinded_sum{
+      fc::ecc::blind( o.blinding_factor, static_cast<uint64_t>( o.amount.amount.value ) ) };
+   FC_ASSERT( fc::ecc::verify_sum( input_commitments, unblinded_sum, 0 ),
+              "Input commitments do not open to the unblinded amount with the supplied blinding factor" );
+
+   // Frontier: per-input range proofs cannot be checked here. blind_input
+   // carries only commitment and owner, and blinded_balance_object does not
+   // persist the range proof supplied at creation, so there is no proof to
+   // verify. The amount bounds above are the only range enforcement available
+   // until a protocol change carries the proofs (recorded in the group evidence).
 
    // Verify destination account exists
    o.to(d);
@@ -280,6 +317,16 @@ void_result unblind_to_pq_account_evaluator::do_apply( const unblind_to_pq_accou
    {
       // account_options.memo_key is public_key_type (legacy); PQ memo keys handled via registry
    }
+
+   // R14-05: the unblinded amount leaves the confidential pool. Without this
+   // debit the operation mints: the destination's public balance grows while
+   // confidential_supply is never reduced. The fee is paid from the
+   // destination's public balance, so only the amount is debited here.
+   const auto& add = o.amount.asset_id( d ).dynamic_asset_data_id( d );
+   d.modify( add, [&]( asset_dynamic_data_object& obj ){
+      obj.confidential_supply -= o.amount.amount;
+      FC_ASSERT( obj.confidential_supply >= 0, "Confidential supply underflow on unblind" );
+   } );
 
    // Credit the unblinded amount to the destination account
    d.adjust_balance( o.to, o.amount );

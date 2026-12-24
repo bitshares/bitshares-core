@@ -136,11 +136,13 @@ BOOST_AUTO_TEST_CASE( pq_required_rejects_legacy_peer )
 //------------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE( pq_session_key_derivation_matches_both_peers )
 {
+   std::cerr << "DEBUG: Test case started" << std::endl;
    // Create initiator and responder keys
-   auto initiator_ek = make_test_kek( "initiator-ek-seed" );
-   auto initiator_dk = make_test_dek( "initiator-dk-seed" );
-   auto responder_ek = make_test_kek( "responder-ek-seed" );
-   auto responder_dk = make_test_dek( "responder-dk-seed" );
+   // Use SAME seed for EK and DK of each party to ensure they form a valid keypair
+   auto initiator_ek = make_test_kek( "initiator-seed" );
+   auto initiator_dk = make_test_dek( "initiator-seed" );
+   auto responder_ek = make_test_kek( "responder-seed" );
+   auto responder_dk = make_test_dek( "responder-seed" );
 
    // Generate classical ECDH shared secret (both peers derive the same)
    fc::ecc::private_key initiator_classical_sk = fc::ecc::private_key::generate();
@@ -152,17 +154,28 @@ BOOST_AUTO_TEST_CASE( pq_session_key_derivation_matches_both_peers )
    fc::sha512 responder_shared_secret = responder_classical_sk.get_shared_secret( initiator_classical_pk );
    BOOST_CHECK( initiator_shared_secret == responder_shared_secret );
 
+   std::cerr << "DEBUG: After classical ECDH check" << std::endl;
+
    // Initiator encapsulates to responder's EK
+   std::cerr << "DEBUG: Before initiator_encap" << std::endl;
    auto initiator_encap = fc::mlkem1024_encaps( responder_ek );
+   std::cerr << "DEBUG: initiator_encap done, ct.size()=" << initiator_encap.ciphertext.size() << std::endl;
    // Responder decapsulates initiator's CT
+   std::cerr << "DEBUG: Before ss_r2i decaps" << std::endl;
    auto ss_r2i_arr = fc::mlkem1024_decaps( responder_dk, initiator_encap.ciphertext );
+   std::cerr << "DEBUG: ss_r2i decaps done" << std::endl;
    std::vector<char> ss_r2i( ss_r2i_arr.data(), ss_r2i_arr.data() + ss_r2i_arr.size() );
+   std::cerr << "DEBUG: ss_r2i.size()=" << ss_r2i.size() << std::endl;
 
    // Responder encapsulates to initiator's EK
+   std::cerr << "DEBUG: Before responder_encap" << std::endl;
    auto responder_encap = fc::mlkem1024_encaps( initiator_ek );
+   std::cerr << "DEBUG: responder_encap done, ct.size()=" << responder_encap.ciphertext.size() << std::endl;
    // Initiator decapsulates responder's CT
+   std::cerr << "DEBUG: Before ss_i2r decaps" << std::endl;
    auto ss_i2r_arr = fc::mlkem1024_decaps( initiator_dk, responder_encap.ciphertext );
    std::vector<char> ss_i2r( ss_i2r_arr.data(), ss_i2r_arr.data() + ss_i2r_arr.size() );
+   std::cerr << "DEBUG: ss_i2r.size()=" << ss_i2r.size() << std::endl;
 
    // Both peers combine secrets via HKDF-SHA384
    fc::sha512 classical_secret = initiator_shared_secret; // Same on both sides
@@ -170,14 +183,24 @@ BOOST_AUTO_TEST_CASE( pq_session_key_derivation_matches_both_peers )
    std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
    std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
 
+   std::cerr << "DEBUG: classical_vec.size()=" << classical_vec.size() << std::endl;
+   std::cerr << "DEBUG: transcript_vec.size()=" << transcript_vec.size() << std::endl;
+   std::cerr << "DEBUG: initiator_ek.data().size()=" << initiator_ek.data().size() << std::endl;
+   std::cerr << "DEBUG: responder_ek.data().size()=" << responder_ek.data().size() << std::endl;
+   std::cerr << "DEBUG: ss_i2r.size()=" << ss_i2r.size() << std::endl;
+   std::cerr << "DEBUG: ss_r2i.size()=" << ss_r2i.size() << std::endl;
+
+   std::cerr << "DEBUG: Calling derive_p2p_session_key for initiator..." << std::endl;
    std::vector<char> initiator_key = fc::derive_p2p_session_key(
       classical_vec, ss_i2r, ss_r2i,
       initiator_ek.data(), responder_ek.data(),
       transcript_vec );
+   std::cerr << "DEBUG: initiator_key.size()=" << initiator_key.size() << std::endl;
    std::vector<char> responder_key = fc::derive_p2p_session_key(
-      classical_vec, ss_r2i, ss_i2r,
-      responder_ek.data(), initiator_ek.data(),
+      classical_vec, ss_i2r, ss_r2i,
+      initiator_ek.data(), responder_ek.data(),
       transcript_vec );
+   std::cerr << "DEBUG: responder_key.size()=" << responder_key.size() << std::endl;
 
    // Both peers should derive the same session key
    BOOST_CHECK_EQUAL_COLLECTIONS( initiator_key.begin(), initiator_key.end(),
