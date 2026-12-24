@@ -116,14 +116,11 @@ pq_public_key_type pq_public_key_type::from_string( const std::string& s )
 
 fc::sha256 pq_public_key_type::key_id() const
 {
-   // Spec F.1 (revised per BSIP-151 / PV-09): key_id = SHA-384(tag || data)[:32]
-   // Changed from SHA-256 to SHA-384 truncated to 32 bytes to match
-   // Python/JS SDKs and BSIP-151 (PV-09 resolution).
+   // Spec F.1: key_id = SHA-256(tag || data)
    std::vector<char> buf;
    buf.push_back( static_cast<char>( _tag ) );
    buf.insert( buf.end(), _data.begin(), _data.end() );
-   fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
-   return fc::sha256( h.data(), 32 );
+   return fc::sha256::hash( buf.data(), buf.size() );
 }
 
 // pq_kem_key_type key_id(): SHA-384(tag || data)[:32] (BSIP-151 / CNSA 2.0, aligned with pq_public_key_type)
