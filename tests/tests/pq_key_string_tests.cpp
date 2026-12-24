@@ -104,12 +104,10 @@ BOOST_AUTO_TEST_CASE( pq_key_slhdsa_non_normative_pset_rejected )
 
 BOOST_AUTO_TEST_CASE( pq_key_mldsa65_prefix_is_not_confused_with_mldsa87 )
 {
-   // Tag 1 is reserved and has its own prefix. Decoding must see tag 1, not 0.
+   // Tag 1 is reserved per A3 F.3; decoding must reject it, not confuse it with tag 0.
    std::vector<char> data( 1952, 0x33 );
    std::string s = encode_raw( "BTSMLD65", 1, data );
-   pq_public_key_type back = pq_public_key_type::from_string( s );
-   BOOST_CHECK_EQUAL( back.which(), 1 );
-   BOOST_CHECK( back.data() == data );
+   BOOST_CHECK_THROW( pq_public_key_type::from_string( s ), fc::exception );
 }
 
 BOOST_AUTO_TEST_CASE( pq_key_prefix_tag_mismatch_rejected )

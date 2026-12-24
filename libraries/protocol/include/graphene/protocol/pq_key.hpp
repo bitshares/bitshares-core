@@ -36,7 +36,7 @@ namespace fc { namespace raw {
       bool pset_prefix = false;
       switch ( tag ) {
          case 0: data_size = ::fc::ML_DSA_87_PUBLIC_KEY_SIZE; break;
-         case 1: data_size = 1952; break;  // ML-DSA-65 (reserved)
+         case 1: FC_THROW_EXCEPTION( ::fc::exception, "reserved_pq_algorithm: tag 1 ML-DSA-65 not yet implemented" );  // ML-DSA-65 (reserved)
          case 2:
             // SLH-DSA: first byte of data is the parameter-set byte
             //   0x03 = SLH-DSA-128s (32-byte key), 0x07 = SLH-DSA-256s (64-byte key)

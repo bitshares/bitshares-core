@@ -85,7 +85,7 @@ namespace fc { namespace raw {
       uint32_t sig_size = 0;
       switch ( tag ) {
          case 0: sig_size = 4627; break;  // ML-DSA-87
-         case 1: sig_size = 3309; break;  // ML-DSA-65 (reserved)
+         case 1: FC_THROW_EXCEPTION( ::fc::exception, "reserved_pq_algorithm: tag 1 ML-DSA-65 not yet implemented" );  // ML-DSA-65 (reserved)
          case 2: {
             // SLH-DSA wire format: parameter-set byte (1) || signature bytes.
             // _sig[0] is the parameter set; it selects the exact total size.

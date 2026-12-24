@@ -38,7 +38,7 @@ size_t pq_key_exact_size( uint8_t tag, const std::vector<char>& data )
    switch( tag )
    {
       case 0: return ::fc::ML_DSA_87_PUBLIC_KEY_SIZE;
-      case 1: return 1952;  // ML-DSA-65, reserved
+      case 1: FC_THROW_EXCEPTION( ::fc::exception, "reserved_pq_algorithm: tag 1 ML-DSA-65 not yet implemented" );  // ML-DSA-65, reserved
       case 2:
       {
          // I4 / BSIP-137: 0x03 = SLH-DSA-128s (32-byte key), 0x07 = SLH-DSA-256s
