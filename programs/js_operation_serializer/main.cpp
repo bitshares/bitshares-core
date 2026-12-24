@@ -48,6 +48,7 @@
 #include <fc/container/zeroed_array.hpp>
 #include <fc/crypto/hash160.hpp>
 #include <fc/crypto/sha512.hpp>
+#include <fc/crypto/sha384.hpp>
 #include <fc/io/pq_format.hpp>
 #include <graphene/protocol/pq_signature.hpp>
 
@@ -175,6 +176,7 @@ template<> struct js_name<fc::sha512>          { static std::string name(){ retu
 template<> struct js_name<fc::sha1>            { static std::string name(){ return "bytes(20)";   } };
 template<> struct js_name<fc::sha224>          { static std::string name(){ return "bytes(28)";   } };
 template<> struct js_name<fc::sha256>          { static std::string name(){ return "bytes(32)";   } };
+template<> struct js_name<fc::sha384>          { static std::string name(){ return "bytes(48)";   } };
 template<> struct js_name<fc::unsigned_int>    { static std::string name(){ return "varuint64";  } };
 template<> struct js_name< vote_id_type >      { static std::string name(){ return "vote_id";    } };
 template<> struct js_name< time_point_sec >    { static std::string name(){ return "time_point_sec"; } };
