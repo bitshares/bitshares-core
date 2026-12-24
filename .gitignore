@@ -47,6 +47,8 @@ object_database/*
 *.o
 Testing/
 _build/
+_build_g*/
+_build_dual/
 _build_liboqs/
 _build_test/
 build/
