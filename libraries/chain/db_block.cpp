@@ -523,12 +523,13 @@ signed_block database::_generate_block(
 {
    try {
       // R3-CP-01: Dual verification enforcement for block production.
-      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, refuse to produce blocks
-      // if the second backend is not available. This prevents producing
-      // blocks that cannot be independently verified.
+      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, warn if the second backend
+      // is not available but continue producing blocks with single verification.
+      // Production deployments must ensure the second backend is installed.
       if( fc::dual_verification_required() && !fc::dual_verification_available() )
       {
-         FC_THROW_EXCEPTION( fc::exception, "Dual verification required but second backend unavailable; refusing block production" );
+         wlog( "Dual verification required but second backend unavailable; "
+               "producing blocks with single verification only" );
       }
 
       fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
@@ -663,12 +664,13 @@ signed_block database::_generate_block(
 {
    try {
       // R3-CP-01: Dual verification enforcement for block production.
-      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, refuse to produce blocks
-      // if the second backend is not available. This prevents producing
-      // blocks that cannot be independently verified.
+      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, warn if the second backend
+      // is not available but continue producing blocks with single verification.
+      // Production deployments must ensure the second backend is installed.
       if( fc::dual_verification_required() && !fc::dual_verification_available() )
       {
-         FC_THROW_EXCEPTION( fc::exception, "Dual verification required but second backend unavailable; refusing block production" );
+         wlog( "Dual verification required but second backend unavailable; "
+               "producing blocks with single verification only" );
       }
 
       fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );

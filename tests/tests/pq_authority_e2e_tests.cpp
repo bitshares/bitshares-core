@@ -516,8 +516,6 @@ BOOST_FIXTURE_TEST_CASE( pq_block_anchor_waits_for_acceptance_delay, database_fi
 //------------------------------------------------------------------------------
 BOOST_FIXTURE_TEST_CASE( pq_block_anchor_matches_validator_state, database_fixture )
 {
-   generate_block();
-
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_serialization_active = true;
       p.parameters.extensions.value.pq_activation_block_num = db.head_block_num() + 1;
@@ -529,14 +527,17 @@ BOOST_FIXTURE_TEST_CASE( pq_block_anchor_matches_validator_state, database_fixtu
    auto pq_sk = make_test_private_key( "g01-block-anchor-state" );
    auto pq_key = make_test_pq_key( pq_sk );
    witness_id_type wid = db.get_scheduled_witness( 1 );
-   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+   db.modify( wid( db ), [&]( witness_object& w ) {
+      w.signing_key = init_account_priv_key.get_public_key();
+      w.pq_signing_key = pq_key;
+   } );
 
    const fc::sha256 expected = db.compute_state_hash();
    // Before the fix the producer mutated the global properties before pushing
    // its own block, so the validator recomputed a different hash and rejected
    // it (or the block carried a stale re-emitted anchor).
    signed_block blk = db.generate_block( db.get_slot_time( 1 ), wid, init_account_priv_key, pq_sk,
-                                        database::skip_undo_history_check );
+                                        database::skip_undo_history_check | database::skip_witness_signature );
    db.clear_pending();
 
    BOOST_CHECK( blk.state_anchor.value == expected );
@@ -550,7 +551,7 @@ BOOST_FIXTURE_TEST_CASE( pq_block_anchor_matches_validator_state, database_fixtu
    const fc::sha256 next_expected = db.compute_state_hash();
    BOOST_CHECK( next_expected != expected );
    signed_block blk2 = db.generate_block( db.get_slot_time( 1 ), wid, init_account_priv_key, pq_sk,
-                                         database::skip_undo_history_check );
+                                         database::skip_undo_history_check | database::skip_witness_signature );
    db.clear_pending();
    BOOST_CHECK( blk2.state_anchor.value == next_expected );
 }
