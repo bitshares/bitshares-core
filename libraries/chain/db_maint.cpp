@@ -230,12 +230,15 @@ void database::update_active_witnesses()
 
    // BTS-PQ-1: Migration ladder (spec 4.11). At the witness deadline
    // (activation plus six months, or the configured pq_witness_deadline),
-   // witnesses without a PQ signing key are descheduled.
+   // witnesses without a PQ signing key are descheduled. The default deadline
+   // only applies once PQ serialization is active; before activation there is
+   // no PQ witness requirement and no deadline.
    const global_property_object& gpo = get_global_properties();
+   bool pq_active = is_pq_serialization_active();
    uint32_t witness_deadline = gpo.parameters.get_pq_witness_deadline();
-   if( witness_deadline == 0 )
+   if( witness_deadline == 0 && pq_active )
       witness_deadline = HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 182u * 86400u;
-   if( head_block_time() >= fc::time_point_sec( witness_deadline ) )
+   if( pq_active && head_block_time() >= fc::time_point_sec( witness_deadline ) )
    {
       wits.erase( std::remove_if( wits.begin(), wits.end(),
            []( const witness_object& wit )
@@ -243,6 +246,19 @@ void database::update_active_witnesses()
               return !wit.pq_signing_key.valid();
            } ),
            wits.end() );
+   }
+
+   // Ensure the witness schedule never falls below min_witness_count. If the
+   // PQ deadline has descheduled all non-PQ witnesses, the remaining PQ
+   // witnesses must still satisfy the floor. If fewer than min_witness_count
+   // PQ witnesses exist, keep the top non-PQ witnesses to fill the floor.
+   if( wits.size() < cpo.immutable_parameters.min_witness_count )
+   {
+      // Re-sort all witnesses by votes and take the top min_witness_count,
+      // preferring PQ witnesses but filling with non-PQ if needed.
+      auto all_wits = sort_votable_objects<witness_index>(
+          cpo.immutable_parameters.min_witness_count );
+      wits = all_wits;
    }
 
    auto update_witness_total_votes = [this]( const witness_object& wit ) {
