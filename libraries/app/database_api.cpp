@@ -2958,7 +2958,7 @@ bool database_api_impl::verify_account_authority( const string& account_name_or_
 
    try
    {
-      graphene::chain::verify_authority(ops, keys,
+      graphene::chain::verify_authority( _db.get_chain_id(), ops, keys,
             [this]( account_id_type id ){ return &id(_db).active; },
             [this]( account_id_type id ){ return &id(_db).owner; },
             // Use a no-op lookup for custom authorities; we don't want it even if one does apply for our dummy op

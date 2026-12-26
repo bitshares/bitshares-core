@@ -129,9 +129,11 @@ namespace graphene { namespace protocol {
 
       virtual uint64_t get_packed_size()const;
 
-   protected:
+   public:
       // Calculate the digest used for signature validation
       digest_type sig_digest( const chain_id_type& chain_id )const;
+
+   protected:
       mutable transaction_id_type _tx_id_buffer;
       mutable fc::raw::pq_format  _tx_id_format = fc::raw::pq_format::legacy;
    };
@@ -324,7 +326,8 @@ namespace graphene { namespace protocol {
     * @param active_approvals accounts that approved the operations with their active authories
     * @param owner_approvals accounts that approved the operations with their owner authories
     */
-   void verify_authority( const vector<operation>& ops, const flat_set<public_key_type>& sigs,
+   void verify_authority( const chain_id_type& chain_id,
+                          const vector<operation>& ops, const flat_set<public_key_type>& sigs,
                           const std::function<const authority*(account_id_type)>& get_active,
                           const std::function<const authority*(account_id_type)>& get_owner,
                           const custom_authority_lookup& get_custom,

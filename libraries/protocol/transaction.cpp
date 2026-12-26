@@ -286,18 +286,16 @@ struct sign_state
                      if( sig.size() != fc::HYBRID_SIGNATURE_SIZE ) break;
                      fc::hybrid_signature hyb( sig );
                      fc::mldsa87_public_key pk( k.first.data() );
-                     // CD-02: Verify PQ leg using hybrid_leg_digest:
-                     // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_ref)
-                     // tx_digest must EXCLUDE pq_signatures to avoid circularity.
-                     // Use _pq_leg_digest which is the format-independent PQ-leg digest.
-                     fc::sha384::encoder hyb_enc;
-                     fc::raw::pack( hyb_enc, "BTS-PQ-HYBRID/v1" );
-                     fc::raw::pack( hyb_enc, _pq_leg_digest );
-                     fc::raw::pack( hyb_enc, hyb.classical_signature() );
-                     fc::raw::pack( hyb_enc, k.first.key_id() );
-                     fc::sha384 hyb_leg_digest_full = hyb_enc.result();
+                     // BLOCKER-3: Use canonical hybrid_leg_digest from
+                     // pq_signature_store: SHA-384("BTS-PQ-HYBRID/v1" ||
+                     // chain_id || tx_digest || classical_sig || key_id).
+                     // This binds the classical signature bytes into the PQ
+                     // digest, preventing cross-leg substitution attacks.
+                     auto hyb_full = pq_signature_store::hybrid_leg_digest(
+                        _chain_id, _full_tx_digest, hyb.classical_signature(),
+                        k.first.key_id() );
                      fc::sha256 hyb_leg_digest;
-                     memcpy( hyb_leg_digest.data(), hyb_leg_digest_full.data(), 32 );
+                     memcpy( hyb_leg_digest.data(), hyb_full.data(), 32 );
                      bool pq_verified = false;
                      if( fc::dual_verification_available() )
                      {
@@ -387,7 +385,8 @@ struct sign_state
          return remove_sigs.size() != 0;
       }
 
-      sign_state( const flat_set<public_key_type>& sigs,
+      sign_state( const chain_id_type& chain_id,
+                  const flat_set<public_key_type>& sigs,
                   const std::function<const authority*(account_id_type)>& active,
                   const std::function<const authority*(account_id_type)>& owner,
                   bool allow_owner,
@@ -397,7 +396,8 @@ struct sign_state
                   const fc::sha256& pq_leg_digest = fc::sha256(),
                   const fc::sha256& full_tx_digest = fc::sha256(),
                   bool pq_sunset_reached = false )
-      :  get_active(active),
+      :  _chain_id(chain_id),
+         get_active(active),
          get_owner(owner),
          allow_non_immediate_owner(allow_owner),
          max_recursion(max_recursion_depth),
@@ -412,6 +412,7 @@ struct sign_state
          approved_by.insert( GRAPHENE_TEMP_ACCOUNT  );
       }
 
+      const chain_id_type&                  _chain_id;
       const std::function<const authority*(account_id_type)>& get_active;
       const std::function<const authority*(account_id_type)>& get_owner;
 
@@ -428,7 +429,8 @@ struct sign_state
 };
 
 
-void verify_authority( const vector<operation>& ops, const flat_set<public_key_type>& sigs,
+void verify_authority( const chain_id_type& chain_id,
+                       const vector<operation>& ops, const flat_set<public_key_type>& sigs,
                        const std::function<const authority*(account_id_type)>& get_active,
                        const std::function<const authority*(account_id_type)>& get_owner,
                        const custom_authority_lookup& get_custom,
@@ -449,7 +451,7 @@ void verify_authority( const vector<operation>& ops, const flat_set<public_key_t
    flat_set<account_id_type> required_owner;
    vector<authority> other;
 
-   sign_state s( sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs, pq_leg_digest, full_tx_digest, pq_sunset_reached );
+   sign_state s( chain_id, sigs, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, empty_keyset, pq_sigs, pq_leg_digest, full_tx_digest, pq_sunset_reached );
    for( auto& id : active_aprovals )
       s.approved_by.insert( id );
    for( auto& id : owner_approvals )
@@ -553,7 +555,7 @@ set<public_key_type> signed_transaction::get_required_signatures( const chain_id
    get_required_authorities( required_active, required_owner, other, ignore_custom_operation_required_authorities );
 
    const flat_set<public_key_type>& signature_keys = get_signature_keys(chain_id);
-   sign_state s( signature_keys, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, available_keys );
+   sign_state s( chain_id, signature_keys, get_active, get_owner, allow_non_immediate_owner, max_recursion_depth, available_keys );
 
    for( const auto& auth : other )
       s.check_authority( &auth );
@@ -701,7 +703,7 @@ set<public_key_type> signed_transaction::minimize_required_signatures(
       result.erase( k );
       try
       {
-         graphene::protocol::verify_authority( operations, result, get_active, get_owner, get_custom,
+         graphene::protocol::verify_authority( chain_id, operations, result, get_active, get_owner, get_custom,
                                                allow_non_immediate_owner,ignore_custom_operation_required_auths,
                                                max_recursion );
          continue;  // element stays erased if verify_authority is ok
@@ -767,7 +769,7 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
    }
 
    // Pass both digests: pq_leg_digest for PQ signatures, full_tx_digest for classical
-   graphene::protocol::verify_authority( operations, get_signature_keys( chain_id ), get_active, get_owner,
+   graphene::protocol::verify_authority( chain_id, operations, get_signature_keys( chain_id ), get_active, get_owner,
                                          get_custom, allow_non_immediate_owner,
                                          ignore_custom_operation_required_auths, max_recursion, false,
                                          flat_set<account_id_type>(), flat_set<account_id_type>(), pq_sigs,

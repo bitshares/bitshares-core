@@ -86,16 +86,21 @@ inline void verify_trx_authority( const signed_transaction& trx,
 }
 
 // Hybrid PQ leg digest, mirroring the verifier's construction in
-// transaction.cpp (SHA-384 domain || pq_leg_digest || classical_sig || key_id).
+// pq_signature_store::hybrid_leg_digest:
+// SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id).
+// BLOCKER-3: must match the canonical construction in pq_authorization.cpp.
+// Uses raw e.write() (no size prefixes) to match pq_authorization.cpp exactly.
 inline fc::sha256 hybrid_pq_leg_message( const signed_transaction& trx,
                                         const std::vector<char>& classical_sig,
                                         const pq_public_key_type& key )
 {
+   static const char domain[] = "BTS-PQ-HYBRID/v1";
    fc::sha384::encoder enc;
-   fc::raw::pack( enc, "BTS-PQ-HYBRID/v1" );
-   fc::raw::pack( enc, trx.pq_leg_digest( test_chain_id ) );
-   fc::raw::pack( enc, classical_sig );
-   fc::raw::pack( enc, key.key_id() );
+   enc.write( domain, static_cast<uint32_t>( sizeof( domain ) - 1 ) );
+   enc.write( test_chain_id.data(), fc::sha256::data_size() );
+   enc.write( trx.sig_digest( test_chain_id ).data(), fc::sha256::data_size() );
+   enc.write( classical_sig.data(), classical_sig.size() );
+   enc.write( key.key_id().data(), fc::sha256::data_size() );
    fc::sha384 full = enc.result();
    fc::sha256 out;
    std::memcpy( out.data(), full.data(), 32 );

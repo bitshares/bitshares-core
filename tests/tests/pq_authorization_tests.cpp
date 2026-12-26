@@ -120,9 +120,9 @@ BOOST_AUTO_TEST_CASE( invalid_tag_rejected )
 // classical signature and key_ref.
 BOOST_AUTO_TEST_CASE( hybrid_leg_binds_classical_sig )
 {
-   fc::sha384 chain_id = fc::sha384::hash( "chain-id" );
-   fc::sha384 tx_digest = fc::sha384::hash( "tx-digest" );
-   fc::sha384 key_ref = fc::sha384::hash( "key-ref" );
+   fc::sha256 chain_id = fc::sha256::hash( "chain-id" );
+   fc::sha256 tx_digest = fc::sha256::hash( "tx-digest" );
+   fc::sha256 key_ref = fc::sha256::hash( "key-ref" );
 
    std::vector<char> classical_sig1( 65, 0xaa );
    std::vector<char> classical_sig2( 65, 0xbb );
@@ -141,19 +141,19 @@ BOOST_AUTO_TEST_CASE( hybrid_leg_binds_classical_sig )
    BOOST_CHECK( digest1 == digest3 );
 
    // Different key_refs must produce different digests.
-   fc::sha384 key_ref2 = fc::sha384::hash( "key-ref-2" );
+   fc::sha256 key_ref2 = fc::sha256::hash( "key-ref-2" );
    auto digest4 = pq_signature_store::hybrid_leg_digest(
       chain_id, tx_digest, classical_sig1, key_ref2 );
    BOOST_CHECK( digest1 != digest4 );
 
    // Different chain_ids must produce different digests.
-   fc::sha384 chain_id2 = fc::sha384::hash( "chain-id-2" );
+   fc::sha256 chain_id2 = fc::sha256::hash( "chain-id-2" );
    auto digest5 = pq_signature_store::hybrid_leg_digest(
       chain_id2, tx_digest, classical_sig1, key_ref );
    BOOST_CHECK( digest1 != digest5 );
 
    // Different tx_digests must produce different digests.
-   fc::sha384 tx_digest2 = fc::sha384::hash( "tx-digest-2" );
+   fc::sha256 tx_digest2 = fc::sha256::hash( "tx-digest-2" );
    auto digest6 = pq_signature_store::hybrid_leg_digest(
       chain_id, tx_digest2, classical_sig1, key_ref );
    BOOST_CHECK( digest1 != digest6 );

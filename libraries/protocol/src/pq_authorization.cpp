@@ -1,9 +1,21 @@
 #include <graphene/protocol/pq_authorization.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_types.hpp>
 #include <fc/crypto/sha384.hpp>
 #include <array>
 #include <cstring>
 
 namespace graphene { namespace protocol {
+
+// GOV-14: Single source of truth for PQ signature sizes. These static_asserts
+// guarantee the codec registry sizes (fc::ML_DSA_87_SIGNATURE_SIZE,
+// fc::HYBRID_SIGNATURE_SIZE) match the values used by pq_signature_store and
+// the consensus verify path in transaction.cpp, preventing silent
+// acceptance/rejection failures from size-table drift.
+static_assert( fc::ML_DSA_87_SIGNATURE_SIZE == 4627,
+               "ML_DSA_87_SIGNATURE_SIZE must equal 4627 (ML-DSA-87 signature size)" );
+static_assert( fc::HYBRID_SIGNATURE_SIZE == 4692,
+               "HYBRID_SIGNATURE_SIZE must equal 4692 (hybrid signature size: 65 + 4627)" );
 
 FC_IMPLEMENT_DERIVED_EXCEPTION(
    pq_signature_count_exceeded, pq_signature_store_exception, 4050004,
@@ -38,10 +50,10 @@ uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
 {
    switch ( tag )
    {
-      case 0: return 4627;  // ML-DSA-87
+      case 0: return fc::ML_DSA_87_SIGNATURE_SIZE;   // ML-DSA-87
       case 1: return 0;     // ML-DSA-65: reserved, never accepted (BTS-PQ-1 A3 F.3)
       case 2: return 0;     // SLH-DSA: variable (7856 for 128s, 29792 for 256s)
-      case 3: return 4692;  // Hybrid [65][4627]
+      case 3: return fc::HYBRID_SIGNATURE_SIZE;      // Hybrid [65][4627]
       case fc::raw::PQ_SIGNATURE_ABSENT_TAG: return 0;   // absent signature: no sig bytes
       default: return 0;    // invalid tag
    }
@@ -124,19 +136,21 @@ void pq_signature_store::add( const pq_signature_type& sig )
 }
 
 std::array<unsigned char, 48> pq_signature_store::hybrid_leg_digest(
-   const fc::sha384& chain_id,
-   const fc::sha384& tx_digest,
+   const fc::sha256& chain_id,
+   const fc::sha256& tx_digest,
    const std::vector<char>& classical_sig,
-   const fc::sha384& key_ref )
+   const fc::sha256& key_ref )
 {
    // SHA-384("BTS-PQ-HYBRID/v1" || chain_id || tx_digest || classical_sig || key_id)
+   // BLOCKER-3: canonical hybrid PQ-leg digest binding the classical signature
+   // bytes into the PQ digest, preventing cross-leg substitution attacks.
    static const char domain[] = "BTS-PQ-HYBRID/v1";
    fc::sha384::encoder e;
    e.write( domain, static_cast<uint32_t>( sizeof( domain ) - 1 ) );
-   e.write( chain_id.data(), fc::sha384::data_size() );
-   e.write( tx_digest.data(), fc::sha384::data_size() );
+   e.write( chain_id.data(), fc::sha256::data_size() );
+   e.write( tx_digest.data(), fc::sha256::data_size() );
    e.write( classical_sig.data(), classical_sig.size() );
-   e.write( key_ref.data(), fc::sha384::data_size() );
+   e.write( key_ref.data(), fc::sha256::data_size() );
    auto h = e.result();
    std::array<unsigned char, 48> out{};
    std::memcpy( out.data(), h.data(), h.data_size() );

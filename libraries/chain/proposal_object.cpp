@@ -63,7 +63,8 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
       fc::raw::pack( enc, proposed_transaction );
       fc::sha256 tx_digest = enc.result();
 
-      verify_authority( proposed_transaction.operations,
+      verify_authority( db.get_chain_id(),
+                         proposed_transaction.operations,
                          available_key_approvals,
                          [&db]( account_id_type id ){ return &id( db ).active; },
                          [&db]( account_id_type id ){ return &id( db ).owner;  },

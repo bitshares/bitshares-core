@@ -77,10 +77,10 @@ class pq_signature_store
       // Compute hybrid PQ-leg digest: SHA-384("BTS-PQ-HYBRID/v1" ||
       // chain_id || tx_digest || classical_sig || key_id)
       static std::array<unsigned char, 48> hybrid_leg_digest(
-         const fc::sha384& chain_id,
-         const fc::sha384& tx_digest,
+         const fc::sha256& chain_id,
+         const fc::sha256& tx_digest,
          const std::vector<char>& classical_sig,
-         const fc::sha384& key_ref );
+         const fc::sha256& key_ref );
 
       // Check if a key_ref is already in the store.
       bool has_key_ref( const fc::sha256& key_ref ) const;
