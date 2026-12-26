@@ -305,6 +305,30 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
                               "Cannot remove PQ memo key for account '${a}' "
                               "before sunset.",
                               ("a", acnt->name) );
+
+        // BLOCKER-10 (N1): pq_memo_key is a trusted memo-registry anchor.
+        // account_update under active authority alone must not set, clear, or
+        // rotate it -- rotation goes through account_migrate_pq (owner path)
+        // which updates the registry atomically. Reject any change of
+        // pq_memo_key presence or value via account_update.
+        if( o.new_options )
+        {
+           const bool current_has = acnt->options.pq_memo_key.value.valid();
+           const bool proposed_has = o.new_options->pq_memo_key.value.valid();
+           if( current_has != proposed_has )
+              FC_THROW_EXCEPTION( fc::exception,
+                                  "PQ memo key cannot be set or cleared via "
+                                  "account_update; use account_migrate_pq with "
+                                  "owner authority and registry update.",
+                                  ("a", acnt->name) );
+           if( current_has && proposed_has &&
+               *o.new_options->pq_memo_key.value != *acnt->options.pq_memo_key.value )
+              FC_THROW_EXCEPTION( fc::exception,
+                                  "PQ memo key rotation is not permitted via "
+                                  "account_update; use account_migrate_pq with "
+                                  "owner authority.",
+                                  ("a", acnt->name) );
+        }
     }
 
    // BTS-PQ-1: Protected Profile owner-change delay (BSIP-150, Fork 2).
@@ -503,6 +527,13 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
       else
       {
          FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
+         // N5 (GOV-8): reject zero-weight address_keys entries; they contribute
+         // no weight and would silently drop the corresponding current address
+         // authority. Per-key correspondence is enforced by F2; the zero-weight
+         // check is mechanical and local.
+         for( const auto& k : o.address_keys )
+            FC_ASSERT( k.second > 0, "address_keys entry with zero weight for ${k}",
+                       ("k", k.first) );
          share_type address_weight_sum = 0;
          for( const auto& a : acnt->owner.address_auths )
             address_weight_sum += a.second;
@@ -524,6 +555,13 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
       else
       {
          FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
+         // N5 (GOV-8): reject zero-weight address_keys entries; they contribute
+         // no weight and would silently drop the corresponding current address
+         // authority. Per-key correspondence is enforced by F2; the zero-weight
+         // check is mechanical and local.
+         for( const auto& k : o.address_keys )
+            FC_ASSERT( k.second > 0, "address_keys entry with zero weight for ${k}",
+                       ("k", k.first) );
          share_type address_weight_sum = 0;
          for( const auto& a : acnt->active.address_auths )
             address_weight_sum += a.second;
