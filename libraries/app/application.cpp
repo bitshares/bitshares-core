@@ -837,6 +837,12 @@ message application_impl::get_item(const item_id& id)
          _chain_db->serialization_format_for_block( block_header::num_from_id( id.item_hash ) ) );
       return block_message(std::move(*opt_block));
    }
+   // Transaction branch: pack in the format matching whether PQ serialization
+   // is active, so PQ-gated fields (pq_signatures) are not dropped on the wire.
+   fc::raw::scoped_pq_format fmt(
+      _chain_db->is_pq_serialization_active()
+         ? fc::raw::pq_format::current
+         : fc::raw::pq_format::legacy );
    return trx_message( _chain_db->get_recent_transaction( id.item_hash ) );
 } FC_CAPTURE_AND_RETHROW( (id) ) } // GCOVR_EXCL_LINE
 

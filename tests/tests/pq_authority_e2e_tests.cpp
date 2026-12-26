@@ -26,6 +26,7 @@
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/witness_object.hpp>
+#include <graphene/protocol/exceptions.hpp>  // for tx_legacy_sig_rejected
 #include <graphene/protocol/authority.hpp>
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/transaction.hpp>
@@ -554,4 +555,134 @@ BOOST_FIXTURE_TEST_CASE( pq_block_anchor_matches_validator_state, database_fixtu
                                          database::skip_undo_history_check | database::skip_witness_signature );
    db.clear_pending();
    BOOST_CHECK( blk2.state_anchor.value == next_expected );
+}
+
+//------------------------------------------------------------------------------
+// GOV-6: post-sunset, require a cryptographically verified PQ signature
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( sunset_rejects_legacy_only_tx_post_deadline, database_fixture )
+{
+   generate_block();
+
+   // Create an account with classical-only authority BEFORE sunset is active.
+   fc::ecc::private_key class_sk = fc::ecc::private_key::generate();
+   public_key_type class_pk = class_sk.get_public_key();
+   authority auth;
+   auth.weight_threshold = 1;
+   auth.key_auths[ class_pk ] = 1;
+
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = "sunsetclassic";
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   db.push_transaction( trx, database::skip_nothing );
+   generate_block();
+
+   const auto& aidx = db.get_index_type< account_index >().indices().get< by_name >();
+   auto acnt_itr = aidx.find( "sunsetclassic" );
+   BOOST_REQUIRE( acnt_itr != aidx.end() );
+   const auto& acnt = *acnt_itr;
+
+   // Now activate PQ emergency sunset with a deadline in the past.
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_emergency_sunset = true;
+      p.parameters.extensions.value.pq_authority_deadline =
+         db.head_block_time().sec_since_epoch() - 100;
+   });
+
+   // Legacy-only transfer signed with the classical key.
+   transfer_operation xfer_op;
+   xfer_op.from = acnt.id;
+   xfer_op.to = account_id_type();
+   xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
+
+   signed_transaction xfer_trx;
+   xfer_trx.operations.push_back( std::move( xfer_op ) );
+   xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   xfer_trx.validate();
+   xfer_trx.sign( class_sk, db.get_chain_id() );
+
+   // Post-sunset: legacy-only signatures are rejected even though the
+   // classical signature is valid — at least one verified PQ signature is
+   // required (GOV-6).
+   BOOST_CHECK_THROW( db.push_transaction( xfer_trx, database::skip_nothing ),
+                      tx_legacy_sig_rejected );
+}
+
+//------------------------------------------------------------------------------
+// GOV-6: post-sunset, a verified-PQ transfer is accepted
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( sunset_accepts_verified_pq_tx_post_deadline, database_fixture )
+{
+   generate_block();
+
+   // Create an account with PQ-only authority BEFORE sunset is active.
+   auto pq_sk = make_test_private_key( "g01-sunset-pq" );
+   auto pq_key = make_test_pq_key( pq_sk );
+
+   authority auth;
+   auth.weight_threshold = 50;
+   auth.pq_key_auths.value[ pq_key ] = 50;
+
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = "sunsetpq";
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   db.push_transaction( trx, database::skip_nothing );
+   generate_block();
+
+   const auto& aidx = db.get_index_type< account_index >().indices().get< by_name >();
+   auto acnt_itr = aidx.find( "sunsetpq" );
+   BOOST_REQUIRE( acnt_itr != aidx.end() );
+   const auto& acnt = *acnt_itr;
+
+   // Now activate PQ emergency sunset with a deadline in the past.
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_emergency_sunset = true;
+      p.parameters.extensions.value.pq_authority_deadline =
+         db.head_block_time().sec_since_epoch() - 100;
+   });
+
+   // PQ-signed transfer.
+   transfer_operation xfer_op;
+   xfer_op.from = acnt.id;
+   xfer_op.to = account_id_type();
+   xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
+
+   signed_transaction xfer_trx;
+   xfer_trx.operations.push_back( std::move( xfer_op ) );
+   xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   xfer_trx.validate();
+
+   sign_pq_leg( xfer_trx, db.get_chain_id(), pq_sk, pq_key );
+
+   // Post-sunset: a verified PQ signature satisfies the sunset guard. The
+   // push may fail on insufficient balance, but not on authority/sunset.
+   bool authority_ok = false;
+   try {
+      db.push_transaction( xfer_trx, database::skip_nothing );
+      authority_ok = true;
+   } catch( const fc::exception& e ) {
+      std::string msg = e.to_detail_string();
+      authority_ok = (msg.find( "authority" ) == std::string::npos &&
+                      msg.find( "missing" ) == std::string::npos &&
+                      msg.find( "legacy" ) == std::string::npos);
+   }
+   BOOST_CHECK( authority_ok );
 }
