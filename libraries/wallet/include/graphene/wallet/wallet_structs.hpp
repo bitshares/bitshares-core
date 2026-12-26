@@ -222,6 +222,10 @@ struct wallet_data
    /** KDF identifier: 0 = legacy (SHA-512 + AES-CBC), 1 = Argon2id + AES-256-GCM */
    uint32_t kdf_identifier = 1;
 
+   /** Argon2id tier used to seal this wallet: 0 = light (64 MiB, 60-bit floor),
+    * 1 = high (256 MiB, 80-bit floor). Old wallets default to light (0). */
+   uint32_t kdf_tier = 0;
+
    /** encrypted keys */
    vector<char>              cipher_keys;
 
@@ -359,7 +363,8 @@ class utility {
        *  mlkem_seed = HKDF-SHA384(ikm=brainkey, salt=chain_id, info=role_info, L=64)
        */
       static vector<pq_brain_key_info> derive_pq_keys_from_brain_key(
-            const string& brain_key, uint32_t account_index, const chain_id_type& chain_id );
+            const string& brain_key, uint32_t account_index, const chain_id_type& chain_id,
+            const std::vector<char>& extra_entropy = {} );
 
       /** Suggest a brain key that mixes OS entropy with caller-supplied entropy
        *  (HKDF-SHA-384). Use when the caller has a password or hardware
@@ -411,6 +416,7 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (my_accounts)
             (version)
             (kdf_identifier)
+            (kdf_tier)
             (cipher_keys)
             (extra_keys)
             (pending_account_registrations)(pending_witness_registrations)

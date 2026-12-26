@@ -632,7 +632,8 @@ class wallet_api
       * @return one entry per role with seeds, PQ-WIF, and public keys
       */
      vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
-                                                              uint32_t account_index = 0 )const;
+                                                              uint32_t account_index = 0,
+                                                              const std::vector<char>& extra_entropy = {} )const;
 
      /** BSIP-138: derive a role key from a brainkey and register it in the
       *  wallet. For role "memo" the ML-KEM decapsulation key is registered for
@@ -878,7 +879,7 @@ class wallet_api
        * @returns decrypted plaintext message
        * @throws fc::exception on any decryption failure (wrong key, corrupted data, etc.)
        */
-      string read_memo_pq( const memo_data& memo )const;
+      string read_memo_pq( const memo_data& memo, const string& account_name = "" )const;
 
       /** Import a PQ private key so the wallet can sign with it.
        *

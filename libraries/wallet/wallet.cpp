@@ -184,17 +184,28 @@ namespace graphene { namespace wallet {
    }
 
    vector<pq_brain_key_info> utility::derive_pq_keys_from_brain_key(
-         const string& brain_key, uint32_t account_index, const chain_id_type& chain_id )
+         const string& brain_key, uint32_t account_index, const chain_id_type& chain_id,
+         const std::vector<char>& extra_entropy )
    {
-      vector<pq_brain_key_info> results;
+      // N4: enforce the brainkey entropy floor (80 bits, matching Python's
+      // default) on the normalized input before any derivation.
       const string normalized = detail::normalize_brain_key( brain_key );
+      FC_ASSERT( fc::entropy_meets_floor( normalized, fc::ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS ),
+                 "Brainkey does not meet entropy floor (minimum 80 bits)" );
+
+      // N4: JS and Python require exactly 32 bytes of extra entropy; reject
+      // any other non-empty length to prevent silent truncation.
+      if ( !extra_entropy.empty() && extra_entropy.size() != 32 )
+         FC_THROW_EXCEPTION( fc::exception,
+                             "extra_entropy must be empty or exactly 32 bytes" );
+
+      vector<pq_brain_key_info> results;
       std::vector<char> brainkey_bytes( normalized.begin(), normalized.end() );
       std::vector<char> chain_bytes( chain_id.data(), chain_id.data() + chain_id.data_size() );
 
       for( const char* role : { "owner", "active", "memo" } )
       {
          std::vector<char> mldsa_seed, mlkem_seed;
-         std::vector<char> extra_entropy; // no independent entropy by default
          fc::derive_pq_keys_from_brainkey( brainkey_bytes, chain_bytes, account_index, role,
                                            extra_entropy, mldsa_seed, mlkem_seed );
          FC_ASSERT( mldsa_seed.size() == 32 && mlkem_seed.size() == 64,
@@ -565,9 +576,9 @@ brain_key_info wallet_api::suggest_brain_key_with_entropy( const string& user_en
 }
 
 vector<pq_brain_key_info> wallet_api::derive_pq_keys_from_brain_key(
-      const string& brain_key, uint32_t account_index )const
+      const string& brain_key, uint32_t account_index, const std::vector<char>& extra_entropy )const
 {
-   return my->derive_pq_keys_from_brain_key( brain_key, account_index );
+   return my->derive_pq_keys_from_brain_key( brain_key, account_index, extra_entropy );
 }
 
 string wallet_api::import_pq_key_from_brain_key(
@@ -596,9 +607,9 @@ memo_data wallet_api::sign_memo_pq( const string& from, const string& to, const 
    return my->sign_memo_pq( from, to, memo );
 }
 
-string wallet_api::read_memo_pq( const memo_data& memo )const
+string wallet_api::read_memo_pq( const memo_data& memo, const string& account_name )const
 {
-   return my->read_memo_pq( memo );
+   return my->read_memo_pq( memo, account_name );
 }
 
 bool wallet_api::is_public_key_registered( const string& public_key ) const
@@ -1397,6 +1408,27 @@ void wallet_api::encrypt_keys()const
 namespace {
 
 /**
+ * N3: wipe secret memory in a way the compiler cannot optimize away.
+ * explicit_bzero is a volatile-equivalent memset; after wiping, containers
+ * are cleared so their buffers are released.
+ */
+inline void secure_wipe_mem( void* ptr, size_t len )
+{
+   if( ptr && len > 0 )
+      explicit_bzero( ptr, len );
+}
+
+template <typename Container>
+void secure_wipe_container( Container& c )
+{
+   if( !c.empty() )
+   {
+      secure_wipe_mem( c.data(), c.size() * sizeof(typename Container::value_type) );
+      c.clear();
+   }
+}
+
+/**
  * R14-04 / A3 I3: derive the wallet key-encryption key from the user password.
  *
  * Argon2id (light tier, account-bound salt) makes guessing expensive; HKDF-
@@ -1404,9 +1436,9 @@ namespace {
  * is held in wallet_api_impl::_checksum while the wallet is unlocked and is
  * the only key that opens wallet_data::cipher_keys.
  */
-fc::sha256 derive_wallet_seal_key( const string& password, const string& salt_account )
+fc::sha256 derive_wallet_seal_key( const string& password, const string& salt_account, fc::argon2_tier tier )
 {
-   std::vector<char> kek = fc::argon2id_hash( password, salt_account, fc::argon2_tier::light );
+   std::vector<char> kek = fc::argon2id_hash( password, salt_account, tier );
    FC_ASSERT( kek.size() == 32, "Argon2id wallet KDF returned ${n} bytes", ("n", kek.size()) );
 
    const std::string info_str = "BTS-PQ-WALLET-KEK/v1";
@@ -1415,7 +1447,14 @@ fc::sha256 derive_wallet_seal_key( const string& password, const string& salt_ac
    std::vector<char> seal_key = fc::hkdf_sha384( kek, salt, info, 32 );
    FC_ASSERT( seal_key.size() == 32, "HKDF wallet KDF returned ${n} bytes", ("n", seal_key.size()) );
 
-   return fc::sha256( seal_key.data(), seal_key.size() );
+   fc::sha256 result( seal_key.data(), seal_key.size() );
+
+   // N3: zeroize KDF intermediates now that the result is captured in `result`.
+   secure_wipe_container( kek );
+   secure_wipe_container( seal_key );
+   secure_wipe_container( info );
+
+   return result;
 }
 
 } // anonymous namespace
@@ -1427,23 +1466,28 @@ void wallet_api::lock()const
    // Zeroize classical key material before clearing (explicit_bzero prevents
    // compiler from optimizing out the wipe)
    for( auto& key : my->_keys )
-      explicit_bzero( (void*)key.second.data(), key.second.size() );
+      secure_wipe_mem( (void*)key.second.data(), key.second.size() );
    my->_keys.clear();
    // Zeroize PQ key material before clearing
    for( auto& key : my->_pq_keys )
-      explicit_bzero( (void*)key.second.data(), key.second.size() );
+      secure_wipe_mem( (void*)key.second.data(), key.second.size() );
    my->_pq_keys.clear();
    // Zeroize PQ memo decapsulation keys before clearing
    for( auto& key : my->_pq_memo_keys )
-      explicit_bzero( (void*)key.second.data(), key.second.size() );
+      secure_wipe_mem( (void*)key.second.data(), key.second.size() );
    my->_pq_memo_keys.clear();
    // Legacy wallet_data fields must not keep PQ secrets alive after a lock.
    for( auto& key : my->_wallet.pq_private_keys )
-      explicit_bzero( (void*)key.second.data(), key.second.size() );
+      secure_wipe_mem( (void*)key.second.data(), key.second.size() );
    my->_wallet.pq_private_keys.clear();
    for( auto& key : my->_wallet.pq_memo_keys )
-      explicit_bzero( (void*)key.second.data(), key.second.size() );
+      secure_wipe_mem( (void*)key.second.data(), key.second.size() );
    my->_wallet.pq_memo_keys.clear();
+   // N3/N5: zeroize cached memo plaintext and clear the sender cache on lock
+   // so no plaintext survives in memory after the wallet is locked.
+   for( auto& entry : my->_wallet.local_memo_store )
+      secure_wipe_mem( (void*)entry.second.data(), entry.second.size() );
+   my->_wallet.local_memo_store.clear();
    my->_checksum = fc::sha256();
    my->self.lock_changed(true);
 } FC_CAPTURE_AND_RETHROW() }
@@ -1451,14 +1495,18 @@ void wallet_api::lock()const
 void wallet_api::unlock( const string& password )const
 { try {
    FC_ASSERT(password.size() > 0);
-   // Entropy floor: 60 bits for light tier (Spec §7.2 light tier minimum)
-   FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
-              "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
+   // Entropy floor: 60 bits for light tier, 80 bits for high tier (Spec §7.2).
+   const fc::argon2_tier tier = my->_wallet.kdf_tier == 1 ? fc::argon2_tier::high : fc::argon2_tier::light;
+   const uint32_t floor_bits = tier == fc::argon2_tier::high
+       ? fc::ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS
+       : fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS;
+   FC_ASSERT( fc::entropy_meets_floor( password, floor_bits ),
+              "Password does not meet entropy floor for tier (light=60 bits, high=80 bits)" );
 
    const string salt_account = my->_wallet.seal_key_account
                                   ? *my->_wallet.seal_key_account
                                   : my->get_salt_account_name();
-   const fc::sha256 seal_key = derive_wallet_seal_key( password, salt_account );
+   const fc::sha256 seal_key = derive_wallet_seal_key( password, salt_account, tier );
 
    // Parse sealed box: nonce (12) || ciphertext || tag (16)
    const auto& sealed = my->_wallet.cipher_keys;
@@ -1497,6 +1545,10 @@ void wallet_api::unlock( const string& password )const
       my->_pq_memo_keys = std::move(pk.pq_memo_keys);
       my->_checksum = seal_key;
       my->self.lock_changed(false);
+      // N3: zeroize decrypted plaintext, packed body and the key-arr copy.
+      secure_wipe_container( decrypted );
+      secure_wipe_mem( body.data(), body.size() );
+      secure_wipe_mem( key_arr.data(), key_arr.size() );
       return;
    }
 
@@ -1520,12 +1572,21 @@ void wallet_api::unlock( const string& password )const
       my->_checksum = seal_key;
       my->encrypt_keys(); // upgrade in memory to the password-sealed format
       my->self.lock_changed(false);
+      // N3: zeroize legacy intermediates.
+      secure_wipe_container( legacy );
+      secure_wipe_mem( legacy_arr.data(), legacy_arr.size() );
+      secure_wipe_container( legacy_plain );
+      secure_wipe_mem( key_arr.data(), key_arr.size() );
       return;
    }
    catch( const fc::exception& )
    {
       // Fall through to the invalid-password error.
    }
+
+   // N3: wipe any material that held the candidate key before throwing.
+   secure_wipe_mem( key_arr.data(), key_arr.size() );
+   secure_wipe_container( decrypted );
 
    FC_THROW( "Invalid password" );
 } FC_CAPTURE_AND_RETHROW() }
@@ -1534,13 +1595,18 @@ void wallet_api::set_password( const string& password )const
 {
    if( !is_new() )
       FC_ASSERT( !is_locked(), "The wallet must be unlocked before the password can be set" );
-   FC_ASSERT( fc::entropy_meets_floor( password, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ),
-              "Password does not meet entropy floor (minimum 12 characters, 60 bits entropy)" );
+   // Entropy floor: 60 bits for light tier, 80 bits for high tier (Spec §7.2).
+   const fc::argon2_tier tier = my->_wallet.kdf_tier == 1 ? fc::argon2_tier::high : fc::argon2_tier::light;
+   const uint32_t floor_bits = tier == fc::argon2_tier::high
+       ? fc::ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS
+       : fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS;
+   FC_ASSERT( fc::entropy_meets_floor( password, floor_bits ),
+              "Password does not meet entropy floor for tier (light=60 bits, high=80 bits)" );
    // Pin the salt account when the blob is first sealed so a later change to
    // my_accounts cannot make the wallet unopenable.
    if( !my->_wallet.seal_key_account )
       my->_wallet.seal_key_account = my->get_salt_account_name();
-   my->_checksum = derive_wallet_seal_key( password, *my->_wallet.seal_key_account );
+   my->_checksum = derive_wallet_seal_key( password, *my->_wallet.seal_key_account, tier );
    lock();
 }
 

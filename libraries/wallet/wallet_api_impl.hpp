@@ -209,7 +209,8 @@ public:
 
    // BSIP-138: derive the three PQ roles from a brainkey.
    vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
-                                                            uint32_t account_index )const;
+                                                            uint32_t account_index,
+                                                            const std::vector<char>& extra_entropy = {} )const;
 
    // BSIP-138: derive a role key from a brainkey and register it for signing
    // (ML-DSA) or memo decryption (ML-KEM). Returns the ML-DSA public key (base58).
@@ -378,7 +379,7 @@ public:
 
    memo_data sign_memo_pq(string from, string to, string memo);
 
-   string read_memo_pq(const memo_data& md);
+   string read_memo_pq(const memo_data& md, const string& account_name = "");
 
    signed_message sign_message(string signer, string message);
 

@@ -38,6 +38,9 @@
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/pq_types.hpp>
 #include <fc/crypto/pq_verifier.hpp>
+#include <fc/crypto/argon2id.hpp>
+#include <fc/crypto/hybrid.hpp>
+#include <graphene/protocol/pq_memo.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/io/fstream.hpp>
 #include <fc/io/json.hpp>
@@ -252,6 +255,215 @@ BOOST_AUTO_TEST_CASE( wallet_rejects_wrong_password )
    BOOST_CHECK( !wallet->is_locked() );
 
 
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * N1: high tier is persisted in wallet_data, uses the 256 MiB / 80-bit floor,
+ * and round-trips through seal/unlock. Light tier remains the default (0)
+ * for old wallets.
+ */
+BOOST_AUTO_TEST_CASE( wallet_high_tier_round_trip_and_floor )
+{ try {
+   const std::string filename = ( data_dir.path() / "wallet_g06_high_tier.wallet" ).string();
+
+   auto wallet = make_test_wallet( *this, filename );
+
+   // Light tier is the default for a fresh/old wallet.
+   BOOST_CHECK_EQUAL( wallet->my->_wallet.kdf_tier, 0u );
+
+   // Opt into high tier before sealing.
+   wallet->my->_wallet.kdf_tier = 1;
+   wallet->set_password( WALLET_TEST_PASSWORD );   // clears 80-bit floor, 256 MiB
+   BOOST_REQUIRE( wallet->is_locked() );
+
+   // The persisted tier survives a save/reload cycle.
+   wallet->save_wallet_file();
+   wallet_data reloaded = fc::json::from_file( filename )
+                              .as<wallet_data>( 2 * GRAPHENE_MAX_NESTED_OBJECTS );
+   BOOST_CHECK_EQUAL( reloaded.kdf_tier, 1u );
+
+   // Unlock under high tier restores the sealed keys.
+   wallet->unlock( WALLET_TEST_PASSWORD );
+   BOOST_CHECK( !wallet->is_locked() );
+
+   // Relock and re-unlock: tier is still high and the floor still applies.
+   wallet->lock();
+   BOOST_CHECK( wallet->is_locked() );
+   wallet->unlock( WALLET_TEST_PASSWORD );
+   BOOST_CHECK( !wallet->is_locked() );
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * N1: a password that clears the light-tier 60-bit floor but not the
+ * high-tier 80-bit floor is rejected when the wallet is high tier, and
+ * accepted at light tier (default).
+ */
+BOOST_AUTO_TEST_CASE( wallet_high_tier_rejects_weak_password )
+{ try {
+   const std::string filename = ( data_dir.path() / "wallet_g06_high_weak.wallet" ).string();
+
+   auto wallet = make_test_wallet( *this, filename );
+   wallet->my->_wallet.kdf_tier = 1; // high tier, 80-bit floor
+
+   // 15 lowercase letters: ~70 bits entropy -> passes light (60), fails high (80).
+   BOOST_CHECK_THROW( wallet->set_password( "abcdefghijklmno" ), fc::exception );
+   BOOST_CHECK( wallet->is_locked() );
+
+   // The same password is accepted at light tier (default).
+   auto wallet2 = make_test_wallet( *this,
+                                    ( data_dir.path() / "wallet_g06_light_weak.wallet" ).string() );
+   wallet2->set_password( "abcdefghijklmno" ); // light tier, 60-bit floor
+   BOOST_REQUIRE( wallet2->is_locked() );
+   wallet2->unlock( "abcdefghijklmno" );
+   BOOST_CHECK( !wallet2->is_locked() );
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * N5: the local memo cache is bound to the (account_id, kem_ct-hash) pair.
+ * Two entries sharing a hash under different account IDs must not leak
+ * plaintext to the wrong account. The cache is cleared on lock().
+ */
+BOOST_AUTO_TEST_CASE( wallet_pq_memo_cache_isolates_by_account )
+{ try {
+   const std::string filename = ( data_dir.path() / "wallet_g06_memo_cache.wallet" ).string();
+
+   auto wallet = make_test_wallet( *this, filename );
+   wallet->set_password( WALLET_TEST_PASSWORD );
+   wallet->unlock( WALLET_TEST_PASSWORD );
+
+   // Build a real PQ memo envelope so read_memo_pq can parse it and compute
+   // the KEM-ciphertext hash used as the cache key.
+   auto kp = fc::mlkem1024_keypair();
+   auto env = pq_memo_encrypt( kp.first, std::vector<char>( "dummy memo", "dummy memo" + 11 ), false, fc::optional<fc::ecc::public_key>() );
+   memo_data md;
+   md.pq_ciphertext.value = env.serialize();
+
+   fc::sha256 memo_key = fc::sha256::hash( env.kem_ct.data(), env.kem_ct.size() );
+   auto& store = wallet->my->_wallet.local_memo_store;
+
+   // Two accounts share the same KEM-ciphertext hash.
+   const account_id_type acct0 = get_account( "init0" ).get_id();
+   const account_id_type acct1 = get_account( "init1" ).get_id();
+   store[ std::make_pair( acct0, memo_key ) ] = "plaintext-for-init0";
+   store[ std::make_pair( acct1, memo_key ) ] = "plaintext-for-init1";
+
+   // Reading as init0 returns init0's plaintext, not init1's.
+   BOOST_CHECK_EQUAL( wallet->my->read_memo_pq( md, "init0" ), "plaintext-for-init0" );
+   // Reading as init1 returns init1's plaintext, not init0's.
+   BOOST_CHECK_EQUAL( wallet->my->read_memo_pq( md, "init1" ), "plaintext-for-init1" );
+
+   // Locking clears the cache so no plaintext survives.
+   wallet->lock();
+   BOOST_CHECK( wallet->is_locked() );
+   BOOST_CHECK( wallet->my->_wallet.local_memo_store.empty() );
+
+   // After lock, reading is rejected because the wallet is locked.
+   BOOST_CHECK_THROW( wallet->my->read_memo_pq( md, "init0" ), fc::exception );
+
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * N4: 32-byte extra entropy changes the derived seeds; a malformed
+ * extra-entropy length is rejected; the 80-bit brainkey entropy floor is
+ * enforced before derivation.
+ */
+BOOST_AUTO_TEST_CASE( wallet_brainkey_extra_entropy_and_floor )
+{ try {
+   const std::string filename = ( data_dir.path() / "wallet_g06_brainkey.wallet" ).string();
+
+   auto wallet = make_test_wallet( *this, filename );
+
+   const std::string brainkey =
+      "abandon abandon abandon abandon abandon abandon abandon abandon "
+      "abandon abandon abandon abandon abandon abandon abandon about";
+
+   // No extra entropy: derives three roles.
+   auto no_extra = wallet->derive_pq_keys_from_brain_key( brainkey, 0 );
+   BOOST_REQUIRE_EQUAL( no_extra.size(), 3u );
+
+   // 32-byte extra entropy changes the derived seeds.
+   std::vector<char> extra32( 32, 0x42 );
+   auto with_extra = wallet->derive_pq_keys_from_brain_key( brainkey, 0, extra32 );
+   BOOST_REQUIRE_EQUAL( with_extra.size(), 3u );
+   BOOST_CHECK_NE( with_extra[0].mldsa_seed_hex, no_extra[0].mldsa_seed_hex );
+   BOOST_CHECK_NE( with_extra[0].mlkem_seed_hex, no_extra[0].mlkem_seed_hex );
+
+   // Malformed extra-entropy length (16 bytes) is rejected.
+   std::vector<char> extra16( 16, 0x42 );
+   BOOST_CHECK_THROW( wallet->derive_pq_keys_from_brain_key( brainkey, 0, extra16 ), fc::exception );
+
+   // A weak brainkey (below the 80-bit floor) is rejected.
+   BOOST_CHECK_THROW( wallet->derive_pq_keys_from_brain_key( "weak", 0 ), fc::exception );
+
+} FC_LOG_AND_RETHROW() }
+
+/**
+ * N2 / BLOCKER-11: entropy_meets_floor rejects repeated-character passwords
+ * and enforces the 60-bit light / 80-bit high tier boundaries.
+ */
+BOOST_AUTO_TEST_CASE( entropy_meets_floor_rejects_weak_and_repeated )
+{
+   // Repeated-character password: passes neither floor once repetition is
+   // rejected (it would otherwise estimate ~61 bits at light tier).
+   BOOST_CHECK( !fc::entropy_meets_floor( "aaaaaaaaaaaaa", fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ) );
+   BOOST_CHECK( !fc::entropy_meets_floor( "aaaaaaaaaaaaa", fc::ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS ) );
+
+   // 15 lowercase letters: ~70 bits entropy -> passes light (60), fails high (80).
+   BOOST_CHECK( fc::entropy_meets_floor( "abcdefghijklmno", fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ) );
+   BOOST_CHECK( !fc::entropy_meets_floor( "abcdefghijklmno", fc::ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS ) );
+
+   // The standard wallet test password clears both floors.
+   BOOST_CHECK( fc::entropy_meets_floor( WALLET_TEST_PASSWORD, fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ) );
+   BOOST_CHECK( fc::entropy_meets_floor( WALLET_TEST_PASSWORD, fc::ARGON2ID_HIGH_TIER_ENTROPY_FLOOR_BITS ) );
+
+   // Too short (< 12 chars) always fails.
+   BOOST_CHECK( !fc::entropy_meets_floor( "short", fc::ARGON2ID_LIGHT_TIER_ENTROPY_FLOOR_BITS ) );
+}
+
+/**
+ * N6: recompute the checked-in Argon2id KDF vectors from
+ * docs/working/fixtures/kdf/argon2id_vectors.json using
+ * fc::argon2id_derive + fc::hkdf_sha384 with info "BTS-PQ-WALLET-KEK/v1" and
+ * assert the derived_key_hex matches. Uses argon2id_derive directly so the
+ * "weak" short-password vector (which intentionally bypasses the wallet
+ * entropy floor) is still reproduced.
+ */
+BOOST_AUTO_TEST_CASE( kdf_vectors_reproduce_checked_in_vectors )
+{ try {
+   const std::string path = "../../docs/working/fixtures/kdf/argon2id_vectors.json";
+   fc::variant v = fc::json::from_file( path );
+   const fc::variant_object& vo = v.get_object();
+   const fc::variants& vectors = vo[ "vectors" ].get_array();
+
+   const std::string info_str = "BTS-PQ-WALLET-KEK/v1";
+   std::vector<char> info( info_str.begin(), info_str.end() );
+   std::vector<char> empty_salt;
+
+   for( const auto& vec : vectors )
+   {
+      const fc::variant_object& o = vec.get_object();
+      const std::string name = o[ "name" ].as_string();
+      const std::string tier = o[ "tier" ].as_string();
+      const std::string account = o[ "account" ].as_string();
+      const std::string password = o[ "password" ].as_string();
+      const std::string salt_hex = o[ "salt_hex" ].as_string();
+      const std::string expected_hex = o[ "derived_key_hex" ].as_string();
+
+      // Salt is the literal UTF-8 string (tier prefix || account).
+      std::vector<char> salt( salt_hex.size() / 2 );
+      size_t n = fc::from_hex( salt_hex, salt.data(), salt.size() );
+      salt.resize( n );
+
+      std::vector<char> password_vec( password.begin(), password.end() );
+      uint32_t memory_kib = ( tier == "high" ) ? 262144 : 65536;
+
+      std::vector<char> kek = fc::argon2id_derive( password_vec, salt, 32, 3, memory_kib, 1 );
+      std::vector<char> derived = fc::hkdf_sha384( kek, empty_salt, info, 32 );
+
+      BOOST_CHECK_MESSAGE( fc::to_hex( derived.data(), static_cast<uint32_t>( derived.size() ) )
+                               == expected_hex,
+                           "KDF vector " << name << " does not reproduce" );
+   }
 } FC_LOG_AND_RETHROW() }
 
 /**

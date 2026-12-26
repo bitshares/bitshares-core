@@ -160,6 +160,23 @@ namespace graphene { namespace wallet { namespace detail {
          sealed.insert( sealed.end(), box.ciphertext.begin(), box.ciphertext.end() );
          sealed.insert( sealed.end(), box.tag.begin(), box.tag.end() );
          _wallet.cipher_keys = sealed;
+
+         // N3: zeroize the packed plaintext and key material now sealed into the blob.
+         for( auto& kv : data.keys )
+            explicit_bzero( (void*)kv.second.data(), kv.second.size() );
+         for( auto& kv : data.pq_private_keys )
+            explicit_bzero( (void*)kv.second.data(), kv.second.size() );
+         for( auto& kv : data.pq_memo_keys )
+            explicit_bzero( (void*)kv.second.data(), kv.second.size() );
+         data.keys.clear();
+         data.pq_private_keys.clear();
+         data.pq_memo_keys.clear();
+         data.checksum = fc::sha256();
+         explicit_bzero( body.data(), body.size() );
+         body.clear();
+         explicit_bzero( plain_txt.data(), plain_txt.size() );
+         plain_txt.clear();
+         explicit_bzero( key_arr.data(), key_arr.size() );
       }
    }
 
@@ -291,7 +308,7 @@ namespace graphene { namespace wallet { namespace detail {
       return md;
    }
 
-   string wallet_api_impl::read_memo_pq( const memo_data& md )
+   string wallet_api_impl::read_memo_pq( const memo_data& md, const string& account_name )
    {
       FC_ASSERT(!is_locked());
 
@@ -304,12 +321,32 @@ namespace graphene { namespace wallet { namespace detail {
          graphene::protocol::pq_memo_envelope::parse( md.pq_ciphertext.value );
 
       // Sender-read asymmetry mitigation: the sender keeps a local plaintext copy
-      // keyed by the memo's unique KEM ciphertext.
+      // keyed by (account_id, sha256(kem_ct)). When the caller's account is known,
+      // match on the complete pair so a memo sent to another account with the same
+      // KEM-ciphertext hash cannot leak its plaintext.
       fc::sha256 memo_key = fc::sha256::hash( env.kem_ct.data(), env.kem_ct.size() );
-      for( const auto& [key, plaintext] : _wallet.local_memo_store )
+      if( !account_name.empty() )
       {
-         if( key.second == memo_key )
-            return plaintext;
+         try
+         {
+            account_id_type account_id = get_account( account_name ).get_id();
+            auto it = _wallet.local_memo_store.find( std::make_pair( account_id, memo_key ) );
+            if( it != _wallet.local_memo_store.end() )
+               return it->second;
+         }
+         catch( const fc::exception& )
+         {
+            // Unknown account: fall through to decryption-key attempt below.
+         }
+      }
+      else
+      {
+         // Backward-compatible path: match on memo_key only (pre-fix behavior).
+         for( const auto& [key, plaintext] : _wallet.local_memo_store )
+         {
+            if( key.second == memo_key )
+               return plaintext;
+         }
       }
 
       // Try each imported PQ memo decapsulation key. A wrong key yields a GCM
@@ -816,15 +853,16 @@ string wallet_api_impl::export_pq_memo_key( const string& account_name_or_id )co
 }
 
 vector<pq_brain_key_info> wallet_api_impl::derive_pq_keys_from_brain_key(
-      const string& brain_key, uint32_t account_index )const
+      const string& brain_key, uint32_t account_index,
+      const std::vector<char>& extra_entropy )const
 {
-   return graphene::wallet::utility::derive_pq_keys_from_brain_key( brain_key, account_index, _chain_id );
+   return graphene::wallet::utility::derive_pq_keys_from_brain_key( brain_key, account_index, _chain_id, extra_entropy );
 }
 
 string wallet_api_impl::import_pq_key_from_brain_key( const string& brain_key, uint32_t account_index,
                                                       const string& role )
 {
-   vector<pq_brain_key_info> derived = derive_pq_keys_from_brain_key( brain_key, account_index );
+   vector<pq_brain_key_info> derived = derive_pq_keys_from_brain_key( brain_key, account_index, {} );
    for( const pq_brain_key_info& info : derived )
    {
       if( info.role != role )
