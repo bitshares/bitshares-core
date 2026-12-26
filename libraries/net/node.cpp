@@ -2154,225 +2154,235 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
         }
    }
 
-   void node_impl::on_connection_accepted_message( peer_connection* originating_peer,
-                                                   const connection_accepted_message& conn_accepted )
-   {
-      VERIFY_CORRECT_THREAD();
-      // Gatekeeping code
-      // We only send one address request message shortly after connected
-      if( originating_peer->our_state != peer_connection::our_connection_state::just_connected )
-      {
-         // Log and ignore
-         wlog( "Received an unexpected connection_accepted message from ${peer}",
-               ("peer", originating_peer->get_remote_endpoint()) );
-         return;
-      }
+       void node_impl::on_connection_accepted_message( peer_connection* originating_peer,
+                                                    const connection_accepted_message& conn_accepted )
+    {
+       VERIFY_CORRECT_THREAD();
+       // Gatekeeping code
+       // We only send one address request message shortly after connected
+       if( originating_peer->our_state != peer_connection::our_connection_state::just_connected )
+       {
+          // Log and ignore
+          wlog( "Received an unexpected connection_accepted message from ${peer}",
+                ("peer", originating_peer->get_remote_endpoint()) );
+          return;
+       }
 
-      // Arena R4-PT-08: Check responder's PQ format fingerprint from connection_accepted
-      // user_data. Both initiator and responder must agree on format to avoid
-      // serving blocks under mismatched serialization formats (R9-021: use activation latch).
-      if( _node_configuration.pq_required )
-      {
-         const std::string our_format =
-            (_delegate->get_pq_activation_height() > 0 &&
-             _delegate->get_block_number(_delegate->get_head_block_id()) >= _delegate->get_pq_activation_height())
-               ? "pq1" : "legacy";
-         const std::string peer_format = conn_accepted.pq_format.valid()
-               ? *conn_accepted.pq_format : "legacy";
-         if( peer_format != our_format )
-         {
-            wlog( "PQ format mismatch with peer ${peer}: ours ${ours}, theirs ${theirs}",
-                  ("peer", originating_peer->get_remote_endpoint())("ours", our_format)("theirs", peer_format) );
-            connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
-                                                            *originating_peer->get_remote_endpoint(),
-                                                            rejection_reason_code::unspecified,
-                                                            "pq_format_mismatch" );
-            originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
-            originating_peer->send_message( message(connection_rejected) );
-            disconnect_from_peer( originating_peer, "PQ format mismatch" );
-            return;
-         }
-      }
+       // Arena R4-PT-08: Check responder's PQ format fingerprint from connection_accepted
+       // user_data. Both initiator and responder must agree on format to avoid
+       // serving blocks under mismatched serialization formats (R9-021: use activation latch).
+       if( _node_configuration.pq_required )
+       {
+          const std::string our_format =
+             (_delegate->get_pq_activation_height() > 0 &&
+              _delegate->get_block_number(_delegate->get_head_block_id()) >= _delegate->get_pq_activation_height())
+                ? "pq1" : "legacy";
+          const std::string peer_format = conn_accepted.pq_format.valid()
+                ? *conn_accepted.pq_format : "legacy";
+          if( peer_format != our_format )
+          {
+             wlog( "PQ format mismatch with peer ${peer}: ours ${ours}, theirs ${theirs}",
+                   ("peer", originating_peer->get_remote_endpoint())("ours", our_format)("theirs", peer_format) );
+             connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                             *originating_peer->get_remote_endpoint(),
+                                                             rejection_reason_code::unspecified,
+                                                             "pq_format_mismatch" );
+             originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+             originating_peer->send_message( message(connection_rejected) );
+             disconnect_from_peer( originating_peer, "PQ format mismatch" );
+             return;
+          }
+       }
 
-      // Arena R4-PT-06: When pq_required, responder must include all PQ
-      // handshake fields in connection_accepted. A responder without them
-      // is legacy; refuse the connection rather than silently downgrading.
-      if( _node_configuration.pq_required &&
-          ( !conn_accepted.pq_memo_key.valid() ||
-            !conn_accepted.pq_identity_key.valid() ||
-            !conn_accepted.kem_ct_to_initiator.valid() ) )
-      {
-         wlog( "PQ required but peer ${peer} sent no PQ handshake fields in connection_accepted",
-               ("peer", originating_peer->get_remote_endpoint()) );
-         connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+       // Arena R4-PT-06: When pq_required, responder must include all PQ
+       // handshake fields in connection_accepted. A responder without them
+       // is legacy; refuse the connection rather than silently downgrading.
+       if( _node_configuration.pq_required &&
+           ( !conn_accepted.pq_memo_key.valid() ||
+             !conn_accepted.pq_identity_key.valid() ||
+             !conn_accepted.kem_ct_to_initiator.valid() ) )
+       {
+          wlog( "PQ required but peer ${peer} sent no PQ handshake fields in connection_accepted",
+                ("peer", originating_peer->get_remote_endpoint()) );
+          connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
                                                           *originating_peer->get_remote_endpoint(),
                                                           rejection_reason_code::unspecified,
                                                           "pq_required_but_peer_is_legacy" );
-         originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
-         originating_peer->send_message( message(connection_rejected) );
-         disconnect_from_peer( originating_peer, "PQ required but peer is legacy" );
-         return;
+          originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+          originating_peer->send_message( message(connection_rejected) );
+          disconnect_from_peer( originating_peer, "PQ required but peer is legacy" );
+          return;
+        }
+
+       // BTS-PQ-1 Task 3.2: verify the responder's ML-DSA-87 transcript signature.
+       if( conn_accepted.pq_transcript_signature.valid() && originating_peer->last_hello_message.valid() )
+       {
+          if( !conn_accepted.pq_identity_key.valid() )
+          {
+             wlog( "Peer ${peer} sent a PQ transcript signature but no pq_identity_key",
+                   ("peer", originating_peer->get_remote_endpoint()) );
+             if( _node_configuration.pq_required )
+             {
+                disconnect_from_peer( originating_peer, "Missing PQ identity key in connection_accepted" );
+                return;
+             }
+          }
+          else
+          {
+             try
+             {
+                fc::mldsa87_public_key responder_pq_pub_key = fc::mldsa87_public_key::from_base58(
+                   *conn_accepted.pq_identity_key );
+                fc::sha384 transcript_hash = compute_p2p_pq_transcript(
+                   *originating_peer->last_hello_message,
+                   conn_accepted.pq_memo_key,
+                   conn_accepted.kem_ct_to_initiator,
+                   conn_accepted.pq_identity_key );
+                originating_peer->pq_transcript_hash = transcript_hash;
+                std::vector<char> pq_sig_bytes = fc::from_base58( *conn_accepted.pq_transcript_signature );
+                fc::verify_result result = fc::pq_dual_verify(
+                   responder_pq_pub_key,
+                   std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
+                   pq_sig_bytes );
+                if( !result.verified() )
+                {
+                   wlog( "Invalid PQ transcript signature in connection_accepted from peer ${peer}",
+                         ("peer", originating_peer->get_remote_endpoint()) );
+                   if( _node_configuration.pq_required )
+                   {
+                      disconnect_from_peer( originating_peer,
+                                            "Invalid PQ transcript signature in connection_accepted" );
+                      return;
+                   }
+                }
+                else
+                {
+                   ilog( "Verified PQ transcript signature in connection_accepted from peer ${peer}",
+                         ("peer", originating_peer->get_remote_endpoint()) );
+                }
+             }
+             catch( const fc::exception& e )
+             {
+                wlog( "Failed to verify PQ transcript signature from peer ${peer}: ${e}",
+                      ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
+                if( _node_configuration.pq_required )
+                {
+                   disconnect_from_peer( originating_peer, "PQ transcript verification failed" );
+                   return;
+                }
+             }
+          }
        }
 
-      // BTS-PQ-1 Task 3.2: verify the responder's ML-DSA-87 transcript signature.
-      if( conn_accepted.pq_transcript_signature.valid() && originating_peer->last_hello_message.valid() )
-      {
-         if( !conn_accepted.pq_identity_key.valid() )
-         {
-            wlog( "Peer ${peer} sent a PQ transcript signature but no pq_identity_key",
-                  ("peer", originating_peer->get_remote_endpoint()) );
-            if( _node_configuration.pq_required )
-            {
-               disconnect_from_peer( originating_peer, "Missing PQ identity key in connection_accepted" );
-               return;
-            }
-         }
-         else
-         {
-            try
-            {
-               fc::mldsa87_public_key responder_pq_pub_key = fc::mldsa87_public_key::from_base58(
-                  *conn_accepted.pq_identity_key );
-               fc::sha384 transcript_hash = compute_p2p_pq_transcript(
-                  *originating_peer->last_hello_message,
-                  conn_accepted.pq_memo_key,
-                  conn_accepted.kem_ct_to_initiator,
-                  conn_accepted.pq_identity_key );
-               originating_peer->pq_transcript_hash = transcript_hash;
-               std::vector<char> pq_sig_bytes = fc::from_base58( *conn_accepted.pq_transcript_signature );
-               fc::verify_result result = fc::pq_dual_verify(
-                  responder_pq_pub_key,
-                  std::vector<char>( transcript_hash.data(), transcript_hash.data() + 48 ),
-                  pq_sig_bytes );
-               if( !result.verified() )
-               {
-                  wlog( "Invalid PQ transcript signature in connection_accepted from peer ${peer}",
-                        ("peer", originating_peer->get_remote_endpoint()) );
-                  if( _node_configuration.pq_required )
-                  {
-                     disconnect_from_peer( originating_peer,
-                                           "Invalid PQ transcript signature in connection_accepted" );
-                     return;
-                  }
-               }
-               else
-               {
-                  ilog( "Verified PQ transcript signature in connection_accepted from peer ${peer}",
-                        ("peer", originating_peer->get_remote_endpoint()) );
-               }
-            }
-            catch( const fc::exception& e )
-            {
-               wlog( "Failed to verify PQ transcript signature from peer ${peer}: ${e}",
-                     ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
-               if( _node_configuration.pq_required )
-               {
-                  disconnect_from_peer( originating_peer, "PQ transcript verification failed" );
-                  return;
-               }
-            }
-         }
-      }
+       // BTS-PQ-1 Task 3.2: complete the bidirectional KEM as the initiator.
+       fc::optional<std::string> kem_ct_to_responder;
+       if( conn_accepted.pq_memo_key.valid() && conn_accepted.kem_ct_to_initiator.valid()
+           && _node_configuration.pq_encapsulation_key.valid()
+           && originating_peer->last_hello_message.valid() )
+       {
+          try
+          {
+             FC_ASSERT( _node_configuration.pq_decapsulation_key.valid(),
+                        "PQ decapsulation key not configured for this node" );
+             fc::mlkem_encapsulation_key responder_ek =
+                fc::mlkem_encapsulation_key::from_base58( *conn_accepted.pq_memo_key );
+             std::vector<char> r2i_ct = fc::from_base58( *conn_accepted.kem_ct_to_initiator );
+             std::array<unsigned char, 32> ss_r2i_arr =
+                fc::mlkem1024_decaps( *_node_configuration.pq_decapsulation_key, r2i_ct );
+             originating_peer->pq_ss_r2i.assign( ss_r2i_arr.begin(), ss_r2i_arr.end() );
+             originating_peer->pq_peer_encapsulation_key = responder_ek.data();
 
-      // BTS-PQ-1 Task 3.2: complete the bidirectional KEM as the initiator.
-      fc::optional<std::string> kem_ct_to_responder;
-      if( conn_accepted.pq_memo_key.valid() && conn_accepted.kem_ct_to_initiator.valid()
-          && _node_configuration.pq_encapsulation_key.valid()
-          && originating_peer->last_hello_message.valid() )
-      {
-         try
-         {
-            FC_ASSERT( _node_configuration.pq_decapsulation_key.valid(),
-                       "PQ decapsulation key not configured for this node" );
-            fc::mlkem_encapsulation_key responder_ek =
-               fc::mlkem_encapsulation_key::from_base58( *conn_accepted.pq_memo_key );
-            std::vector<char> r2i_ct = fc::from_base58( *conn_accepted.kem_ct_to_initiator );
-            std::array<unsigned char, 32> ss_r2i_arr =
-               fc::mlkem1024_decaps( *_node_configuration.pq_decapsulation_key, r2i_ct );
-            originating_peer->pq_ss_r2i.assign( ss_r2i_arr.begin(), ss_r2i_arr.end() );
-            originating_peer->pq_peer_encapsulation_key = responder_ek.data();
+             auto encaps = fc::mlkem1024_encaps( responder_ek );
+             originating_peer->pq_ss_i2r.assign(
+                encaps.shared_secret.begin(), encaps.shared_secret.end() );
+             kem_ct_to_responder = fc::to_base58( encaps.ciphertext );
 
-            auto encaps = fc::mlkem1024_encaps( responder_ek );
-            originating_peer->pq_ss_i2r.assign(
-               encaps.shared_secret.begin(), encaps.shared_secret.end() );
-            kem_ct_to_responder = fc::to_base58( encaps.ciphertext );
+             // Compute FULL canonical transcript now that both KEM CTs are known.
+             fc::sha512 classical_secret = originating_peer->get_shared_secret();
+             fc::sha384 transcript_hash = compute_p2p_pq_transcript(
+                *originating_peer->last_hello_message,
+                conn_accepted.pq_memo_key,
+                conn_accepted.kem_ct_to_initiator,
+                conn_accepted.pq_identity_key,
+                kem_ct_to_responder,
+                classical_secret );
+             originating_peer->pq_transcript_hash = transcript_hash;
 
-            // Compute FULL canonical transcript now that both KEM CTs are known.
-            fc::sha512 classical_secret = originating_peer->get_shared_secret();
-            fc::sha384 transcript_hash = compute_p2p_pq_transcript(
-               *originating_peer->last_hello_message,
-               conn_accepted.pq_memo_key,
-               conn_accepted.kem_ct_to_initiator,
-               conn_accepted.pq_identity_key,
-               kem_ct_to_responder,
-               classical_secret );
-            originating_peer->pq_transcript_hash = transcript_hash;
+             std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
+             std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
+             std::vector<char> session_key = fc::derive_p2p_session_key(
+                classical_vec,
+                originating_peer->pq_ss_i2r,
+                originating_peer->pq_ss_r2i,
+                _node_configuration.pq_encapsulation_key->data(),
+                responder_ek.data(),
+                transcript_vec );
+             FC_ASSERT( session_key.size() == 32,
+                        "PQ session key must be exactly 32 bytes, got ${s}",
+                        ("s", session_key.size()) );
+             std::copy( session_key.begin(), session_key.end(),
+                        originating_peer->pq_session_secret.begin() );
+             originating_peer->has_pq_session_secret = true;
 
-            std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
-            std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
-            std::vector<char> session_key = fc::derive_p2p_session_key(
-               classical_vec,
-               originating_peer->pq_ss_i2r,
-               originating_peer->pq_ss_r2i,
-               _node_configuration.pq_encapsulation_key->data(),
-               responder_ek.data(),
-               transcript_vec );
-            FC_ASSERT( session_key.size() == 32,
-                       "PQ session key must be exactly 32 bytes, got ${s}",
-                       ("s", session_key.size()) );
-            std::copy( session_key.begin(), session_key.end(),
-                       originating_peer->pq_session_secret.begin() );
-            originating_peer->has_pq_session_secret = true;
+             // R4-PT-05: store session secret, then wait for peer confirmation before rekeying.
+             // The confirmation is sent after the address_request (below) so the responder
+             // can store its session secret before receiving our confirmation (F3 fix).
+             originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
+             originating_peer->pq_hs_state = peer_connection::pq_handshake_state::awaiting_confirmation;
 
-            // R4-PT-05: store session secret, send confirmation under classical layer,
-            // then wait for peer confirmation before rekeying.
-            originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
-            originating_peer->pq_hs_state = peer_connection::pq_handshake_state::awaiting_confirmation;
+             ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (initiator), session key derived",
+                   ("peer", originating_peer->get_remote_endpoint()) );
+          }
+          catch( const fc::exception& e )
+          {
+             wlog( "PQ KEM handshake failed with peer ${peer}: ${e}",
+                   ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
+             if( _node_configuration.pq_required )
+             {
+                disconnect_from_peer( originating_peer, "pq_handshake_failed" );
+                return;
+             }
+          }
+       }
 
-            // Send our confirmation under classical layer using HKDF-derived confirmation key.
-            // Bind confirmation to role and full transcript hash to prevent reflection attacks (P2P-01).
-            std::array<unsigned char, 32> confirm_key = derive_pq_confirm_key( originating_peer->pq_session_secret, true );
-            fc::hmac<fc::sha256> hmac;
-            // Include role ("initiator") and transcript hash in the confirmation payload.
-            std::vector<char> confirm_payload;
-            confirm_payload.insert( confirm_payload.end(), "initiator", "initiator" + 9 );
-            FC_ASSERT( originating_peer->pq_transcript_hash.valid() );
-            const auto& opt_transcript_hash = *originating_peer->pq_transcript_hash;
-            confirm_payload.insert( confirm_payload.end(),
-                opt_transcript_hash.data(),
-                opt_transcript_hash.data() + 48 );
-            fc::sha256 hmac_result = hmac.digest(
-                reinterpret_cast<const char*>(confirm_key.data()), 32,
-                confirm_payload.data(), confirm_payload.size() );
-            std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
-            pq_key_confirmation_message confirm_msg;
-            confirm_msg.confirmation = confirm_data;
-            originating_peer->send_message( confirm_msg );
+       ilog( "Received a connection_accepted in response to my \"hello\" from ${peer}",
+             ("peer", originating_peer->get_remote_endpoint()) );
+       originating_peer->negotiation_status = peer_connection::connection_negotiation_status::peer_connection_accepted;
+       originating_peer->our_state = peer_connection::our_connection_state::connection_accepted;
+       originating_peer->expecting_address_message = true;
+       address_request_message addr_request;
+       addr_request.pq_kem_ct_to_responder = kem_ct_to_responder;
+       originating_peer->send_message(addr_request);
 
-            ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (initiator), sent confirmation",
-                  ("peer", originating_peer->get_remote_endpoint()) );
-         }
-         catch( const fc::exception& e )
-         {
-            wlog( "PQ KEM handshake failed with peer ${peer}: ${e}",
-                  ("peer", originating_peer->get_remote_endpoint())("e", e.to_detail_string()) );
-            if( _node_configuration.pq_required )
-            {
-               disconnect_from_peer( originating_peer, "pq_handshake_failed" );
-               return;
-            }
-         }
-      }
+       // Send our confirmation under classical layer using HKDF-derived confirmation key.
+       // Bind confirmation to role and full transcript hash to prevent reflection attacks (P2P-01).
+       // Address request is sent first so the responder can store its session secret
+       // before receiving our confirmation (R4-PT-05, F3 fix).
+       if( originating_peer->pq_hs_state == peer_connection::pq_handshake_state::awaiting_confirmation )
+       {
+          std::array<unsigned char, 32> confirm_key = derive_pq_confirm_key( originating_peer->pq_session_secret, true );
+          fc::hmac<fc::sha256> hmac;
+          std::vector<char> confirm_payload;
+          confirm_payload.insert( confirm_payload.end(), "initiator", "initiator" + 9 );
+          FC_ASSERT( originating_peer->pq_transcript_hash.valid() );
+          const auto& opt_transcript_hash = *originating_peer->pq_transcript_hash;
+          confirm_payload.insert( confirm_payload.end(),
+              opt_transcript_hash.data(),
+              opt_transcript_hash.data() + 48 );
+          fc::sha256 hmac_result = hmac.digest(
+              reinterpret_cast<const char*>(confirm_key.data()), 32,
+              confirm_payload.data(), confirm_payload.size() );
+          std::vector<char> confirm_data( hmac_result.data(), hmac_result.data() + hmac_result.data_size() );
+          pq_key_confirmation_message confirm_msg;
+          confirm_msg.confirmation = confirm_data;
+          originating_peer->send_message( confirm_msg );
 
-      ilog( "Received a connection_accepted in response to my \"hello\" from ${peer}",
-            ("peer", originating_peer->get_remote_endpoint()) );
-      originating_peer->negotiation_status = peer_connection::connection_negotiation_status::peer_connection_accepted;
-      originating_peer->our_state = peer_connection::our_connection_state::connection_accepted;
-      originating_peer->expecting_address_message = true;
-      address_request_message addr_request;
-      addr_request.pq_kem_ct_to_responder = kem_ct_to_responder;
-      originating_peer->send_message(addr_request);
-   }
+          ilog( "PQ bidirectional KEM handshake completed with peer ${peer} (initiator), sent confirmation",
+                ("peer", originating_peer->get_remote_endpoint()) );
+       }
+    }
+
+
 
     void node_impl::on_connection_rejected_message(peer_connection* originating_peer, const connection_rejected_message& connection_rejected_message_received)
     {
@@ -2501,8 +2511,9 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
                        originating_peer->pq_session_secret.begin() );
             originating_peer->has_pq_session_secret = true;
 
-            // R4-PT-05: store session secret, send confirmation under classical layer,
-            // then wait for peer confirmation before rekeying.
+            // R4-PT-05: store session secret, then wait for peer confirmation before rekeying.
+            // The confirmation is sent after the address_request (below) so the responder
+            // can store its session secret before receiving our confirmation (F3 fix).
             originating_peer->set_pq_session_secret( originating_peer->pq_session_secret );
             originating_peer->pq_hs_state = peer_connection::pq_handshake_state::awaiting_confirmation;
 

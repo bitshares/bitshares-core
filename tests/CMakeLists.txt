@@ -16,7 +16,9 @@ if( GPERFTOOLS_FOUND )
 endif()
 
 file(GLOB UNIT_TESTS "tests/*.cpp")
-add_executable( chain_test ${UNIT_TESTS} )
+add_executable( chain_test ${UNIT_TESTS}
+                         tests/p2p_pq_tests.cpp
+                         tests/p2p_node_tests.cpp )
 target_link_libraries( chain_test database_fixture
                        graphene_witness graphene_wallet graphene_app ${PLATFORM_SPECIFIC_LIBS} )
 # Set working directory for tests to find fixtures

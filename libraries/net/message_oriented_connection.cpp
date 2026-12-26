@@ -199,23 +199,28 @@ namespace graphene { namespace net {
 
           FC_ASSERT( m.size.value() <= MAX_MESSAGE_SIZE, "", ("m.size",m.size.value())("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
 
-          // Read exactly the payload size (sender pads to 16-byte boundary).
-          // We read the full padded amount and truncate.
+          // Read exactly the payload size. In GCM mode, records are exact-length
+          // (no padding); in legacy CBC mode, the sender pads to 16-byte boundary.
           uint32_t payload_size = m.size.value();
-          uint32_t padded_size = 16 * ((payload_size + 15) / 16);
-          m.data.resize( padded_size );
+          uint32_t bytes_to_read = payload_size;
+          if( !_sock.has_pq_session_secret() )
+          {
+             // Legacy path: sender pads to 16-byte boundary
+             bytes_to_read = 16 * ((payload_size + 15) / 16);
+          }
+          m.data.resize( bytes_to_read );
 
-          if( padded_size > 0 )
+          if( bytes_to_read > 0 )
           {
             try {
-              _sock.read( m.data.data(), padded_size );
+              _sock.read( m.data.data(), bytes_to_read );
             } catch ( const fc::canceled_exception& ) {
               io_error = true;
               throw;
             }
-            _bytes_received += padded_size;
+            _bytes_received += bytes_to_read;
           }
-          m.data.resize( payload_size ); // truncate off padding bytes
+          m.data.resize( payload_size ); // truncate off padding bytes (legacy only)
 
           _last_message_received_time = fc::time_point::now();
 
