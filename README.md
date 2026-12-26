@@ -78,8 +78,7 @@ Note: for older releases (Mainnet releases up to `7.0.2`, Testnet releases up to
   * Windows (various versions, Visual Studio and MinGW)
   * OpenBSD (various versions)
 
-* BitShares requires [Boost](https://www.boost.org/) libraries to build, supports version `1.58` to `1.83`.
-Newer versions may work, but have not been tested.
+* BitShares requires [Boost](https://www.boost.org/) libraries to build, supports version `1.83` and newer.
 If your system came pre-installed with a version of Boost libraries that you do not wish to use, you may
 manually build your preferred version and use it with BitShares by specifying it on the CMake command line.
 
@@ -87,7 +86,7 @@ manually build your preferred version and use it with BitShares by specifying it
 
   Note: for older releases (Mainnet releases up to `7.0.2`, Testnet releases up to `test-7.0.4`), the supported boost version is `1.58` to `1.74`.
 
-* BitShares requires [OpenSSL](https://www.openssl.org/) libraries to build, supports version `1.0.2` to `1.1.1` and version `3.0.x`.
+* BitShares requires [OpenSSL](https://www.openssl.org/) libraries to build, supports version `3.5` and newer.
 If your system came pre-installed with a version of OpenSSL libraries that you do not wish to use, you may
 manually build your preferred version and use it with BitShares by specifying it on the CMake command line.
 
