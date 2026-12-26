@@ -226,6 +226,27 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
       }
    }
 
+   // BTS-PQ-1: Emergency sunset must carry a deadline. Setting
+   // pq_emergency_sunset=true without a pq_authority_deadline leaves the
+   // effective deadline at 0; db_block.cpp's sunset_reached never becomes
+   // true and legacy-only signatures remain accepted forever (infinite
+   // grace). Require a deadline (> 0) either in this proposal or already
+   // recorded in current parameters.
+   if( o.new_parameters.extensions.value.pq_emergency_sunset.valid() &&
+       *o.new_parameters.extensions.value.pq_emergency_sunset )
+   {
+      uint32_t effective_deadline = 0;
+      if( o.new_parameters.extensions.value.pq_authority_deadline.valid() )
+         effective_deadline = *o.new_parameters.extensions.value.pq_authority_deadline;
+      else
+         effective_deadline = current_params.get_pq_authority_deadline();
+      if( effective_deadline == 0 )
+         FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
+            "PQ emergency sunset requires pq_authority_deadline > 0; "
+            "without a deadline, sunset_reached never becomes true and "
+            "legacy-only signatures remain accepted indefinitely" );
+   }
+
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
 

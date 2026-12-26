@@ -81,9 +81,11 @@ BOOST_FIXTURE_TEST_SUITE( governance_invariant_tests, governance_fixture )
 //------------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE( pq_emergency_sunset_latch_cannot_be_cleared )
 {
-   // 1. Propose to set pq_emergency_sunset = true.
+   // 1. Propose to set pq_emergency_sunset = true with a valid deadline
+   //    (GOV-3: emergency sunset requires pq_authority_deadline > 0).
    chain_parameters params = db.get_global_properties().parameters;
    params.extensions.value.pq_emergency_sunset = true;
+   params.extensions.value.pq_authority_deadline = PQ_DEADLINE_VALID;
 
    committee_member_update_global_parameters_operation set_true_op;
    set_true_op.new_parameters = params;
@@ -231,6 +233,44 @@ BOOST_AUTO_TEST_CASE( cannot_extend_or_clear_deadline_after_sunset )
                       pq_ecdsa_reenable_prohibited );
 
    // The deadline remains unchanged.
+   BOOST_CHECK_EQUAL( get_pq_authority_deadline(), PQ_DEADLINE_VALID );
+}
+
+//------------------------------------------------------------------------------
+// Invariant 5: Emergency sunset requires a deadline.
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( emergency_sunset_requires_deadline )
+{
+   // 1. Setting pq_emergency_sunset=true without a pq_authority_deadline must
+   //    be rejected: without a deadline, sunset_reached never becomes true and
+   //    legacy-only signatures remain accepted indefinitely.
+   chain_parameters params = db.get_global_properties().parameters;
+   params.extensions.value.pq_emergency_sunset = true;
+   // no pq_authority_deadline set
+
+   committee_member_update_global_parameters_operation set_sunset_no_deadline_op;
+   set_sunset_no_deadline_op.new_parameters = params;
+   const proposal_object& set_sunset_no_deadline_prop =
+      propose( set_sunset_no_deadline_op, GRAPHENE_TEMP_ACCOUNT, PQ_GOV_TIMEOUT, PQ_GOV_REVIEW_PERIOD );
+   approve_proposal( set_sunset_no_deadline_prop );
+
+   BOOST_CHECK_THROW( db.push_proposal( set_sunset_no_deadline_prop ),
+                      pq_emergency_sunset_latch );
+
+   // 2. Setting pq_emergency_sunset=true WITH a valid deadline succeeds.
+   chain_parameters params2 = db.get_global_properties().parameters;
+   params2.extensions.value.pq_emergency_sunset = true;
+   params2.extensions.value.pq_authority_deadline = PQ_DEADLINE_VALID;
+
+   committee_member_update_global_parameters_operation set_sunset_with_deadline_op;
+   set_sunset_with_deadline_op.new_parameters = params2;
+   const proposal_object& set_sunset_with_deadline_prop =
+      propose( set_sunset_with_deadline_op, GRAPHENE_TEMP_ACCOUNT, PQ_GOV_TIMEOUT, PQ_GOV_REVIEW_PERIOD );
+   approve_proposal( set_sunset_with_deadline_prop );
+
+   BOOST_REQUIRE_NO_THROW( db.push_proposal( set_sunset_with_deadline_prop ) );
+   apply_pending_parameters();
+   BOOST_CHECK_EQUAL( get_pq_emergency_sunset(), true );
    BOOST_CHECK_EQUAL( get_pq_authority_deadline(), PQ_DEADLINE_VALID );
 }
 
