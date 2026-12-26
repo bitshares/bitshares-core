@@ -316,13 +316,13 @@ BOOST_AUTO_TEST_CASE( pre_activation_block_serves_legacy_bytes )
       BOOST_CHECK_GT( packed.size(), 0 );
    }
 
-   // Serialization format for a block before activation time should be legacy
-   // HARDFORK_BTS_PQ_1_TIME is Jan 1 2030; blocks before that use legacy format
-   fc::time_point_sec pre_activation_time( 1893455999 ); // One second before Jan 1 2030
-   fc::time_point_sec post_activation_time( 1893456000 ); // Jan 1 2030
+   // Serialization format for a block before activation time should be legacy.
+   // HARDFORK_BTS_PQ_1_TIME is Jan 1 2031; blocks before that use legacy format.
+   fc::time_point_sec pre_activation_time( HARDFORK_BTS_PQ_1_TIME - fc::seconds( 1 ) );
+   fc::time_point_sec post_activation_time( HARDFORK_BTS_PQ_1_TIME );
 
-   BOOST_CHECK( pre_activation_time < fc::time_point_sec( 1893456000 ) );
-   BOOST_CHECK( post_activation_time >= fc::time_point_sec( 1893456000 ) );
+   BOOST_CHECK( pre_activation_time < HARDFORK_BTS_PQ_1_TIME );
+   BOOST_CHECK( post_activation_time >= HARDFORK_BTS_PQ_1_TIME );
 
    // Verify latch defaults to false and can be set
    graphene::protocol::chain_parameters params;
@@ -379,6 +379,20 @@ BOOST_AUTO_TEST_CASE( pq_authority_deadline_getter_and_validation )
    graphene::protocol::chain_parameters bad;
    bad.extensions.value.pq_authority_deadline = floor - 1000u;
    BOOST_CHECK_THROW( bad.validate(), fc::exception );
+}
+
+//------------------------------------------------------------------------------
+// GOV-7: activation constant consistency across the codebase
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( gov7_activation_constant_matches_hardfork_hpp )
+{
+   // GOV-7: HARDFORK_BTS_PQ_1_TIME must match CORE_PQ_1.hf (1924992000 = Jan 1 2031).
+   // chain_parameters.cpp and net/node.cpp duplicate this value with cross-reference
+   // comments ("Must match CORE_PQ_1.hf HARDFORK_BTS_PQ_1_TIME"); this test pins the
+   // canonical macro so any future divergence is caught at test time rather than
+   // causing a chain split.
+   BOOST_CHECK_EQUAL( HARDFORK_BTS_PQ_1_TIME.sec_since_epoch(), 1924992000u );
 }
 
 BOOST_AUTO_TEST_CASE( pq_witness_deadline_defaults_to_disabled )
@@ -536,7 +550,7 @@ BOOST_FIXTURE_TEST_SUITE( fork3_enforcement_tests, database_fixture )
 BOOST_AUTO_TEST_CASE( fork3_balance_claim_disabled_after_activation )
 {
    // Advance time to PQ hard fork activation
-   generate_blocks( fc::time_point_sec( 1893456000 ) );
+   generate_blocks( HARDFORK_BTS_PQ_1_TIME );
    generate_block();
    set_expiration( db, trx );
 
@@ -562,7 +576,7 @@ BOOST_AUTO_TEST_CASE( fork3_balance_claim_disabled_after_activation )
 BOOST_AUTO_TEST_CASE( fork3_confidential_ops_disabled_after_activation )
 {
    // Advance time to PQ hard fork activation
-   generate_blocks( fc::time_point_sec( 1893456000 ) );
+   generate_blocks( HARDFORK_BTS_PQ_1_TIME );
    generate_block();
    set_expiration( db, trx );
 

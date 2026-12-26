@@ -25,6 +25,7 @@
 #include <boost/test/unit_test.hpp>
 
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/hardfork.hpp>
 
 
 #include <fc/crypto/digest.hpp>
@@ -593,8 +594,8 @@ BOOST_AUTO_TEST_CASE( state_hash_at_hardfork_boundary )
 {
    try
    {
-      // Hard fork activation time (Jan 1 2030)
-      const fc::time_point_sec hf_time( 1893456000 );
+      // Hard fork activation time (Jan 1 2031)
+      const fc::time_point_sec hf_time( HARDFORK_BTS_PQ_1_TIME );
 
       // For test efficiency, set genesis time to 1 hour before HF time.
       // This avoids generating 9 years of blocks (Sep 2020 -> Jan 2030).
