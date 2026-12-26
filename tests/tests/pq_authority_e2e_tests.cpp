@@ -686,3 +686,83 @@ BOOST_FIXTURE_TEST_CASE( sunset_accepts_verified_pq_tx_post_deadline, database_f
    }
    BOOST_CHECK( authority_ok );
 }
+
+//------------------------------------------------------------------------------
+// GOV-21: PQ precompute benchmark — measure PQ verification latency
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( pq_precompute_benchmark, database_fixture )
+{
+   generate_block();
+
+   // Activate PQ serialization so precompute_parallel runs the PQ verifier.
+   db.modify( db.get_global_properties(), []( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+   });
+
+   // Create ML-DSA-87 keys for a multisig authority.
+   const size_t num_keys = 5;
+   std::vector<fc::mldsa87_private_key> sks;
+   std::vector<pq_public_key_type> pq_keys;
+   for( size_t i = 0; i < num_keys; ++i ) {
+      auto sk = make_test_private_key( "g01-bench-" + std::to_string( i ) );
+      auto pk = make_test_pq_key( sk );
+      sks.push_back( sk );
+      pq_keys.push_back( pk );
+   }
+
+   // Account with PQ-only multisig authority (threshold = majority).
+   authority auth;
+   auth.weight_threshold = num_keys / 2 + 1;
+   for( const auto& pk : pq_keys )
+      auth.pq_key_auths.value[ pk ] = 1;
+
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = "benchacct";
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   db.push_transaction( trx, database::skip_nothing );
+   generate_block();
+
+   const auto& aidx = db.get_index_type< account_index >().indices().get< by_name >();
+   auto acnt_itr = aidx.find( "benchacct" );
+   BOOST_REQUIRE( acnt_itr != aidx.end() );
+   const auto& acnt = *acnt_itr;
+
+   // Build a transfer signed by all PQ keys.
+   transfer_operation xfer_op;
+   xfer_op.from = acnt.id;
+   xfer_op.to = account_id_type();
+   xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
+
+   signed_transaction xfer_trx;
+   xfer_trx.operations.push_back( std::move( xfer_op ) );
+   xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   xfer_trx.validate();
+
+   // Sign with every PQ key — each signature is a valid ML-DSA-87 signature
+   // over the BSIP-147 per-key message.
+   for( size_t i = 0; i < sks.size(); ++i )
+      sign_pq_leg( xfer_trx, db.get_chain_id(), sks[i], pq_keys[i] );
+
+   // Benchmark precompute_parallel: runs PQ signature pre-verification in
+   // parallel, off the block-push critical path (GOV-21).
+   precomputable_transaction ptx( xfer_trx );
+   const auto start = fc::time_point::now();
+   BOOST_CHECK_NO_THROW( db.precompute_parallel( ptx ).wait() );
+   const auto end = fc::time_point::now();
+   const fc::microseconds elapsed = end - start;
+
+   // Report latency for monitoring; assert it completes within a sane bound.
+   BOOST_TEST_MESSAGE( "GOV-21: PQ precompute latency for " << num_keys
+                        << " ML-DSA-87 signatures: " << elapsed.count()
+                        << " microseconds" );
+   BOOST_CHECK( elapsed < fc::seconds( 30 ) );
+}

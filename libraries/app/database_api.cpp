@@ -34,6 +34,7 @@
 #include <graphene/protocol/pq_key.hpp>
 
 #include <fc/crypto/hex.hpp>
+#include <fc/io/raw.hpp>
 #include <fc/crypto/pq_verifier.hpp>
 #include <fc/rpc/api_connection.hpp>
 
@@ -610,6 +611,14 @@ std::map<std::string, full_account, std::less<>> database_api_impl::get_full_acc
               ("configured_limit", configured_limit) );
 
    bool to_subscribe = get_whether_to_subscribe( subscribe );
+
+   // GOV-13: pack account objects under the current wire format when PQ
+   // serialization is active, so pq_key_auths and other PQ-gated fields are
+   // not dropped when the full_account is serialized for RPC responses.
+   fc::raw::scoped_pq_format fmt(
+      _db.is_pq_serialization_active()
+         ? fc::raw::pq_format::current
+         : fc::raw::pq_format::legacy );
 
    std::map<std::string, full_account, std::less<>> results;
 

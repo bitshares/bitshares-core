@@ -29,6 +29,7 @@
 #include "database_api_helper.hxx"
 
 #include <fc/crypto/base64.hpp>
+#include <fc/io/raw.hpp>
 #include <fc/rpc/api_connection.hpp>
 #include <fc/thread/future.hpp>
 
@@ -165,6 +166,12 @@ namespace graphene { namespace app {
        FC_ASSERT( _app.p2p_node() != nullptr, "Not connected to P2P network, can't broadcast!" );
        _app.chain_database()->precompute_parallel( trx ).wait();
        _app.chain_database()->push_transaction(trx);
+       // GOV-13: broadcast the transaction in the wire format matching whether PQ
+       // serialization is active, so pq_signatures are not dropped when PQ is active.
+       fc::raw::scoped_pq_format fmt(
+          _app.chain_database()->is_pq_serialization_active()
+             ? fc::raw::pq_format::current
+             : fc::raw::pq_format::legacy );
        _app.p2p_node()->broadcast_transaction(trx);
     }
 
@@ -183,6 +190,11 @@ namespace graphene { namespace app {
        FC_ASSERT( _app.p2p_node() != nullptr, "Not connected to P2P network, can't broadcast!" );
        _app.chain_database()->precompute_parallel( b ).wait();
        _app.chain_database()->push_block(b);
+       // GOV-13: broadcast the block in its own wire format.
+       fc::raw::scoped_pq_format fmt(
+          _app.chain_database()->is_pq_serialization_active()
+             ? fc::raw::pq_format::current
+             : fc::raw::pq_format::legacy );
        _app.p2p_node()->broadcast( net::block_message( b ));
     }
 
@@ -192,6 +204,11 @@ namespace graphene { namespace app {
        _app.chain_database()->precompute_parallel( trx ).wait();
        _callbacks[trx.id()] = cb;
        _app.chain_database()->push_transaction(trx);
+       // GOV-13: broadcast in the wire format matching PQ serialization state.
+       fc::raw::scoped_pq_format fmt(
+          _app.chain_database()->is_pq_serialization_active()
+             ? fc::raw::pq_format::current
+             : fc::raw::pq_format::legacy );
        _app.p2p_node()->broadcast_transaction(trx);
     }
 
