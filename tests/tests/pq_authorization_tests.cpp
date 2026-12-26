@@ -5,6 +5,8 @@
 #include <graphene/protocol/types.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/sha384.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_types.hpp>
 
 #include <vector>
 #include <string>
@@ -194,4 +196,71 @@ BOOST_AUTO_TEST_CASE( store_size_and_bytes_tracking )
    store.add( pq_signature_type( 0, key_ref2, sig_data ) );
    BOOST_CHECK_EQUAL( store.size(), 2u );
    BOOST_CHECK_EQUAL( store.total_bytes(), 9320u );  // 2 * 4660
+}
+
+// expected_sig_size_matches_fc_codec: GOV-14 negative test for size-table drift.
+// Verifies the pq_authorization size table stays in sync with the fc codec
+// registry constants. If a codec constant changes but expected_sig_size() is
+// not updated, this test fails.
+BOOST_AUTO_TEST_CASE( expected_sig_size_matches_fc_codec )
+{
+   // ML-DSA-87 tag 0
+   BOOST_CHECK_EQUAL(
+      pq_signature_store::expected_sig_size( 0 ),
+      fc::ML_DSA_87_SIGNATURE_SIZE );
+
+   // ML-DSA-65 tag 1 reserved: zero size
+   BOOST_CHECK_EQUAL(
+      pq_signature_store::expected_sig_size( 1 ),
+      uint32_t( 0 ) );
+
+   // SLH-DSA tag 2 variable: zero size in table (variable-length)
+   BOOST_CHECK_EQUAL(
+      pq_signature_store::expected_sig_size( 2 ),
+      uint32_t( 0 ) );
+
+   // Hybrid tag 3
+   BOOST_CHECK_EQUAL(
+      pq_signature_store::expected_sig_size( 3 ),
+      fc::HYBRID_SIGNATURE_SIZE );
+
+   // Absent tag: zero size
+   BOOST_CHECK_EQUAL(
+      pq_signature_store::expected_sig_size(
+         static_cast<uint8_t>( fc::raw::PQ_SIGNATURE_ABSENT_TAG ) ),
+      uint32_t( 0 ) );
+
+   // Invalid tag: zero size
+   BOOST_CHECK_EQUAL(
+      pq_signature_store::expected_sig_size( 99 ),
+      uint32_t( 0 ) );
+}
+
+// wrong_size_rejected: GOV-14 negative test — a signature with a size that
+// does not match expected_sig_size() must be rejected. This exercises the
+// size-table drift path: if expected_sig_size() diverges from the actual
+// codec size, valid signatures would be wrongly accepted or rejected.
+BOOST_AUTO_TEST_CASE( wrong_size_rejected )
+{
+   pq_signature_store store;
+
+   fc::sha256 key_ref = fc::sha256::hash( "wrong-size" );
+
+   // One byte short of ML-DSA-87 size must be rejected.
+   std::vector<char> short_sig( fc::ML_DSA_87_SIGNATURE_SIZE - 1, 0x42 );
+   BOOST_CHECK_THROW(
+      store.add( pq_signature_type( 0, key_ref, short_sig ) ),
+      pq_signature_size_mismatch );
+
+   // One byte over ML-DSA-87 size must be rejected.
+   std::vector<char> long_sig( fc::ML_DSA_87_SIGNATURE_SIZE + 1, 0x42 );
+   BOOST_CHECK_THROW(
+      store.add( pq_signature_type( 0, key_ref, long_sig ) ),
+      pq_signature_size_mismatch );
+
+   // Correct size must be accepted.
+   std::vector<char> exact_sig( fc::ML_DSA_87_SIGNATURE_SIZE, 0x42 );
+   BOOST_CHECK_NO_THROW(
+      store.add( pq_signature_type( 0, key_ref, exact_sig ) ) );
+   BOOST_CHECK_EQUAL( store.size(), 1u );
 }

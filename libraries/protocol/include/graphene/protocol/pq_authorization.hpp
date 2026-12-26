@@ -88,6 +88,11 @@ class pq_signature_store
       // Find a signature by key_ref. Returns nullptr if not found.
       const pq_signature_type* find_signature( const fc::sha256& key_ref ) const;
 
+      // Validate exact signature length for the given tag.
+      // GOV-14: constexpr and public so it can be used in static_asserts to
+      // verify the codec registry size table matches the pq_authorization table.
+      static constexpr uint32_t expected_sig_size( uint8_t tag );
+
    private:
       uint32_t _max_count;
       uint64_t _max_bytes;
@@ -95,9 +100,6 @@ class pq_signature_store
       uint32_t _disabled_pq_schemes;
       std::vector<pq_signature_type> _sigs;
       std::set<fc::sha256> _key_refs;
-
-      // Validate exact signature length for the given tag.
-      static uint32_t expected_sig_size( uint8_t tag );
 };
 
 //------------------------------------------------------------------------------

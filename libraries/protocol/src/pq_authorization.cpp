@@ -46,7 +46,7 @@ pq_signature_store::pq_signature_store( uint32_t max_count, uint64_t max_bytes,
      _disabled_pq_schemes( disabled_pq_schemes )
 {}
 
-uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
+constexpr uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
 {
    switch ( tag )
    {
@@ -58,6 +58,15 @@ uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
       default: return 0;    // invalid tag
    }
 }
+
+// GOV-14: Compile-time parity checks between the pq_authorization size table
+// (expected_sig_size) and the fc codec registry constants. These catch any
+// future drift where a codec size changes but expected_sig_size() is not
+// updated, preventing silent acceptance/rejection of PQ signatures.
+static_assert( pq_signature_store::expected_sig_size( 0 ) == fc::ML_DSA_87_SIGNATURE_SIZE,
+               "expected_sig_size(0) must equal fc::ML_DSA_87_SIGNATURE_SIZE" );
+static_assert( pq_signature_store::expected_sig_size( 3 ) == fc::HYBRID_SIGNATURE_SIZE,
+               "expected_sig_size(3) must equal fc::HYBRID_SIGNATURE_SIZE" );
 
 void pq_signature_store::add( const pq_signature_type& sig )
 {
