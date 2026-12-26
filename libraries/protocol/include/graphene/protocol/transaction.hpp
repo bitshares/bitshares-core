@@ -233,7 +233,8 @@ namespace graphene { namespace protocol {
               bool allow_non_immediate_owner,
               bool ignore_custom_operation_required_auths,
               uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH,
-              const pq_signature_store* pq_sigs = nullptr )const;
+              const pq_signature_store* pq_sigs = nullptr,
+              bool* pq_any_verified = nullptr )const;
 
       /**
        * This is a slower replacement for get_required_signatures()
@@ -340,7 +341,8 @@ namespace graphene { namespace protocol {
                           const pq_signature_store* pq_sigs = nullptr,
                           const fc::sha256& pq_leg_digest = fc::sha256(),
                           const fc::sha256& full_tx_digest = fc::sha256(),
-                           bool pq_sunset_reached = false );
+                           bool pq_sunset_reached = false,
+                           bool* pq_any_verified = nullptr );
 
    /**
     *  @brief captures the result of evaluating the operations contained in the transaction

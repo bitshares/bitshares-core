@@ -92,43 +92,17 @@ optional<signed_block> database::fetch_block_by_number( uint32_t num )const
 
 fc::raw::pq_format database::serialization_format_for_block( uint32_t block_num )const
 {
+   // GOV-4: The wire format for a block is keyed only by the immutable,
+   // chain-recorded activation height (stamped once in db_maint.cpp when the
+   // one-way pq_serialization_active latch is promoted). Never estimate the
+   // activation block from head_block_time: that produced a moving boundary
+   // that misclassified blocks after the hardfork time, breaking serving,
+   // fork-switches and restarts. Never trust the committee-settable
+   // pq_activation_block_num either (rejected at the committee evaluator).
    const uint32_t activation_height = get_global_properties().pq_activation_height;
-   // Use the governance-recorded activation height if available (set at maintenance
-   // after PQ serialization is promoted).
-   if( activation_height != 0 )
-   {
-      return block_num >= activation_height ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
-   }
-   // Fall back to pq_activation_block_num from chain parameters if set by
-   // committee proposal before maintenance stamps pq_activation_height.
-   const uint32_t activation_block_num = get_global_properties().parameters.get_pq_activation_block_num();
-   if( activation_block_num != 0 )
-   {
-      return block_num >= activation_block_num ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
-   }
-   // activation == 0 and no block_num recorded: PQ serialization may be active
-   // via time floor or emergency sunset. Approximate the activation block from
-   // head_block_time() and the PQ fork time so historical blocks are served in
-   // their original format.
-   if( is_pq_serialization_active() )
-   {
-      const uint32_t fork_time = HARDFORK_BTS_PQ_1_TIME.sec_since_epoch();
-      const uint32_t head_time = head_block_time().sec_since_epoch();
-      if( head_time >= fork_time )
-      {
-         // Estimate blocks since fork using the default block interval (5s).
-         // Blocks produced at or after the estimated activation block are
-         // served in current format; older blocks are served as legacy.
-         const uint32_t seconds_since_fork = head_time - fork_time;
-         const uint32_t blocks_since_fork = seconds_since_fork / 5;
-         const uint32_t estimated_activation = head_block_num() > blocks_since_fork
-            ? head_block_num() - blocks_since_fork : 1;
-         return block_num >= estimated_activation ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
-      }
+   if( activation_height == 0 )
       return fc::raw::pq_format::legacy;
-   }
-   // activation == 0 and PQ serialization not active: serve everything as legacy
-   return fc::raw::pq_format::legacy;
+   return block_num >= activation_height ? fc::raw::pq_format::current : fc::raw::pq_format::legacy;
 }
 
 optional<signed_block> database::fetch_block_for_serving( const block_id_type& id )const
@@ -153,6 +127,15 @@ bool database::is_pq_serialization_active()const
    if( HARDFORK_BTS_PQ_1_PASSED( head_block_time() ) )
       return true;
    return false;
+}
+
+fc::raw::scoped_pq_format database::format_scope_for_block( uint32_t block_num )const
+{
+   // GOV-13: pack/unpack the item in the same wire format it was produced in,
+   // keyed by the immutable recorded activation height (never the moving
+   // time-floor estimate). Peers/RPCs recompute the id from served bytes, so
+   // format mismatch makes the item unlinkable.
+   return fc::raw::scoped_pq_format( serialization_format_for_block( block_num ) );
 }
 
 namespace {
@@ -1021,6 +1004,11 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
    const chain_parameters& chain_parameters = get_global_properties().parameters;
    eval_state._trx = &trx;
 
+   // GOV-6: pq_any_verified must be declared before the skip-signatures block
+   // so it's visible both to verify_authority() (inside) and to the sunset guard
+   // check (outside, after the block closes).
+   bool pq_any_verified = false;
+
    if( 0 == (skip & skip_transaction_signatures) )
    {
       bool allow_non_immediate_owner = ( head_block_time() >= HARDFORK_CORE_584_TIME );
@@ -1050,7 +1038,8 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
       trx.verify_authority(chain_id, get_active, get_owner, get_custom, allow_non_immediate_owner,
                            MUST_IGNORE_CUSTOM_OP_REQD_AUTHS(head_block_time()),
                            get_global_properties().parameters.max_authority_depth,
-                           &pq_sigs);
+                           &pq_sigs,
+                           &pq_any_verified );
 
       // BTS-PQ-1: PQ signature data fee per byte of PQ signature data beyond classical 65 bytes.
       // The pq_signature_data_fee chain parameter specifies the additional fee per byte of PQ
@@ -1119,39 +1108,54 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
                           head_block_time() >= fc::time_point_sec( effective_deadline );
    if( sunset_reached )
    {
-      if( trx.has_only_legacy_signatures() )
-         FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
-                             "Legacy-only secp256k1 signatures rejected after PQ sunset deadline T. "
-                             "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
-
-      // AD-10-002: When verification is skipped (skip_transaction_signatures),
-      // malformed PQ signature objects can satisfy the presence-only guard.
-      // Require structurally valid PQ signatures (known tag, correct size)
-      // even when cryptographic verification is bypassed.
-      if( skip & skip_transaction_signatures && !trx.pq_signatures.value.empty() )
+      if( !(skip & skip_transaction_signatures) )
       {
-         for( const auto& pq_sig : trx.pq_signatures.value )
+         // GOV-6: verification ran above, so require at least one
+         // cryptographically verified PQ signature. Presence alone (a dummy
+         // envelope) is not enough post-sunset.
+         if( !pq_any_verified )
+            FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
+                                "Legacy-only secp256k1 signatures rejected after PQ sunset deadline T. "
+                                "Transaction must include at least one cryptographically verified "
+                                "PQ signature (ML-DSA-87 or hybrid)." );
+      }
+      else
+      {
+         // Verification bypassed (block replay / self-generated blocks):
+         // structural presence guard only.
+         if( trx.has_only_legacy_signatures() )
+            FC_THROW_EXCEPTION( tx_legacy_sig_rejected,
+                                "Legacy-only secp256k1 signatures rejected after PQ sunset deadline T. "
+                                "Transaction must include at least one PQ signature (ML-DSA-87 or hybrid)." );
+
+         // AD-10-002: malformed PQ signature objects cannot satisfy the guard.
+         // Require structurally valid PQ signatures (known tag, correct size)
+         // even when cryptographic verification is bypassed.
+         if( !trx.pq_signatures.value.empty() )
          {
-            uint8_t tag = pq_sig.which();
-            const std::vector<char>& sig = pq_sig.sig();
-
-            uint32_t expected_size = 0;
-            switch( tag )
+            for( const auto& pq_sig : trx.pq_signatures.value )
             {
-               case 0: expected_size = fc::ML_DSA_87_SIGNATURE_SIZE; break;
-               case 1: expected_size = 0; break;  // ML-DSA-65 reserved
-               case 2: expected_size = 0; break;  // SLH-DSA variable size
-               case 3: expected_size = fc::HYBRID_SIGNATURE_SIZE; break;
-               default:
-                  FC_THROW_EXCEPTION( fc::exception,
-                                      "Malformed PQ signature: unsupported tag ${t} when verification skipped",
-                                      ("t", (int)tag) );
-            }
+               uint8_t tag = pq_sig.which();
+               const std::vector<char>& sig = pq_sig.sig();
 
-            if( expected_size > 0 && sig.size() != expected_size )
-               FC_THROW_EXCEPTION( fc::exception,
-                                   "Malformed PQ signature: wrong size for tag ${t} (expected ${e}, got ${a})",
-                                   ("t", (int)tag)("e", expected_size)("a", sig.size()) );
+               uint32_t expected_size = 0;
+               switch( tag )
+               {
+                  case 0: expected_size = fc::ML_DSA_87_SIGNATURE_SIZE; break;
+                  case 1: expected_size = 0; break;  // ML-DSA-65 reserved
+                  case 2: expected_size = 0; break;  // SLH-DSA variable size
+                  case 3: expected_size = fc::HYBRID_SIGNATURE_SIZE; break;
+                  default:
+                     FC_THROW_EXCEPTION( fc::exception,
+                                         "Malformed PQ signature: unsupported tag ${t} when verification skipped",
+                                         ("t", (int)tag) );
+               }
+
+               if( expected_size > 0 && sig.size() != expected_size )
+                  FC_THROW_EXCEPTION( fc::exception,
+                                      "Malformed PQ signature: wrong size for tag ${t} (expected ${e}, got ${a})",
+                                      ("t", (int)tag)("e", expected_size)("a", sig.size()) );
+            }
          }
       }
    }

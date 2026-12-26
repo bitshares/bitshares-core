@@ -569,6 +569,9 @@ namespace graphene { namespace chain {
 
          // BTS-PQ-1: Serve historical items in their own format
          fc::raw::pq_format         serialization_format_for_block( uint32_t block_num )const;
+         // GOV-13: RAII serialization scope keyed by block number so
+         // packing sites (get_item, database_api) use the block's own format.
+         fc::raw::scoped_pq_format  format_scope_for_block( uint32_t block_num )const;
          optional<signed_block>     fetch_block_for_serving( const block_id_type& id )const;
 
          // BTS-PQ-1: Two-phase activation latch

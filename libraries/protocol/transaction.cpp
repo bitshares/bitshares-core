@@ -273,6 +273,7 @@ struct sign_state
                      {
                         verified_pq_weight += k.second;
                          has_pq_signature = true;
+                         pq_any_verified = true;
                      }
                      break;
                   }
@@ -325,6 +326,7 @@ struct sign_state
                         break;
                      verified_pq_weight += k.second;
                      has_pq_signature = true;
+                     pq_any_verified = true;
                      break;
                   }
                   default: // 0xFF absent sentinel or any unknown tag is not a real signature
@@ -426,6 +428,10 @@ struct sign_state
 
       flat_map<public_key_type,bool>   provided_signatures;
       flat_set<account_id_type>        approved_by;
+
+      // GOV-6: set true when any PQ signature in any authority is
+      // cryptographically verified during this verify_authority call.
+      bool                             pq_any_verified = false;
 };
 
 
@@ -443,7 +449,8 @@ void verify_authority( const chain_id_type& chain_id,
                        const pq_signature_store* pq_sigs,
                        const fc::sha256& pq_leg_digest,
                        const fc::sha256& full_tx_digest,
-                       bool pq_sunset_reached )
+                       bool pq_sunset_reached,
+                       bool* pq_any_verified )
 {
    rejected_predicate_map rejected_custom_auths;
    try {
@@ -511,6 +518,9 @@ void verify_authority( const chain_id_type& chain_id,
       tx_irrelevant_sig,
       "Unnecessary signature(s) detected"
       );
+
+   if( pq_any_verified )
+      *pq_any_verified = s.pq_any_verified;
 } FC_CAPTURE_AND_RETHROW( (rejected_custom_auths)(ops)(sigs) ) }
 
 
@@ -753,7 +763,8 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
                                            bool allow_non_immediate_owner,
                                            bool ignore_custom_operation_required_auths,
                                            uint32_t max_recursion,
-                                           const pq_signature_store* pq_sigs )const
+                                           const pq_signature_store* pq_sigs,
+                                           bool* pq_any_verified )const
 { try {
    // Compute format-independent PQ-leg digest (excludes pq_signatures)
    fc::sha256 pq_leg_digest = this->pq_leg_digest( chain_id );
@@ -769,11 +780,14 @@ void signed_transaction::verify_authority( const chain_id_type& chain_id,
    }
 
    // Pass both digests: pq_leg_digest for PQ signatures, full_tx_digest for classical
+   bool local_pq_verified = false;
    graphene::protocol::verify_authority( chain_id, operations, get_signature_keys( chain_id ), get_active, get_owner,
                                          get_custom, allow_non_immediate_owner,
                                          ignore_custom_operation_required_auths, max_recursion, false,
                                          flat_set<account_id_type>(), flat_set<account_id_type>(), pq_sigs,
-                                         pq_leg_digest, full_tx_digest, false );
+                                         pq_leg_digest, full_tx_digest, false, &local_pq_verified );
+   if( pq_any_verified )
+      *pq_any_verified = local_pq_verified;
 } FC_CAPTURE_AND_RETHROW( (*this) ) }
 
 } } // graphene::protocol

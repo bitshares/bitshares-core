@@ -28,6 +28,7 @@ BOOST_AUTO_TEST_CASE( default_chain_has_no_activation_height )
    chain_parameters params;
    BOOST_CHECK_EQUAL( params.get_pq_activation_block_num(), 0u );
    BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_activation_block_num(), 0u );
+   BOOST_CHECK_EQUAL( db.get_global_properties().pq_activation_height, 0u );
    BOOST_CHECK( db.serialization_format_for_block( db.head_block_num() ) == fc::raw::pq_format::legacy );
    BOOST_CHECK( db.serialization_format_for_block( 0 ) == fc::raw::pq_format::legacy );
 }
@@ -37,13 +38,33 @@ BOOST_AUTO_TEST_CASE( activation_height_switches_the_format )
    const uint32_t activation = 100;
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_serialization_active = true;
-      p.parameters.extensions.value.pq_activation_block_num = activation;
+      p.pq_activation_height = activation;
    });
 
-   BOOST_CHECK_EQUAL( db.get_global_properties().parameters.get_pq_activation_block_num(), activation );
+   BOOST_CHECK_EQUAL( db.get_global_properties().pq_activation_height, activation );
    BOOST_CHECK( db.serialization_format_for_block( activation - 1 ) == fc::raw::pq_format::legacy );
    BOOST_CHECK( db.serialization_format_for_block( activation ) == fc::raw::pq_format::current );
    BOOST_CHECK( db.serialization_format_for_block( activation + 1 ) == fc::raw::pq_format::current );
+}
+
+BOOST_AUTO_TEST_CASE( activation_height_is_time_independent_no_moving_boundary )
+{
+   // GOV-4: with the activation height recorded, the format decision must not
+   // depend on head_block_time. The old time-floor estimation marked blocks
+   // current when the fork time passed even though they were produced before
+   // activation, then reclassified them as legacy on restart.
+   const uint32_t activation = 100;
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = activation;
+   });
+
+   // Before activation: legacy regardless of how far past the fork time we are.
+   BOOST_CHECK( db.serialization_format_for_block( activation - 1 ) == fc::raw::pq_format::legacy );
+   BOOST_CHECK( db.serialization_format_for_block( 0 ) == fc::raw::pq_format::legacy );
+   // At and after activation: current, regardless of head_block_time.
+   BOOST_CHECK( db.serialization_format_for_block( activation ) == fc::raw::pq_format::current );
+   BOOST_CHECK( db.serialization_format_for_block( activation + 50 ) == fc::raw::pq_format::current );
 }
 
 BOOST_AUTO_TEST_CASE( maintenance_promotion_stamps_the_activation_height )
@@ -57,15 +78,19 @@ BOOST_AUTO_TEST_CASE( maintenance_promotion_stamps_the_activation_height )
    generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
 
    const uint32_t maintenance_block = db.head_block_num();
-   const uint32_t activation =
-      db.get_global_properties().parameters.get_pq_activation_block_num();
-   BOOST_REQUIRE( activation != 0 );
+   const global_property_object& gpo = db.get_global_properties();
+   const uint32_t activation_block_num =
+      gpo.parameters.get_pq_activation_block_num();
+   const uint32_t activation_height = gpo.pq_activation_height;
+   BOOST_REQUIRE( activation_block_num != 0 );
+   BOOST_REQUIRE( activation_height != 0 );
+   BOOST_CHECK_EQUAL( activation_block_num, activation_height );
 
    // The block that promoted the latch was produced and stored under legacy, so
    // the activation height is the block after it.
-   BOOST_CHECK_EQUAL( activation, maintenance_block + 1 );
+   BOOST_CHECK_EQUAL( activation_height, maintenance_block + 1 );
    BOOST_CHECK( db.serialization_format_for_block( maintenance_block ) == fc::raw::pq_format::legacy );
-   BOOST_CHECK( db.serialization_format_for_block( activation ) == fc::raw::pq_format::current );
+   BOOST_CHECK( db.serialization_format_for_block( activation_height ) == fc::raw::pq_format::current );
 
    // The maintenance block must still round-trip: its stored bytes are legacy
    // even though chain state now says the next block is current.
@@ -83,7 +108,7 @@ BOOST_AUTO_TEST_CASE( post_activation_block_survives_storage_round_trip )
    const uint32_t activation = db.head_block_num() + 1;
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_serialization_active = true;
-      p.parameters.extensions.value.pq_activation_block_num = activation;
+      p.pq_activation_height = activation;
    });
 
    signed_block generated = generate_block();
