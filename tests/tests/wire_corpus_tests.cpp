@@ -31,8 +31,8 @@ BOOST_AUTO_TEST_SUITE( wire_corpus_tests )
 static boost::property_tree::ptree load_case( int id )
 {
    namespace pt = boost::property_tree;
-   // Use absolute path to the fixtures file
-   std::string path = "/workspace/repos/bitshares-core/tests/fixtures/wire/cases.json";
+   // Relative path to the fixtures file (resolved from repo root when running tests)
+   std::string path = "tests/fixtures/wire/cases.json";
    pt::ptree root;
    pt::read_json( path, root );
    for ( const auto& c : root.get_child( "cases" ) )
