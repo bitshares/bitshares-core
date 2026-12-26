@@ -353,6 +353,11 @@ else( WIN32 ) # Apple AND Linux
     elseif( "${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang" )
         if( CMAKE_CXX_COMPILER_VERSION VERSION_EQUAL 4.0.0 OR CMAKE_CXX_COMPILER_VERSION VERSION_GREATER 4.0.0 )
             set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-invalid-partial-specialization" )
+            # Clang rejects `::template foo(args)` where template args are
+            # deduced from function call arguments (GCC accepts as extension).
+            # fc/api.hpp and protocol custom_authorities comparators use that
+            # form; harmless for the codebase, suppress on Clang only.
+            set( CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-missing-template-arg-list-after-template-kw" )
         endif()
     endif()
 
