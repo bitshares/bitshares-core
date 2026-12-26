@@ -26,6 +26,7 @@
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/pq_authorization.hpp>
 #include <fc/io/pq_format.hpp>
+#include <set>
 
 namespace graphene { namespace protocol {
    struct predicate_result;
@@ -278,14 +279,41 @@ namespace graphene { namespace protocol {
       /** Post-quantum signature envelopes (0 bytes in legacy format). */
       fc::raw::pq_gated< std::vector< pq_signature_type > > pq_signatures;
 
+      /**
+       * GOV-21: pre-verification token for a PQ signature. Binds chain_id,
+       * key_ref and exact signature bytes, so a cached result can never
+       * authorize a different chain or a mutated signature.
+       */
+      static fc::sha256 pq_preverify_token( const chain_id_type& chain_id,
+                                            const fc::sha256& key_ref,
+                                            const std::vector<char>& sig );
+
+      /** Record that @p sig was cryptographically verified for @p chain_id. */
+      void mark_pq_preverified( const pq_signature_type& sig,
+                                const chain_id_type& chain_id )const;
+
+      /** True when @p sig has a cached verified token for @p chain_id. */
+      bool is_pq_preverified( const pq_signature_type& sig,
+                              const chain_id_type& chain_id )const;
+
+      /** Discard cached pre-verification tokens. */
+      void clear_pq_preverified()const;
+
+      /** Cached pre-verification tokens, used by pq_signature_store. */
+      const std::set<fc::sha256>& pq_preverified_tokens()const {
+         return _pq_preverified;
+      }
+
       /** Removes all operations and signatures */
-      void clear() { operations.clear(); signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); }
+      void clear() { operations.clear(); signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); _pq_preverified.clear(); }
 
       /** Removes all signatures */
-      void clear_signatures() { signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); }
+      void clear_signatures() { signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); _pq_preverified.clear(); }
    protected:
       /** Public keys extracted from signatures */
       mutable flat_set<public_key_type> _signees;
+      /** GOV-21: cached PQ verification tokens (never serialized). */
+      mutable std::set<fc::sha256> _pq_preverified;
    };
 
    /** This represents a signed transaction that will never have its operations,

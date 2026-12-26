@@ -217,8 +217,12 @@ namespace {
 
    uint32_t chain_parameters::get_maximum_signature_data_size() const
    {
+      // GOV-21: default-on signature-byte budget when the extension is unset.
+      // An explicit 0 still means unlimited (governance opt-out), matching
+      // validate() and pq_signature_store.
       return extensions.value.maximum_signature_data_size.valid() ?
-                *extensions.value.maximum_signature_data_size : 0;
+                *extensions.value.maximum_signature_data_size :
+                GRAPHENE_DEFAULT_MAX_SIGNATURE_DATA_SIZE;
    }
 
 uint32_t chain_parameters::get_maximum_signature_count() const

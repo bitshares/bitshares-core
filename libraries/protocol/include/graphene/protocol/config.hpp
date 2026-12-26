@@ -68,6 +68,10 @@ constexpr int64_t GRAPHENE_MAX_SHARE_SUPPLY (1000000000000000LL); // 10 ^ 15
  * Committee may still lower/raise via maximum_transaction_size chain parameter. */
 #define GRAPHENE_DEFAULT_MAX_TRANSACTION_SIZE (1u << 20)
 #define GRAPHENE_DEFAULT_MAX_BLOCK_SIZE  (2*1000*1000) /* < 2 MiB (less than MAX_MESSAGE_SIZE in graphene/net/config.hpp) */
+/* GOV-21: per-transaction PQ signature-byte budget default, applied when the
+ * chain parameter is unset. 10 MiB caps PQ signature verification work and
+ * storage even on a chain that has not yet tuned the parameter. */
+#define GRAPHENE_DEFAULT_MAX_SIGNATURE_DATA_SIZE (10u * 1024u * 1024u)
 #define GRAPHENE_DEFAULT_MAX_TIME_UNTIL_EXPIRATION (60*60*24) // seconds,  aka: 1 day
 #define GRAPHENE_DEFAULT_MAINTENANCE_INTERVAL  (60*60*24) // seconds, aka: 1 day
 #define GRAPHENE_DEFAULT_MAINTENANCE_SKIP_SLOTS 3  // number of slots to skip for maintenance interval

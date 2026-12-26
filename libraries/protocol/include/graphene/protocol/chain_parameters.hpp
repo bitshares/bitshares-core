@@ -126,7 +126,8 @@ namespace graphene { namespace protocol {
       uint32_t get_pq_signature_data_fee() const;
 
       /// If @c maximum_signature_data_size in @ref extensions is valid, return the value it contains,
-      /// otherwise return 0 (no per-block signature-byte budget enforced)
+      /// otherwise return GRAPHENE_DEFAULT_MAX_SIGNATURE_DATA_SIZE (10 MiB) so the byte
+      /// budget is on by default (GOV-21). An explicit 0 disables the budget.
       uint32_t get_maximum_signature_data_size() const;
 
       /// If @c maximum_signature_count in @ref extensions is valid, return the value it contains,

@@ -258,8 +258,16 @@ struct sign_state
                // the message is per_key_digest. For tag 3 (Hybrid), we first
                // parse the hybrid envelope, compute the hybrid leg digest, and
                // verify the PQ leg against that digest.
+               // GOV-21: a token from parallel precompute skips the serial
+               // crypto verify. The token binds chain_id, key_ref and exact
+               // signature bytes, so a mutated signature cannot reuse it.
                bool pq_verified = false;
-               if( tag == 3 )
+               if( tag == 0 && _pq_sigs->was_preverified(
+                      signed_transaction::pq_preverify_token( _chain_id, key_ref, sig ) ) )
+               {
+                  pq_verified = true;
+               }
+               else if( tag == 3 )
                {
                   fc::hybrid_signature hyb( sig );
                   auto hyb_full = pq_signature_store::hybrid_leg_digest(
@@ -496,6 +504,35 @@ bool signed_transaction::has_only_legacy_signatures() const
    return pq_signatures.value.empty();
 }
 
+
+fc::sha256 signed_transaction::pq_preverify_token( const chain_id_type& chain_id,
+                                                    const fc::sha256& key_ref,
+                                                    const std::vector<char>& sig )
+{
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, chain_id );
+   fc::raw::pack( enc, key_ref );
+   fc::raw::pack( enc, sig );
+   return enc.result();
+}
+
+void signed_transaction::mark_pq_preverified( const pq_signature_type& sig,
+                                              const chain_id_type& chain_id )const
+{
+   _pq_preverified.insert( pq_preverify_token( chain_id, sig.key_ref(), sig.sig() ) );
+}
+
+bool signed_transaction::is_pq_preverified( const pq_signature_type& sig,
+                                            const chain_id_type& chain_id )const
+{
+   return _pq_preverified.find( pq_preverify_token( chain_id, sig.key_ref(), sig.sig() ) )
+          != _pq_preverified.end();
+}
+
+void signed_transaction::clear_pq_preverified()const
+{
+   _pq_preverified.clear();
+}
 
 const flat_set<public_key_type>& signed_transaction::get_signature_keys( const chain_id_type& chain_id )const
 { try {

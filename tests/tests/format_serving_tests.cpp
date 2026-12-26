@@ -14,6 +14,8 @@
 #include <graphene/utilities/tempdir.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/protocol/chain_parameters.hpp>
+#include <graphene/app/database_api.hpp>
+#include <fc/io/json.hpp>
 
 #include "../common/database_fixture.hpp"
 
@@ -175,6 +177,210 @@ BOOST_AUTO_TEST_CASE( empty_witness_pq_signature_round_trips )
    BOOST_CHECK_EQUAL( back.witness_pq_signature.value.which(),
                       fc::raw::PQ_SIGNATURE_ABSENT_TAG );
    BOOST_CHECK_EQUAL( back.state_anchor.value, header.state_anchor.value );
+}
+
+//------------------------------------------------------------------------------
+// GOV-13: API packing sites preserve PQ-gated fields under current format
+// and emit zero bytes under legacy format.
+//------------------------------------------------------------------------------
+
+static pq_public_key_type make_gov13_pq_key( const std::string& seed )
+{
+   fc::sha256 seed_hash = fc::sha256::hash( seed );
+   std::array<unsigned char, 32> seed_arr;
+   std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
+   auto sk = fc::mldsa87_private_key::from_seed( seed_arr );
+   fc::mldsa87_public_key pk = sk.public_key();
+   return pq_public_key_type( 0, pk.data() );
+}
+
+// Create a PQ-only account and return its id. Leaves PQ serialization
+// inactive (pre-activation state).
+static account_id_type create_gov13_pq_account( database_fixture& f,
+                                                 const std::string& name )
+{
+   auto pq_key = make_gov13_pq_key( name );
+   authority auth;
+   auth.weight_threshold = 50;
+   auth.pq_key_auths.value[ pq_key ] = 50;
+
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = name;
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = f.db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   f.db.push_transaction( trx, database::skip_nothing );
+   f.generate_block();
+
+   const auto& idx = f.db.get_index_type< account_index >().indices().get< by_name >();
+   auto itr = idx.find( name );
+   BOOST_REQUIRE( itr != idx.end() );
+   return itr->get_id();
+}
+
+BOOST_AUTO_TEST_CASE( gov13_get_objects_gates_pq_key_auths )
+{
+   const account_id_type acnt_id = create_gov13_pq_account( *this, "gov13obj" );
+   graphene::app::database_api db_api( db );
+
+   // Pre-activation (legacy format): pq_key_auths must not appear with entries in variants.
+   {
+      std::vector<object_id_type> ids{ object_id_type( acnt_id ) };
+      auto objects = db_api.get_objects( ids, false );
+      BOOST_REQUIRE_EQUAL( objects.size(), 1u );
+      BOOST_REQUIRE( objects[0].is_object() );
+      const auto& obj = objects[0].get_object();
+      BOOST_REQUIRE( obj.contains( "owner" ) );
+      const auto& owner_var = obj[ "owner" ];
+      BOOST_REQUIRE( owner_var.is_object() );
+      const auto& owner_obj = owner_var.get_object();
+      // Under legacy, pq_key_auths key may exist but must be empty.
+      if( owner_obj.contains( "pq_key_auths" ) )
+      {
+         const auto& pka = owner_obj[ "pq_key_auths" ];
+         BOOST_CHECK( pka.is_null() || pka.get_object().size() == 0u );
+      }
+   }
+
+   // Activate PQ serialization.
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+   });
+   generate_block();
+
+   // Current format: pq_key_auths must appear with the PQ key.
+   {
+      std::vector<object_id_type> ids{ object_id_type( acnt_id ) };
+      auto objects = db_api.get_objects( ids, false );
+      BOOST_REQUIRE_EQUAL( objects.size(), 1u );
+      BOOST_REQUIRE( objects[0].is_object() );
+      const auto& obj = objects[0].get_object();
+      BOOST_REQUIRE( obj.contains( "owner" ) );
+      const auto& owner_var = obj[ "owner" ];
+      BOOST_REQUIRE( owner_var.is_object() );
+      const auto& owner_obj = owner_var.get_object();
+      BOOST_REQUIRE( owner_obj.contains( "pq_key_auths" ) );
+      const auto& pka = owner_obj[ "pq_key_auths" ];
+      BOOST_REQUIRE( pka.is_object() );
+      BOOST_CHECK_EQUAL( pka.get_object().size(), 1u );
+   }
+}
+
+BOOST_AUTO_TEST_CASE( gov13_get_full_accounts_gates_pq_key_auths )
+{
+   const account_id_type acnt_id = create_gov13_pq_account( *this, "gov13full" );
+   graphene::app::application_options opt = app.get_options();
+   graphene::app::database_api db_api( db, &opt );
+
+   // Pre-activation (legacy format): to_variant must not include pq_key_auths entries.
+   {
+      auto accounts = db_api.get_full_accounts( { "gov13full" }, false );
+      BOOST_REQUIRE_EQUAL( accounts.size(), 1u );
+      const auto& acnt = accounts.begin()->second;
+      auto v = acnt.account.to_variant();
+      BOOST_REQUIRE( v.is_object() );
+      auto owner_var = v.get_object()[ "owner" ];
+      BOOST_REQUIRE( owner_var.is_object() );
+      auto owner_obj = owner_var.get_object();
+      if( owner_obj.contains( "pq_key_auths" ) )
+      {
+         const auto& pka = owner_obj[ "pq_key_auths" ];
+         BOOST_CHECK( pka.is_null() || pka.get_object().size() == 0u );
+      }
+   }
+
+   // Activate PQ serialization.
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+   });
+   generate_block();
+
+   // Current format: to_variant must include pq_key_auths with the PQ key.
+   {
+      auto accounts = db_api.get_full_accounts( { "gov13full" }, false );
+      BOOST_REQUIRE_EQUAL( accounts.size(), 1u );
+      const auto& acnt = accounts.begin()->second;
+      fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
+      auto v = acnt.account.to_variant();
+      BOOST_REQUIRE( v.is_object() );
+      auto owner_var = v.get_object()[ "owner" ];
+      BOOST_REQUIRE( owner_var.is_object() );
+      auto owner_obj = owner_var.get_object();
+      BOOST_REQUIRE( owner_obj.contains( "pq_key_auths" ) );
+      const auto& pka = owner_obj[ "pq_key_auths" ];
+      BOOST_REQUIRE( pka.is_object() );
+      BOOST_CHECK_EQUAL( pka.get_object().size(), 1u );
+   }
+}
+
+BOOST_AUTO_TEST_CASE( gov13_transaction_preserves_pq_signatures_under_current_format )
+{
+   const account_id_type acnt_id = create_gov13_pq_account( *this, "gov13trx" );
+
+   // Activate PQ serialization.
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+   });
+   generate_block();
+
+   // Build and sign a PQ transfer.
+   auto sk = make_gov13_pq_key( "gov13trx-seed" );
+   auto pq_key = make_gov13_pq_key( "gov13trx-key" );
+   (void)sk; (void)pq_key;
+
+   transfer_operation xfer_op;
+   xfer_op.from = acnt_id;
+   xfer_op.to = account_id_type();
+   xfer_op.amount = asset( 1000 );
+   xfer_op.memo = fc::optional<memo_data>();
+
+   signed_transaction xfer_trx;
+   xfer_trx.operations.push_back( xfer_op );
+   xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   xfer_trx.validate();
+
+   // Sign with a PQ key matching an authority key.
+   std::array<unsigned char, 32> seed_arr{};
+   std::memcpy( seed_arr.data(), fc::sha256::hash( "gov13trx-sign-seed" ).data(), 32 );
+   auto pq_sk = fc::mldsa87_private_key::from_seed( seed_arr );
+   fc::mldsa87_public_key pq_pk = pq_sk.public_key();
+   pq_public_key_type signing_pk( 0, pq_pk.data() );
+
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, xfer_trx.pq_leg_digest( db.get_chain_id() ) );
+   fc::raw::pack( enc, signing_pk.key_id() );
+   fc::sha256 per_key_digest = enc.result();
+   std::vector<char> msg( per_key_digest.data(),
+                          per_key_digest.data() + per_key_digest.data_size() );
+   std::vector<char> sig = pq_sk.sign( msg );
+   xfer_trx.pq_signatures.value.push_back(
+      pq_signature_type( 0, signing_pk.key_id(), sig ) );
+
+   // Simulate get_item transaction branch: pack under current format,
+   // pq_signatures must be preserved.
+   {
+      fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
+      auto packed = fc::raw::pack( xfer_trx );
+      auto unpacked = fc::raw::unpack< signed_transaction >( packed );
+      BOOST_CHECK_EQUAL( unpacked.pq_signatures.value.size(), 1u );
+   }
+
+   // Under legacy format, pq_signatures must emit zero bytes.
+   {
+      fc::raw::scoped_pq_format fmt( fc::raw::pq_format::legacy );
+      auto packed = fc::raw::pack( xfer_trx );
+      auto unpacked = fc::raw::unpack< signed_transaction >( packed );
+      BOOST_CHECK_EQUAL( unpacked.pq_signatures.value.size(), 0u );
+   }
 }
 
 BOOST_AUTO_TEST_SUITE_END()

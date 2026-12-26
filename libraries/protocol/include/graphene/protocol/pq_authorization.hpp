@@ -53,9 +53,12 @@ class pq_signature_store
       // Construction with budget limits. max_bytes == 0 means no byte budget
       // is enforced (unlimited, matching chain_parameters::get_maximum_signature_data_size).
       // max_count defaults to a derived value from chain_parameters::get_maximum_signature_count().
+      // preverified optionally points at a transaction's GOV-21 token set filled by
+      // parallel precompute; matching tokens skip the serial cryptographic verify.
       pq_signature_store( uint32_t max_count = 10000,
                           uint64_t max_bytes = 1000000,
-                          uint32_t disabled_pq_schemes = 0 );
+                          uint32_t disabled_pq_schemes = 0,
+                          const std::set<fc::sha256>* preverified = nullptr );
 
       // Add a PQ signature envelope to the store. Performs cheap rejection
       // checks before accepting: tag validity, exact length, count cap,
@@ -93,6 +96,13 @@ class pq_signature_store
       // verify the codec registry size table matches the pq_authorization table.
       static constexpr uint32_t expected_sig_size( uint8_t tag );
 
+      // GOV-21: report whether @p token was produced by parallel precompute,
+      // counting hits for diagnostics/tests.
+      bool was_preverified( const fc::sha256& token ) const;
+
+      // Number of verification steps skipped because of a precomputed token.
+      uint32_t preverified_hits() const { return _preverified_hits; }
+
    private:
       uint32_t _max_count;
       uint64_t _max_bytes;
@@ -100,6 +110,8 @@ class pq_signature_store
       uint32_t _disabled_pq_schemes;
       std::vector<pq_signature_type> _sigs;
       std::set<fc::sha256> _key_refs;
+      const std::set<fc::sha256>* _preverified;
+      mutable uint32_t _preverified_hits;
 };
 
 //------------------------------------------------------------------------------

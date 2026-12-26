@@ -1023,7 +1023,8 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
       graphene::protocol::pq_signature_store pq_sigs(
           chain_params.get_maximum_signature_count(),  // max_count from derived chain parameters
           chain_params.get_maximum_signature_data_size(),  // max_bytes from chain parameters
-          chain_params.get_disabled_pq_schemes()  // disabled PQ scheme tags (R3-CA-02)
+          chain_params.get_disabled_pq_schemes(),  // disabled PQ scheme tags (R3-CA-02)
+          &trx.pq_preverified_tokens()  // GOV-21: reuse parallel precompute tokens
       );
 
       // Add PQ signatures from transaction to the store (if in current format)
@@ -1342,9 +1343,11 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
          trx->get_packed_size();
       if( 0 == (skip&skip_transaction_dupe_check) )
          trx->id();
+      trx->clear_pq_preverified();
       if( 0 == (skip&skip_transaction_signatures) )
       {
-         trx->get_signature_keys( get_chain_id() );
+         const chain_id_type chain_id = get_chain_id();
+         trx->get_signature_keys( chain_id );
 
          // GLM F18: Pre-verify PQ signatures in parallel to avoid serial ML-DSA-87
          // verification on the _apply_transaction block-push critical path.
@@ -1366,7 +1369,9 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
             // message check_authority() verifies, so the pre-verifier can never
             // disagree with the authority check.
             // Each signature is verified independently, so this is parallel-safe.
-            const fc::sha256 pq_leg_digest = trx->pq_leg_digest( get_chain_id() );
+            // GOV-21: on success, record a token on the transaction so the
+            // serial _apply_transaction path skips repeating the verify.
+            const fc::sha256 pq_leg_digest = trx->pq_leg_digest( chain_id );
             for( const auto& sig : trx->pq_signatures.value )
             {
                if( sig._tag != 0 )
@@ -1386,6 +1391,7 @@ void database::_precompute_parallel( const Trx* trx, const size_t count, const u
                   sig.sig() );
                FC_ASSERT( ok, "PQ signature pre-verification failed for key_ref ${kr}",
                           ("kr", sig.key_ref()) );
+               trx->mark_pq_preverified( sig, chain_id );
             }
          }
       }

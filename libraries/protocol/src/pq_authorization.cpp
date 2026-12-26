@@ -42,10 +42,22 @@ FC_IMPLEMENT_DERIVED_EXCEPTION(
 //------------------------------------------------------------------------------
 
 pq_signature_store::pq_signature_store( uint32_t max_count, uint64_t max_bytes,
-                                         uint32_t disabled_pq_schemes )
+                                         uint32_t disabled_pq_schemes,
+                                         const std::set<fc::sha256>* preverified )
    : _max_count( max_count ), _max_bytes( max_bytes ), _total_bytes( 0 ),
-     _disabled_pq_schemes( disabled_pq_schemes )
+     _disabled_pq_schemes( disabled_pq_schemes ), _preverified( preverified ),
+     _preverified_hits( 0 )
 {}
+
+bool pq_signature_store::was_preverified( const fc::sha256& token ) const
+{
+   if( _preverified == nullptr )
+      return false;
+   if( _preverified->find( token ) == _preverified->end() )
+      return false;
+   ++_preverified_hits;
+   return true;
+}
 
 constexpr uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
 {
