@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-19T00:00:00Z",
+    "timestamp": "2026-12-25T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
@@ -531,7 +531,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c85ee874bc4fd683e474b039aa041adeea2622daf7e459d668fc70e40ab7fab9"
+          "content": "d1ccab30ed608d2c4ae1eefbe699b1fc3c041de77194f2c542285c2d273ef3ab"
         }
       ],
       "licenses": [
@@ -594,7 +594,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "d6afa6459d44b1771dcf78c58c75ee859469122800beed1b3f96b406adfadc8e"
+          "content": "2fd2afd7425c3ac54a1d94913275e4a28a1cb4cdf387fc3171d1fd41ad32e1de"
         }
       ],
       "licenses": [
@@ -839,6 +839,237 @@
         {
           "name": "cbom:size_digest_size",
           "value": "20"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "secp256k1/ECDH (legacy)",
+      "version": "OpenSSL 3.5.10",
+      "description": "FIPS 186-3 / SEC 1 legacy key agreement (deprecated, hybrid memos)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "23ebde2b47f4b717455e3552d4f6ef2b70df7f189e33cef274e454ade14e2d33"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "secp256k1/ECDH (legacy)"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 186-3 / SEC 1"
+        },
+        {
+          "name": "cbom:role",
+          "value": "legacy key agreement (deprecated, hybrid memos)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (deprecate)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/src/crypto/elliptic_secp256k1.cpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "AES-256-CBC (legacy)",
+      "version": "OpenSSL 3.5.10",
+      "description": "FIPS 197 / SP 800-38C legacy symmetric encryption (deprecated memos)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "430984eb77e821b257ff527e5986d4162001c3a6dcdbdf736d97396453146076"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "AES-256-CBC (legacy)"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 197 / SP 800-38C"
+        },
+        {
+          "name": "cbom:role",
+          "value": "legacy symmetric encryption (deprecated memos)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "PASS"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Blocking (deprecate)"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/aes.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "SLH-DSA",
+      "version": "OpenSSL 3.5.10",
+      "description": "FIPS 205 SLH-DSA signature family (agility slot)",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "0f6bd963f8024d103f50f1e58bf5f6fd046927ef42a1f2f0c222f55ad0f3b9ac"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "SLH-DSA"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "FIPS 205"
+        },
+        {
+          "name": "cbom:role",
+          "value": "SLH-DSA signature family (agility slot)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "OpenSSL 3.5.10"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "SKIP"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P1"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/include/fc/crypto/slhdsa.hpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "LMS",
+      "version": "not implemented (registry-only)",
+      "description": "SP 800-208 release / firmware signing (stateful, HSM-backed)",
+      "hashes": [],
+      "licenses": [
+        {
+          "expression": "MIT"
+        }
+      ],
+      "properties": [
+        {
+          "name": "cbom:crypto-asset",
+          "value": "true"
+        },
+        {
+          "name": "cbom:algorithm",
+          "value": "LMS"
+        },
+        {
+          "name": "cbom:spec",
+          "value": "SP 800-208"
+        },
+        {
+          "name": "cbom:role",
+          "value": "release / firmware signing (stateful, HSM-backed)"
+        },
+        {
+          "name": "cbom:backend",
+          "value": "not implemented (registry-only)"
+        },
+        {
+          "name": "cbom:kat_status",
+          "value": "SKIP"
+        },
+        {
+          "name": "cbom:priority",
+          "value": "P0-Parallel"
+        },
+        {
+          "name": "cbom:section",
+          "value": "algorithm-inventory"
+        },
+        {
+          "name": "cbom:file",
+          "value": "libraries/fc/src/crypto/lms.cpp"
+        },
+        {
+          "name": "cbom:repository",
+          "value": "bitshares-core"
         }
       ]
     },
