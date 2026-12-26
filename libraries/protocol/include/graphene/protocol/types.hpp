@@ -178,7 +178,12 @@ struct public_key_type
 
 inline bool operator == ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key == p2._key; }
 inline bool operator != ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key != p2._key; }
-inline bool operator <  ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key < p2._key; }
+
+// WIRE-6: upstream-compatible ordering. order by address(a) < address(b), where
+// address = ripemd160( sha512( compressed_ecc_public_key ) ), not by raw key
+// bytes. Defined in types.cpp (address.hpp includes this header, so the
+// definition cannot live here without a circular include).
+bool operator <  ( const public_key_type& p1, const public_key_type& p2 );
 
 class pubkey_comparator {
 public:

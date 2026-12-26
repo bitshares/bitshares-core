@@ -1,5 +1,6 @@
 #include <graphene/protocol/types.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
+#include <graphene/protocol/address.hpp>
 
 #include <fc/crypto/base58.hpp>
 #include <fc/crypto/ripemd160.hpp>
@@ -69,6 +70,14 @@ namespace graphene { namespace protocol {
         fc::ripemd160 computed_check = fc::ripemd160::hash(
             std::string( (char*) data.data(), data.size() ) );
         return computed_check._hash[0].value() == check;
+    }
+
+    // WIRE-6: order public keys by address (ripemd160(sha512(key))), not by raw
+    // key bytes, so wire order matches upstream graphene and historical
+    // transaction/digest ids are preserved.
+    bool operator < ( const public_key_type& p1, const public_key_type& p2 )
+    {
+       return address( p1 ) < address( p2 );
     }
 
 } } // graphene::protocol

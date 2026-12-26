@@ -40,6 +40,7 @@
 
 #include <graphene/market_history/market_history_plugin.hpp>
 #include <fc/crypto/digest.hpp>
+#include <graphene/protocol/address.hpp>
 
 #include "../common/database_fixture.hpp"
 
@@ -3947,6 +3948,30 @@ BOOST_AUTO_TEST_CASE( vesting_balance_withdraw_test )
       FC_ASSERT( db.get_balance( alice_account,       core ).amount == 1000000 );
    }
    // TODO:  Test with non-core asset and Bob account
+} FC_LOG_AND_RETHROW() }
+
+// WIRE-6: public_key_type::operator< must order by address
+// (ripemd160(sha512(key))), not by raw key bytes, so wire order matches
+// upstream graphene and historical transaction/digest ids are preserved.
+BOOST_AUTO_TEST_CASE( public_key_type_operator_less_uses_address_order )
+{ try {
+   fc::ecc::private_key k1 = fc::ecc::private_key::regenerate( fc::digest( "wire-key-a" ) );
+   fc::ecc::private_key k2 = fc::ecc::private_key::regenerate( fc::digest( "wire-key-b" ) );
+   public_key_type pk1( k1.get_public_key() );
+   public_key_type pk2( k2.get_public_key() );
+
+   address a1( pk1 ), a2( pk2 );
+   bool addr_lt = ( a1 < a2 );
+
+   // operator< must match address ordering in both directions
+   BOOST_CHECK_EQUAL( ( pk1 < pk2 ), addr_lt );
+   BOOST_CHECK_EQUAL( ( pk2 < pk1 ), ( a2 < a1 ) );
+   // irreflexivity: a key is never less than itself
+   BOOST_CHECK( ! ( pk1 < pk1 ) );
+   BOOST_CHECK( ! ( pk2 < pk2 ) );
+   // reflexivity of equality
+   BOOST_CHECK_EQUAL( ( pk1 == pk1 ), true );
+   BOOST_CHECK_EQUAL( ( pk1 == pk2 ), ( a1 == a2 ) );
 } FC_LOG_AND_RETHROW() }
 
 // TODO:  Write linear VBO tests
