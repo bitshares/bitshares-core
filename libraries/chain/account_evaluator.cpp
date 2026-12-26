@@ -609,75 +609,80 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
 { try {
    database& d = db();
 
-   d.modify( *acnt, [&]( account_object& a ) {
-      if( o.owner )
-      {
-         authority new_owner = *o.owner;
-         if( o.migrate_address_auths )
+   // GOV-15: Wrap authority swap + registry upsert in a single nested
+   // transaction so both writes succeed or neither does. Prevents partial
+   // migration state (PQ authorities swapped, registry stale) on crash.
+   return d.with_transaction( [&]() -> void_result {
+      d.modify( *acnt, [&]( account_object& a ) {
+         if( o.owner )
          {
-            new_owner.address_auths.clear();
-            new_owner.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
-            for( const auto& k : o.address_keys )
-               new_owner.pq_key_auths.value[k.first] = k.second;
+            authority new_owner = *o.owner;
+            if( o.migrate_address_auths )
+            {
+               new_owner.address_auths.clear();
+               new_owner.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
+               for( const auto& k : o.address_keys )
+                  new_owner.pq_key_auths.value[k.first] = k.second;
+            }
+            a.owner = new_owner;
          }
-         a.owner = new_owner;
-      }
-      if( o.active )
-      {
-         authority new_active = *o.active;
-         if( o.migrate_address_auths )
+         if( o.active )
          {
-            new_active.address_auths.clear();
-            new_active.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
-            for( const auto& k : o.address_keys )
-               new_active.pq_key_auths.value[k.first] = k.second;
+            authority new_active = *o.active;
+            if( o.migrate_address_auths )
+            {
+               new_active.address_auths.clear();
+               new_active.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
+               for( const auto& k : o.address_keys )
+                  new_active.pq_key_auths.value[k.first] = k.second;
+            }
+            a.active = new_active;
          }
-         a.active = new_active;
-      }
-      // memo_key stays public_key_type (legacy); PQ memo keys go to the registry below
+         // memo_key stays public_key_type (legacy); PQ memo keys go to the registry below
+         if( o.new_memo_key )
+            a.options.pq_memo_key.value = o.new_memo_key;
+      });
+
+      // BTS-PQ-1: Write PQ key registry entry when a new memo key is set.
       if( o.new_memo_key )
-         a.options.pq_memo_key.value = o.new_memo_key;
-   });
-
-   // BTS-PQ-1: Write PQ key registry entry when a new memo key is set.
-   if( o.new_memo_key )
-   {
-      // PQ public key type stores raw bytes directly
-      std::vector<char> key_bytes = o.new_memo_key->data();
-
-      // Compute SHA-384 fingerprint of the public key bytes.
-      // Use fc::sha384::hash instead of OpenSSL EVP directly (R0-CE-02).
-      fc::sha384 fingerprint_hash = fc::sha384::hash(
-         key_bytes.data(), key_bytes.size() );
-
-      std::stringstream ss;
-      ss << std::hex << std::setfill( '0' );
-      for( unsigned int i = 0; i < fingerprint_hash.data_size(); ++i )
-         ss << std::setw( 2 ) << static_cast<unsigned>( fingerprint_hash.data()[i] );
-      std::string fingerprint = ss.str();
-
-      // Upsert registry object for this account.
-      const auto& idx = d.get_index_type< registry_index >().indices().get< by_account >();
-      auto itr = idx.find( o.account );
-      if( itr != idx.end() )
       {
-         d.modify( *itr, [&]( registry_object& r ) {
-            r.pq_memo_key = key_bytes;
-            r.fingerprint = fingerprint;
-         });
-      }
-      else
-      {
-         d.create< registry_object >( [&]( registry_object& r ) {
-            r.account = o.account;
-            r.pq_memo_key = key_bytes;
-            r.fingerprint = fingerprint;
-            r.witness_quorum = std::vector<char>();
-         });
-      }
-   }
+         // PQ public key type stores raw bytes directly
+         std::vector<char> key_bytes = o.new_memo_key->data();
 
-   return {};
+         // Compute SHA-384 fingerprint of the public key bytes.
+         // Use fc::sha384::hash instead of OpenSSL EVP directly (R0-CE-02).
+         fc::sha384 fingerprint_hash = fc::sha384::hash(
+            key_bytes.data(), key_bytes.size() );
+
+         std::stringstream ss;
+         ss << std::hex << std::setfill( '0' );
+         for( unsigned int i = 0; i < fingerprint_hash.data_size(); ++i )
+            ss << std::setw( 2 ) << static_cast<unsigned>( fingerprint_hash.data()[i] );
+         std::string fingerprint = ss.str();
+
+         // Upsert registry object for this account.
+         const auto& idx = d.get_index_type< registry_index >().indices().get< by_account >();
+         auto itr = idx.find( o.account );
+         if( itr != idx.end() )
+         {
+            d.modify( *itr, [&]( registry_object& r ) {
+               r.pq_memo_key = key_bytes;
+               r.fingerprint = fingerprint;
+            });
+         }
+         else
+         {
+            d.create< registry_object >( [&]( registry_object& r ) {
+               r.account = o.account;
+               r.pq_memo_key = key_bytes;
+               r.fingerprint = fingerprint;
+               r.witness_quorum = std::vector<char>();
+            });
+         }
+      }
+
+      return void_result();
+   } );
 } FC_RETHROW_EXCEPTIONS( error, "Unable to migrate account '${a}' to PQ", ("a",o.account) ) }
 
 

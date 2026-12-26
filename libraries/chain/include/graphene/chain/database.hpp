@@ -736,6 +736,20 @@ namespace graphene { namespace chain {
          operation_result      apply_operation( transaction_evaluation_state& eval_state, const operation& op,
                                                 bool is_virtual = true );
 
+         /// Execute @p f within a nested undo session. If @p f throws, all
+         /// database changes made inside are rewound; if @p f returns normally,
+         /// changes are merged into the enclosing session. Provides atomicity
+         /// for multi-write operations such as account_migrate_pq (authority
+         /// swap + registry upsert).
+         template<typename F>
+         auto with_transaction( F&& f )
+         {
+            auto session = _undo_db.start_undo_session( true );
+            auto result = f();
+            session.merge();
+            return result;
+         }
+
       private:
          void                  _apply_block( const signed_block& next_block );
          processed_transaction _apply_transaction( const signed_transaction& trx );
