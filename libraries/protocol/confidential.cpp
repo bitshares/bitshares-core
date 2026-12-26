@@ -147,6 +147,10 @@ void unblind_to_pq_account_operation::validate()const
    FC_ASSERT( inputs.size() > 0 );
    FC_ASSERT( to != account_id_type(), "destination account required" );
 
+   // Value conservation: the inputs' Pedersen commitments must open to exactly
+   // the claimed amount under the supplied blinding factor. A mismatched amount
+   // or blinding factor is rejected here, at validation time, rather than only
+   // later in do_evaluate.
    vector<commitment_type> in(inputs.size());
    for( uint32_t i = 0; i < in.size(); ++i )
    {
@@ -154,6 +158,10 @@ void unblind_to_pq_account_operation::validate()const
       if( i > 0 ) FC_ASSERT( in[i-1] < in[i], "all inputs must be sorted by commitment id" );
    }
    FC_ASSERT( in.size(), "there must be at least one input" );
+
+   const auto blinded = fc::ecc::blind( blinding_factor, static_cast<uint64_t>( amount.amount.value ) );
+   FC_ASSERT( fc::ecc::verify_sum( in, {blinded}, 0 ),
+              "Input commitments do not open to the claimed amount with the supplied blinding factor" );
 }
 
 share_type unblind_to_pq_account_operation::calculate_fee( const fee_params_t& k )const

@@ -186,6 +186,15 @@ namespace {
             FC_THROW_EXCEPTION( fc::exception,
                                 "pq_exit_window_seconds must be at least 365 days (31536000 seconds)" );
       }
+
+      if( extensions.value.pq_migration_percent.valid() )
+      {
+         // Gate G2: pq_migration_percent is tenths of a percent, so 10000 = 100%.
+         // Values above 100% are meaningless.
+         if( *extensions.value.pq_migration_percent > 10000u )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "pq_migration_percent must not exceed 10000 (100 percent)" );
+      }
    }
 
    uint16_t chain_parameters::get_market_fee_network_percent() const

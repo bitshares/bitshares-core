@@ -100,6 +100,10 @@ BOOST_AUTO_TEST_CASE( confidential_test )
    blind_tr.fee = core.amount(10);
    blind_tr.inputs.push_back( {out2.commitment, out2.owner} );
    blind_tr.outputs = {out3,out4};
+   // Outputs must be sorted by commitment id (enforced by validate()).
+   std::sort( blind_tr.outputs.begin(), blind_tr.outputs.end(),
+              []( const blind_output& l, const blind_output& r )
+              { return l.commitment < r.commitment; } );
    blind_tr.validate();
    trx.operations = {blind_tr};
    sign( trx,  owner2_key  );
@@ -128,6 +132,7 @@ BOOST_AUTO_TEST_CASE( confidential_test )
    from_blind.inputs.push_back( {out4.commitment, out4.owner} );
    trx.operations = {from_blind};
    trx.clear_signatures();
+   sign( trx, owner2_key ); // input owner must authorize spending the blinded balance
    PUSH_TX(db, trx);
 
    BOOST_REQUIRE_EQUAL( get_balance( nathan, core ), 750-300-10-10 );
@@ -178,15 +183,21 @@ void advance_to_pq_exit_window( database_fixture& f )
 }
 
 // Fills in the fee, validates, signs and pushes an unblind operation.
+// `signer` authorises the blinded-balance inputs (they appear in `other`).
+// `fee_payer_signer` (optional) authorises the fee_payer account (added to
+// required_active by operation_get_required_auth at operations.cpp:82).
 processed_transaction push_unblind( database_fixture& f,
                                     const unblind_to_pq_account_operation& op,
-                                    const fc::ecc::private_key& signer )
+                                    const fc::ecc::private_key& signer,
+                                    const fc::ecc::private_key* fee_payer_signer = nullptr )
 {
    f.trx.operations = { op };
    f.db.current_fee_schedule().set_fee( f.trx.operations.back() );
    f.trx.validate();
    test::set_expiration( f.db, f.trx );
    f.sign( f.trx, signer );
+   if( fee_payer_signer )
+      f.sign( f.trx, *fee_payer_signer );
    processed_transaction result = PUSH_TX( f.db, f.trx );
    f.trx.clear();
    return result;
@@ -250,7 +261,7 @@ BOOST_AUTO_TEST_CASE( unblind_requires_valid_pedersen_opening )
               { return l.commitment < r.commitment; } );
 
    const int64_t nathan_before = get_balance( nathan, core );
-   push_unblind( *this, op, owner_key );
+   push_unblind( *this, op, owner_key, &nathan_private_key );
 
    // Supply conservation: the confidential pool loses exactly the unblinded
    // amount and the destination gains it minus the fee.
