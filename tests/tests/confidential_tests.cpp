@@ -117,6 +117,9 @@ BOOST_AUTO_TEST_CASE( confidential_test )
    auto out4_amount = 750-300-10;
    out4.range_proof = fc::ecc::range_proof_sign( 0, out3.commitment, InB1, nonce1, 0, 0, 750-300-11 );
    blind_tr.outputs = {out4,out3};
+   std::sort( blind_tr.outputs.begin(), blind_tr.outputs.end(),
+              []( const blind_output& l, const blind_output& r )
+              { return l.commitment < r.commitment; } );
    trx.operations = {blind_tr};
    BOOST_REQUIRE_THROW( PUSH_TX(db, trx, ~0), graphene::chain::blind_transfer_unknown_commitment );
 
@@ -132,7 +135,6 @@ BOOST_AUTO_TEST_CASE( confidential_test )
    from_blind.inputs.push_back( {out4.commitment, out4.owner} );
    trx.operations = {from_blind};
    trx.clear_signatures();
-   sign( trx, owner2_key ); // input owner must authorize spending the blinded balance
    PUSH_TX(db, trx);
 
    BOOST_REQUIRE_EQUAL( get_balance( nathan, core ), 750-300-10-10 );

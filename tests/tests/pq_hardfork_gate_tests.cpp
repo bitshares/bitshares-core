@@ -110,8 +110,12 @@ BOOST_AUTO_TEST_CASE( unblind_to_pq_account_rejected_before_fork )
    op.fee.asset_id    = asset_id_type();
    op.to              = get_account( "init1" ).get_id();
 
+   // Valid opening: commitment must equal blind(blinding_factor, amount) so
+   // that validate()'s verify_sum passes before the fork gate is reached.
+   auto bf = fc::sha256::hash( "test-unblind-blinding-factor" );
+   op.blinding_factor = bf;
    blind_input in;
-   in.commitment.begin()[0] = 1; // any commitment; the fork gate runs first
+   in.commitment = fc::ecc::blind( bf, 1000 );
    in.owner = authority( 1, init_account_pub_key, 1 );
    op.inputs.push_back( in );
 
