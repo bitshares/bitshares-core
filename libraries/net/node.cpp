@@ -2136,14 +2136,11 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             {
                // Sign a partial transcript (without initiator's CT) for the connection_accepted message.
                // Full transcript will be recomputed after address_request_message arrives.
-               fc::sha512 classical_secret = originating_peer->get_shared_secret();
                fc::sha384 partial_transcript = compute_p2p_pq_transcript(
                   hello_message_received,
                   conn_accepted.pq_memo_key,
                   conn_accepted.kem_ct_to_initiator,
-                  conn_accepted.pq_identity_key,
-                  fc::optional<std::string>(),
-                  classical_secret );
+                  conn_accepted.pq_identity_key );
                originating_peer->pq_transcript_hash = partial_transcript;
                auto pq_sig = _node_configuration.pq_signing_key->sign(
                   std::vector<char>( partial_transcript.data(), partial_transcript.data() + 48 ) );
@@ -2196,6 +2193,26 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
             return;
          }
       }
+
+      // Arena R4-PT-06: When pq_required, responder must include all PQ
+      // handshake fields in connection_accepted. A responder without them
+      // is legacy; refuse the connection rather than silently downgrading.
+      if( _node_configuration.pq_required &&
+          ( !conn_accepted.pq_memo_key.valid() ||
+            !conn_accepted.pq_identity_key.valid() ||
+            !conn_accepted.kem_ct_to_initiator.valid() ) )
+      {
+         wlog( "PQ required but peer ${peer} sent no PQ handshake fields in connection_accepted",
+               ("peer", originating_peer->get_remote_endpoint()) );
+         connection_rejected_message connection_rejected( _user_agent_string, core_protocol_version,
+                                                          *originating_peer->get_remote_endpoint(),
+                                                          rejection_reason_code::unspecified,
+                                                          "pq_required_but_peer_is_legacy" );
+         originating_peer->their_state = peer_connection::their_connection_state::connection_rejected;
+         originating_peer->send_message( message(connection_rejected) );
+         disconnect_from_peer( originating_peer, "PQ required but peer is legacy" );
+         return;
+       }
 
       // BTS-PQ-1 Task 3.2: verify the responder's ML-DSA-87 transcript signature.
       if( conn_accepted.pq_transcript_signature.valid() && originating_peer->last_hello_message.valid() )
@@ -4683,6 +4700,9 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       }
 
       peer->send_message(message(hello));
+      // Store initiator hello so the responder's transcript signature can be
+      // verified against it.
+      peer->last_hello_message = hello;
     }
 
     void node_impl::connect_to_task(peer_connection_ptr new_peer,

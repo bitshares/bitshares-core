@@ -871,4 +871,5 @@ FC_REFLECT( graphene::net::detail::node_configuration,
             (accept_incoming_connections)
             (connect_to_new_peers)
             (wait_if_endpoint_is_busy)
-            (private_key) )
+            (private_key)
+            (pq_required) )

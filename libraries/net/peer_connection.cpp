@@ -31,6 +31,8 @@
 #include <fc/crypto/hybrid.hpp>
 #include <fc/crypto/hmac.hpp>
 
+#include <openssl/crypto.h>
+
 #include <boost/scope_exit.hpp>
 
 #ifdef DEFAULT_LOGGER
@@ -417,8 +419,10 @@ namespace graphene { namespace net
           expected_payload.data(), expected_payload.size() );
       std::vector<char> expected_hmac_vec( expected_hmac.data(), expected_hmac.data() + expected_hmac.data_size() );
 
-      // Verify the received confirmation matches.
-      if( confirmation_data != expected_hmac_vec )
+      // Verify the received confirmation matches using constant-time compare
+      // (avoids early-exit timing leak from operator!=).
+      if( confirmation_data.size() != expected_hmac_vec.size() ||
+          CRYPTO_memcmp( confirmation_data.data(), expected_hmac_vec.data(), 32 ) != 0 )
       {
          wlog( "PQ key confirmation mismatch — closing connection" );
          close_connection();

@@ -88,7 +88,8 @@ FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_accepted_message, BOOS
                                                    (pq_memo_key)
                                                    (pq_identity_key)
                                                    (kem_ct_to_initiator)
-                                                   (pq_transcript_signature) )
+                                                   (pq_transcript_signature)
+                                                   (pq_format) )
 FC_REFLECT_DERIVED_NO_TYPENAME( graphene::net::connection_rejected_message, BOOST_PP_SEQ_NIL,
                                                    (user_agent)
                                                    (core_protocol_version)
