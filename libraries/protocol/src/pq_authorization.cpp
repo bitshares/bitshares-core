@@ -1,6 +1,7 @@
 #include <graphene/protocol/pq_authorization.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/pq_types.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/crypto/sha384.hpp>
 #include <array>
 #include <cstring>
@@ -60,9 +61,11 @@ constexpr uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
 }
 
 // GOV-14: Compile-time parity checks between the pq_authorization size table
-// (expected_sig_size) and the fc codec registry constants. These catch any
-// future drift where a codec size changes but expected_sig_size() is not
-// updated, preventing silent acceptance/rejection of PQ signatures.
+// (expected_sig_size) and the fc codec constants. These catch any future drift
+// where a codec size changes but expected_sig_size() is not updated,
+// preventing silent acceptance/rejection of PQ signatures. The pq_codec_table
+// in fc/crypto/pq_verifier.cpp has equivalent static_asserts comparing the
+// codec table to the same fc constants.
 static_assert( pq_signature_store::expected_sig_size( 0 ) == fc::ML_DSA_87_SIGNATURE_SIZE,
                "expected_sig_size(0) must equal fc::ML_DSA_87_SIGNATURE_SIZE" );
 static_assert( pq_signature_store::expected_sig_size( 3 ) == fc::HYBRID_SIGNATURE_SIZE,

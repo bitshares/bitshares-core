@@ -244,78 +244,36 @@ struct sign_state
                uint8_t tag = pq_sig->which();
                const std::vector<char>& sig = pq_sig->sig();
 
-               switch( tag )
+               // GOV-14: Route PQ signature verification through the fc codec
+               // registry instead of a hand-rolled switch. The registry is the
+               // single source of truth for PQ signature sizes and verification
+               // functions, preventing size-table drift between the registry
+               // and the verification path.
+               const auto& codec = fc::pq_codec_registry::lookup( tag );
+
+               if( k.first.which() != 0 ) break;
+               if( sig.size() != codec.signature_size ) break;
+
+               // Verify the PQ leg through the registry. For tag 0 (ML-DSA-87),
+               // the message is per_key_digest. For tag 3 (Hybrid), we first
+               // parse the hybrid envelope, compute the hybrid leg digest, and
+               // verify the PQ leg against that digest.
+               bool pq_verified = false;
+               if( tag == 3 )
                {
-                  case 0: // ML-DSA-87
+                  fc::hybrid_signature hyb( sig );
+                  auto hyb_full = pq_signature_store::hybrid_leg_digest(
+                     _chain_id, _full_tx_digest, hyb.classical_signature(),
+                     k.first.key_id() );
+                  fc::sha256 hyb_leg_digest;
+                  memcpy( hyb_leg_digest.data(), hyb_full.data(), 32 );
+                  pq_verified = fc::pq_codec_registry::verify_leg( tag,
+                     k.first.data(),
+                     std::vector<char>( hyb_leg_digest.data(), hyb_leg_digest.data() + 32 ),
+                     sig );
+
+                  if( pq_verified )
                   {
-                     if( k.first.which() != 0 ) break;
-                     if( sig.size() != fc::ML_DSA_87_SIGNATURE_SIZE ) break;
-                     fc::mldsa87_public_key pk( k.first.data() );
-                     // Use format-independent PQ-leg digest (excludes pq_signatures)
-                     bool verified = false;
-                     if( fc::dual_verification_available() )
-                     {
-                        fc::verify_result result = fc::pq_dual_verify(
-                           pk,
-                           std::vector<char>( per_key_digest.data(), per_key_digest.data() + 32 ),
-                           sig );
-                        verified = result.verified();
-                     }
-                     else
-                     {
-                        // Fallback to single verification when dual backend not available
-                        verified = fc::pq_single_verify(
-                           pk,
-                           std::vector<char>( per_key_digest.data(), per_key_digest.data() + 32 ),
-                           sig );
-                     }
-                     if( verified )
-                     {
-                        verified_pq_weight += k.second;
-                         has_pq_signature = true;
-                         pq_any_verified = true;
-                     }
-                     break;
-                  }
-                  case 1: // ML-DSA-65 (reserved, never accept)
-                     break;
-                  case 2: // SLH-DSA (agility slot, not used for account authority keys yet)
-                     break;
-                  case 3: // Hybrid: [65-byte compact sig][4627-byte ML-DSA sig]
-                  {
-                     if( k.first.which() != 0 ) break;
-                     if( sig.size() != fc::HYBRID_SIGNATURE_SIZE ) break;
-                     fc::hybrid_signature hyb( sig );
-                     fc::mldsa87_public_key pk( k.first.data() );
-                     // BLOCKER-3: Use canonical hybrid_leg_digest from
-                     // pq_signature_store: SHA-384("BTS-PQ-HYBRID/v1" ||
-                     // chain_id || tx_digest || classical_sig || key_id).
-                     // This binds the classical signature bytes into the PQ
-                     // digest, preventing cross-leg substitution attacks.
-                     auto hyb_full = pq_signature_store::hybrid_leg_digest(
-                        _chain_id, _full_tx_digest, hyb.classical_signature(),
-                        k.first.key_id() );
-                     fc::sha256 hyb_leg_digest;
-                     memcpy( hyb_leg_digest.data(), hyb_full.data(), 32 );
-                     bool pq_verified = false;
-                     if( fc::dual_verification_available() )
-                     {
-                        fc::verify_result pq_result = fc::pq_dual_verify(
-                           pk,
-                           std::vector<char>( hyb_leg_digest.data(), hyb_leg_digest.data() + 32 ),
-                           hyb.mldsa87_signature() );
-                        pq_verified = pq_result.verified();
-                     }
-                     else
-                     {
-                        // Fallback to single verification when dual backend not available
-                        pq_verified = fc::pq_single_verify(
-                           pk,
-                           std::vector<char>( hyb_leg_digest.data(), hyb_leg_digest.data() + 32 ),
-                           hyb.mldsa87_signature() );
-                     }
-                     if( !pq_verified )
-                        break;
                      // CORE-04: verify the classical leg of the hybrid signature
                      // Recover the public key from the compact signature and check
                      // it against the authority's key_auths.
@@ -323,17 +281,23 @@ struct sign_state
                      memcpy( cs.data(), hyb.classical_signature().data(), 65 );
                      fc::ecc::public_key classical_pk( cs, _full_tx_digest );
                      if( auth.key_auths.find( classical_pk ) == auth.key_auths.end() )
-                        break;
-                     verified_pq_weight += k.second;
-                     has_pq_signature = true;
-                     pq_any_verified = true;
-                     break;
+                        pq_verified = false;
                   }
-                  default: // 0xFF absent sentinel or any unknown tag is not a real signature
-                     FC_THROW_EXCEPTION( fc::exception,
-                                         "unsupported PQ signature tag ${t} in transaction verification",
-                                         ("t", (int)tag) );
                }
+               else
+               {
+                  pq_verified = fc::pq_codec_registry::verify_leg( tag,
+                     k.first.data(),
+                     std::vector<char>( per_key_digest.data(), per_key_digest.data() + 32 ),
+                     sig );
+               }
+
+               if( !pq_verified )
+                  break;
+
+               verified_pq_weight += k.second;
+               has_pq_signature = true;
+               pq_any_verified = true;
             }
          }
 
