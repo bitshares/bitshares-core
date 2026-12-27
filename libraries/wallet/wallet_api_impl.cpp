@@ -372,6 +372,13 @@ namespace graphene { namespace wallet { namespace detail {
             ("wallet.chain_id", _wallet.chain_id)
             ("chain_id", _chain_id) );
 
+      // WALLET-9: reject tampered KDF header — kdf_tier must be 0 (light) or 1 (high).
+      // A tampered wallet file could set an invalid tier, weakening or bypassing
+      // Argon2id memory/time floor enforcement at load time.
+      if( _wallet.kdf_tier > 1 )
+         FC_THROW( "Invalid KDF tier in wallet file",
+            ("kdf_tier", _wallet.kdf_tier) );
+
       // Load PQ memo decapsulation keys from wallet file
       _pq_memo_keys.clear();
       for( const auto& [ek_hex, dk_hex] : _wallet.pq_memo_keys )
