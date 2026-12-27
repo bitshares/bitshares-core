@@ -847,6 +847,14 @@ namespace graphene { namespace chain {
          uint16_t                          _current_trx_in_block = 0;
          uint16_t                          _current_op_in_trx    = 0;
          uint32_t                          _current_virtual_op   = 0;
+         uint64_t                          _pq_signature_bytes_in_block = 0;  // GOV-21: per-block PQ signature byte budget tracking
+
+         void add_pq_signature_bytes( uint64_t bytes )
+         {
+            _pq_signature_bytes_in_block += bytes;
+         }
+
+         uint64_t pq_signature_bytes_in_block() const { return _pq_signature_bytes_in_block; }
 
          vector<uint64_t>                  _vote_tally_buffer;
          vector<uint64_t>                  _witness_count_histogram_buffer;

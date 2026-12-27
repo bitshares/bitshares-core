@@ -880,6 +880,9 @@ void database::_apply_block( const signed_block& next_block )
               ("next_block",next_block)
               ("id",next_block.id()) );
 
+   // GOV-21: reset per-block PQ signature byte counter at start of block.
+   _pq_signature_bytes_in_block = 0;
+
    const witness_object& signing_witness = validate_block_header(skip, next_block);
 
    // PLAN I2: record the block's state anchor in chain state. This runs on
@@ -919,6 +922,18 @@ void database::_apply_block( const signed_block& next_block )
        */
       trx.operation_results = apply_transaction( trx, skip ).operation_results;
       ++_current_trx_in_block;
+   }
+
+   // GOV-21: enforce per-block PQ signature-byte budget. A zero budget means
+   // unlimited; otherwise reject blocks whose total PQ signature bytes exceed
+   // maximum_signature_data_size. This prevents a block full of large PQ
+   // signatures from displacing all other operations.
+   uint32_t max_sig_bytes = get_global_properties().parameters.get_maximum_signature_data_size();
+   if( max_sig_bytes != 0 && _pq_signature_bytes_in_block > max_sig_bytes )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+                          "PQ signature byte budget exceeded: ${used} bytes > ${max} bytes budget",
+                          ("used", _pq_signature_bytes_in_block)("max", max_sig_bytes) );
    }
 
    _current_op_in_trx    = 0;
@@ -1070,6 +1085,15 @@ processed_transaction database::_apply_transaction(const signed_transaction& trx
             }
          }
       }
+   }
+
+   // GOV-21: accumulate PQ signature bytes for per-block budget enforcement.
+   if( !trx.pq_signatures.value.empty() )
+   {
+      uint64_t trx_pq_bytes = 0;
+      for( const auto& pq_sig : trx.pq_signatures.value )
+         trx_pq_bytes += 1 + 32 + pq_sig.sig().size();  // tag + key_ref + sig (matching pq_signature_store)
+      add_pq_signature_bytes( trx_pq_bytes );
    }
 
    // Fork-gated sunset guard: reject legacy-only signature transactions after

@@ -766,3 +766,77 @@ BOOST_FIXTURE_TEST_CASE( pq_precompute_benchmark, database_fixture )
                         << " microseconds" );
    BOOST_CHECK( elapsed < fc::seconds( 30 ) );
 }
+
+//------------------------------------------------------------------------------
+// GOV-21: block-level PQ signature byte budget enforcement
+//------------------------------------------------------------------------------
+BOOST_FIXTURE_TEST_CASE( gov21_block_level_pq_signature_byte_budget, database_fixture )
+{
+   generate_block();
+
+   // Create a PQ-only account
+   auto sk = make_test_private_key( "g21-budget-seed" );
+   auto pq_key = make_test_pq_key( sk );
+
+   authority auth;
+   auth.weight_threshold = 50;
+   auth.pq_key_auths.value[ pq_key ] = 50;
+
+   account_create_operation op;
+   op.registrar = GRAPHENE_TEMP_ACCOUNT;
+   op.name = "g21budget";
+   op.owner = auth;
+   op.active = auth;
+   op.options.memo_key = public_key_type();
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.expiration = db.head_block_time() + fc::seconds( 60 );
+   trx.validate();
+   db.push_transaction( trx, database::skip_nothing );
+   generate_block();
+
+   // Activate PQ serialization and set a small byte budget (one ML-DSA-87 sig)
+   db.modify( db.get_global_properties(), [this]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+      p.parameters.extensions.value.maximum_signature_data_size = 4660;
+   });
+   generate_block();
+
+   // Find the account
+   const auto& aidx = db.get_index_type< account_index >().indices().get< by_name >();
+   auto acnt_itr = aidx.find( "g21budget" );
+   BOOST_REQUIRE( acnt_itr != aidx.end() );
+   const auto& acnt = *acnt_itr;
+
+   // Fund the account for transfer fees
+   fund( acnt, asset( 10000 ) );
+   generate_block();
+
+   // Build two PQ-signed transfers (each ~4660 bytes of signature data)
+   // Total would be 2 * 4660 = 9320 > 4660 budget. Use different amounts
+   // so they get different transaction IDs.
+   for( int i = 0; i < 2; ++i )
+   {
+      transfer_operation xfer_op;
+      xfer_op.from = acnt.id;
+      xfer_op.to = account_id_type();
+      xfer_op.amount = asset( 1000 * (i + 1) ); // 1000 then 2000
+      xfer_op.memo = fc::optional<memo_data>();
+
+      signed_transaction xfer_trx;
+      xfer_trx.operations.push_back( xfer_op );
+      xfer_trx.expiration = db.head_block_time() + fc::seconds( 60 );
+      xfer_trx.validate();
+
+      sign_pq_leg( xfer_trx, db.get_chain_id(), sk, pq_key );
+
+      // Push as pending transaction
+      db.push_transaction( xfer_trx, database::skip_nothing );
+   }
+
+   // Generate a block containing both transactions — should fail due to
+   // PQ signature byte budget (2 * 4660 bytes > 4660 byte budget)
+   BOOST_CHECK_THROW( generate_block(), fc::exception );
+}
