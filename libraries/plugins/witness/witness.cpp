@@ -482,6 +482,17 @@ block_production_condition::block_production_condition_enum witness_plugin::mayb
    auto pq_key_itr = _witness_pq_key_cache.find(scheduled_witness);
    fc::optional<chain::pq_public_key_type> witness_pq_key = pq_key_itr != _witness_pq_key_cache.end() ? pq_key_itr->second : fc::optional<chain::pq_public_key_type>();
    
+   // GOV-9: When PQ serialization is active, a witness without a registered
+   // PQ signing key cannot produce blocks. Skip this slot with a loud error.
+   if( db.is_pq_serialization_active() && !witness_pq_key.valid() )
+   {
+      elog( "Witness ${w} has no PQ signing key registered and PQ serialization "
+            "is active; skipping block production slot.",
+            ("w", scheduled_witness) );
+      capture("scheduled_witness", scheduled_witness);
+      return block_production_condition::not_my_turn;
+   }
+
    auto pq_private_key_itr = _pq_private_keys.end();
    if( witness_pq_key.valid() )
    {

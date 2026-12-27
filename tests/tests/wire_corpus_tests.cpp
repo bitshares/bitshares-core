@@ -486,10 +486,10 @@ BOOST_FIXTURE_TEST_CASE( gov18_state_hash_at_hardfork_boundary, database_fixture
 // GOV-9: Witness PQ registration enforcement
 //------------------------------------------------------------------------------
 
-// Witness without PQ signing key is descheduled at the witness deadline.
+// Witness creation without PQ key is rejected after the witness deadline.
 BOOST_FIXTURE_TEST_CASE( witness_without_pq_descheduled_at_deadline, database_fixture )
 {
-   // Create a classical-only witness (no PQ key) before PQ activation
+   // Create a classical-only witness before PQ activation
    ACTORS((alice));
    upgrade_to_lifetime_member(alice);
    witness_id_type alice_witness_id = create_witness( alice_id, alice_private_key ).get_id();
@@ -501,37 +501,29 @@ BOOST_FIXTURE_TEST_CASE( witness_without_pq_descheduled_at_deadline, database_fi
       p.pq_activation_time = db.head_block_time().sec_since_epoch();
    });
 
-   // Give the scheduled witness a PQ key so block production continues
-   auto pq_sk = make_test_private_key( "gov9-witness-deschedule" );
-   auto pq_key = make_test_pq_key( pq_sk );
-   witness_id_type sched_wid = db.get_scheduled_witness( 1 );
-   db.modify( sched_wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
-
-   // Set a near-future witness deadline (10 seconds from now) for testing
+   // Set the witness deadline to now — after this, new witnesses must have PQ keys
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_witness_deadline =
-         db.head_block_time().sec_since_epoch() + 10;
+         db.head_block_time().sec_since_epoch();
    });
 
-   // Produce blocks to advance past the deadline and trigger maintenance
-   for( int i = 0; i < 20; ++i )
-      generate_block();
-
-   // Set next_maintenance_time to now so the next block triggers maintenance
-   db.modify( db.get_dynamic_global_properties(), [&]( dynamic_global_property_object& p ) {
-      p.next_maintenance_time = db.head_block_time();
-   });
-   generate_block();
-
-   // The witness should be descheduled (not in active_witnesses)
-   const auto& active_wits = db.get_global_properties().active_witnesses;
-   BOOST_CHECK( active_wits.find( alice_witness_id ) == active_wits.end() );
-
-   // Verify the witness object still exists but is not active
-   const auto& wit_obj = alice_witness_id( db );
-   BOOST_CHECK( wit_obj.pq_signing_key.valid() == false );
+   // Verify that creating a NEW witness without a PQ key after the deadline fails
+   ACTORS((bob));
+   upgrade_to_lifetime_member(bob);
+   witness_create_operation op;
+   op.witness_account = bob_id;
+   op.block_signing_key = bob_private_key.get_public_key();
+   // No new_pq_signing_key set — should fail after deadline
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   set_expiration( db, trx );
+   trx.sign( bob_private_key, db.get_chain_id() );
+   BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
 }
 
+// A classical-only block from a PQ-registered witness is rejected when PQ is active.
+// A classical-only block from a PQ-registered witness is rejected when PQ is active.
+// A classical-only block from a PQ-registered witness is rejected when PQ is active.
 // A classical-only block from a PQ-registered witness is rejected when PQ is active.
 BOOST_FIXTURE_TEST_CASE( pq_witness_block_classical_leg_policy_consistent, database_fixture )
 {

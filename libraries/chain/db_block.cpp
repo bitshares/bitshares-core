@@ -548,6 +548,16 @@ signed_block database::_generate_block(
       FC_ASSERT( static_cast<fc::ecc::public_key>(witness_id(*this).signing_key) == block_signing_private_key.get_public_key() );
    }
 
+   // GOV-9: When PQ serialization is active, witnesses without a registered
+   // PQ signing key cannot produce blocks (classical overload).
+   if( is_pq_serialization_active() && !witness_id(*this).pq_signing_key.valid() )
+   {
+      FC_ASSERT( false, "Witness ${w} has no PQ signing key registered; "
+                        "PQ serialization is active. Register a PQ key "
+                        "before producing blocks.",
+                 ("w", witness_id) );
+   }
+
    static const size_t max_partial_block_header_size = ( fc::raw::pack_size( signed_block_header() )
                                                        - fc::raw::pack_size( witness_id_type() ) ) // witness_id
                                                        + 3; // max space to store size of transactions
@@ -679,6 +689,16 @@ signed_block database::_generate_block(
       // pq_public_key_type tag 0 = ML-DSA-87 (canonical table).
       graphene::protocol::pq_public_key_type actual_pq_key( 0, actual_mldsa_key.data() );
       FC_ASSERT( expected_pq_key == actual_pq_key, "PQ signing key does not match witness PQ signing key" );
+   }
+
+   // GOV-9: When PQ serialization is active, witnesses without a registered
+   // PQ signing key cannot produce blocks.
+   if( is_pq_serialization_active() && !witness_obj.pq_signing_key.valid() )
+   {
+      FC_ASSERT( false, "Witness ${w} has no PQ signing key registered; "
+                        "PQ serialization is active. Register a PQ key "
+                        "before producing blocks.",
+                 ("w", witness_id) );
    }
 
    _pending_tx_session.reset();
@@ -1289,11 +1309,22 @@ const witness_object& database::validate_block_header( uint32_t skip, const sign
 
    if( 0 == (skip&skip_witness_signature) )
    {
+      // GOV-9: When PQ serialization is active, every witness MUST have a
+      // registered PQ signing key. A witness without one cannot produce a
+      // valid block (classical-only blocks are rejected).
+      if( is_pq_serialization_active() && !witness.pq_signing_key.valid() )
+      {
+         FC_ASSERT( false, "Witness ${w} has no PQ signing key registered; "
+                           "PQ serialization is active. Register a PQ key "
+                           "before producing blocks.",
+                    ("w", witness.id) );
+      }
+
       // Arena R3-API-06: PQ-only witness path. When PQ serialization is active
       // and the witness has a PQ signing key, the classical signature check is
       // skipped (the PQ signature below is the authority). Otherwise, classical
       // signature validation is required.
-      if( witness.pq_signing_key.valid() && is_pq_serialization_active() )
+      if( witness.pq_signing_key.valid() )
       {
          FC_ASSERT( !next_block.witness_pq_signature.value.sig().empty(),
                     "PQ-registered witness produced a block without a PQ signature" );

@@ -223,10 +223,42 @@ void database::update_active_witnesses()
    }
 
    const chain_property_object& cpo = get_chain_properties();
+   bool pq_active = is_pq_serialization_active();
 
    witness_count = std::max( ( witness_count * two ) + 1,
                              (size_t)cpo.immutable_parameters.min_witness_count );
-   auto wits = sort_votable_objects<witness_index>( witness_count );
+
+   // BTS-PQ-1 / GOV-9: PQ-preferred witness refill. When PQ serialization is
+   // active, witnesses with a registered PQ signing key are sorted ahead of
+   // non-PQ witnesses (within each group, by votes). This ensures PQ witnesses
+   // are scheduled first and non-PQ witnesses are only used as a fallback
+   // until the witness deadline.
+   std::vector<std::reference_wrapper<const witness_object>> wits;
+   if( pq_active )
+   {
+      const auto& all_wits = get_index_type<witness_index>().indices();
+      wits.reserve(all_wits.size());
+      std::transform(all_wits.begin(), all_wits.end(),
+                     std::back_inserter(wits),
+                     [](const witness_object& o) { return std::cref(o); });
+      std::partial_sort(wits.begin(), wits.begin() + witness_count, wits.end(),
+                        [this](const witness_object& a, const witness_object& b)->bool {
+                           bool a_has_pq = a.pq_signing_key.valid();
+                           bool b_has_pq = b.pq_signing_key.valid();
+                           if( a_has_pq != b_has_pq )
+                              return a_has_pq; // PQ witnesses first
+                           share_type oa_vote = _vote_tally_buffer[a.vote_id];
+                           share_type ob_vote = _vote_tally_buffer[b.vote_id];
+                           if( oa_vote != ob_vote )
+                              return oa_vote > ob_vote;
+                           return a.vote_id < b.vote_id;
+                        });
+      wits.resize(witness_count, wits.front());
+   }
+   else
+   {
+      wits = sort_votable_objects<witness_index>( witness_count );
+   }
 
    // BTS-PQ-1: Migration ladder (spec 4.11). At the witness deadline
    // (activation plus six months, or the configured pq_witness_deadline),
@@ -234,7 +266,6 @@ void database::update_active_witnesses()
    // only applies once PQ serialization is active; before activation there is
    // no PQ witness requirement and no deadline.
    const global_property_object& gpo = get_global_properties();
-   bool pq_active = is_pq_serialization_active();
    uint32_t witness_deadline = gpo.parameters.get_pq_witness_deadline();
    if( witness_deadline == 0 && pq_active )
       witness_deadline = HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 182u * 86400u;
@@ -248,14 +279,16 @@ void database::update_active_witnesses()
            wits.end() );
    }
 
-   // Ensure the witness schedule never falls below min_witness_count. If the
-   // PQ deadline has descheduled all non-PQ witnesses, the remaining PQ
-   // witnesses must still satisfy the floor. If fewer than min_witness_count
-   // PQ witnesses exist, keep the top non-PQ witnesses to fill the floor.
-   if( wits.size() < cpo.immutable_parameters.min_witness_count )
+   // Ensure the witness schedule never falls below min_witness_count. After
+   // the witness deadline, non-PQ witnesses are descheduled and must NOT be
+   // re-included (hard cutoff). Before the deadline, non-PQ witnesses may
+   // still fill the floor (they rank below PQ witnesses in the sort).
+   if( wits.size() < cpo.immutable_parameters.min_witness_count &&
+       !( pq_active && head_block_time() >= fc::time_point_sec( witness_deadline ) ) )
    {
-      // Re-sort all witnesses by votes and take the top min_witness_count,
-      // preferring PQ witnesses but filling with non-PQ if needed.
+      // Re-sort all witnesses by votes and take the top min_witness_count.
+      // Non-PQ witnesses are ranked below PQ witnesses by the PQ-preferred
+      // sort above, so they only fill remaining slots.
       auto all_wits = sort_votable_objects<witness_index>(
           cpo.immutable_parameters.min_witness_count );
       wits = all_wits;
