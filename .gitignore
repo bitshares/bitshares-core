@@ -51,7 +51,12 @@ _build_g*/
 _build_dual/
 _build_liboqs/
 _build_test/
-build/
+build/*
+# Unignore PQ evidence artifacts so they can be committed (GOV-18)
+!build/evidence/
+build/evidence/*
+!build/evidence/state-hash-at-hf.json
 
 state-hash-at-hf.json
 words.txt
+!build/evidence/state-hash-at-hf.json
