@@ -2125,4 +2125,91 @@ BOOST_AUTO_TEST_CASE( get_trade_history )
 } FC_LOG_AND_RETHROW() }
 
 
-BOOST_AUTO_TEST_SUITE_END()
+//------------------------------------------------------------------------------
+// GOV-16: get_pq_migration_stats uses account balances (core value), not key weights
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( gov16_pq_migration_stats_uses_balances_not_weights )
+{
+   try {
+      graphene::app::database_api db_api(db);
+
+      // Capture baseline stats before creating test accounts
+      auto baseline = db_api.get_pq_migration_stats();
+
+      // --- Account 1: classical_only authority ---
+      auto pk1 = generate_private_key( "gov16classical" ).get_public_key();
+      auto acct1 = create_account( "gov16classical", pk1 );
+      fund( acct1, asset( 500000 ) ); // 500k core
+
+      // --- Account 2: pq_only authority ---
+      auto mldsa_sk = fc::mldsa87_private_key::generate();
+      auto mldsa_pk = mldsa_sk.public_key();
+      graphene::protocol::pq_public_key_type pq_key( 0, std::vector<char>( mldsa_pk.data() ) );
+
+      // Create account with classical key, then update active to PQ-only
+      auto acct2_obj = create_account( "gov16pqonly", pk1 );
+      {
+         account_update_operation upd_op;
+         upd_op.account = acct2_obj.id;
+         upd_op.active = authority();
+         upd_op.active->set_weight_threshold( 50 );
+         upd_op.active->pq_key_auths.value[ pq_key ] = 200;
+         signed_transaction trx;
+         trx.operations.push_back( upd_op );
+         trx.expiration = db.head_block_time() + fc::seconds( 60 );
+         trx.validate();
+         sign( trx, generate_private_key( "gov16classical" ) );
+         PUSH_TX( db, trx, database::skip_transaction_dupe_check );
+         generate_block();
+      }
+
+      fund( acct2_obj, asset( 1000000 ) ); // 1M core
+
+      // --- Account 3: mixed authority ---
+      // Classical weight 60 < threshold 100, PQ weight 60 < threshold 100,
+      // combined 120 >= 100, has both key types -> mixed
+      auto mldsa_sk2 = fc::mldsa87_private_key::generate();
+      auto mldsa_pk2 = mldsa_sk2.public_key();
+      graphene::protocol::pq_public_key_type pq_key2( 0, std::vector<char>( mldsa_pk2.data() ) );
+
+      auto acct3_obj = create_account( "gov16mixed", pk1 );
+      {
+         account_update_operation upd_op;
+         upd_op.account = acct3_obj.id;
+         upd_op.active = authority();
+         upd_op.active->set_weight_threshold( 100 );
+         upd_op.active->key_auths[ pk1 ] = 60;
+         upd_op.active->pq_key_auths.value[ pq_key2 ] = 60;
+         signed_transaction trx;
+         trx.operations.push_back( upd_op );
+         trx.expiration = db.head_block_time() + fc::seconds( 60 );
+         trx.validate();
+         sign( trx, generate_private_key( "gov16classical" ) );
+         PUSH_TX( db, trx, database::skip_transaction_dupe_check );
+         generate_block();
+      }
+
+      fund( acct3_obj, asset( 750000 ) ); // 750k core
+
+      generate_block();
+
+      // Get migration stats
+      auto stats = db_api.get_pq_migration_stats();
+
+      // Verify each account counted once (check count deltas)
+      BOOST_CHECK_EQUAL( stats.classical_only_count, baseline.classical_only_count + 1 );
+      BOOST_CHECK_EQUAL( stats.pq_only_count, baseline.pq_only_count + 1 );
+      BOOST_CHECK_EQUAL( stats.and_hybrid_count, baseline.and_hybrid_count + 1 );
+
+      // Verify total_value = sum of all categories (no double counting)
+      BOOST_CHECK_EQUAL(
+         stats.classical_only_value.value + stats.mixed_value.value +
+         stats.pq_only_value.value + stats.and_hybrid_value.value,
+         stats.total_value.value );
+
+      // Gate G2: pq_only + and_hybrid value must include our 1M pq_only account
+      BOOST_CHECK(
+         stats.gate_g2_migrated_value() >= baseline.gate_g2_migrated_value() + 1000000 );
+   } FC_LOG_AND_RETHROW()
+}BOOST_AUTO_TEST_SUITE_END()

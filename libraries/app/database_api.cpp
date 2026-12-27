@@ -2858,37 +2858,36 @@ chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
    const auto& account_idx = _db.get_index_type<account_index>().indices().get<by_id>();
    for( const auto& account : account_idx )
    {
-      // Classify both active and owner authorities
-      const authority* auths[2] = { &account.active, &account.owner };
+      // Classify account once using active authority (primary authority for
+      // most operations). Each account balance is counted exactly once.
+      auto classification = chain::classify_authority( account.active );
 
-      for( const authority* auth : auths )
+      // R3-API-05: use account core balance as "value", not key weight
+      share_type balance = _db.get_balance( account.get_id(), asset_id_type() ).amount;
+
+      switch( classification.pq_class )
       {
-         auto classification = chain::classify_authority( *auth );
-
-         // R3-API-05: use account core balance as "value", not key weight
-         share_type balance = _db.get_balance( account.get_id(), asset_id_type() ).amount;
-
-         switch( classification.pq_class )
-         {
-            case chain::authority_pq_class::classical_only:
-               stats.classical_only_count++;
-               stats.classical_only_value += balance;
-               break;
-            case chain::authority_pq_class::mixed:
-               stats.mixed_count++;
-               stats.mixed_value += balance;
-               break;
-            case chain::authority_pq_class::pq_only:
-               stats.pq_only_count++;
-               stats.pq_only_value += balance;
-               break;
-            case chain::authority_pq_class::and_hybrid:
-               stats.and_hybrid_count++;
-               stats.and_hybrid_value += balance;
-               break;
-         }
+         case chain::authority_pq_class::classical_only:
+            stats.classical_only_count++;
+            stats.classical_only_value += balance;
+            break;
+         case chain::authority_pq_class::mixed:
+            stats.mixed_count++;
+            stats.mixed_value += balance;
+            break;
+         case chain::authority_pq_class::pq_only:
+            stats.pq_only_count++;
+            stats.pq_only_value += balance;
+            break;
+         case chain::authority_pq_class::and_hybrid:
+            stats.and_hybrid_count++;
+            stats.and_hybrid_value += balance;
+            break;
       }
    }
+
+   stats.total_value = stats.classical_only_value + stats.mixed_value +
+                       stats.pq_only_value + stats.and_hybrid_value;
 
    //------------------------------------------------------------------------------
    // Store result in cache for subsequent RPC calls within TTL.
