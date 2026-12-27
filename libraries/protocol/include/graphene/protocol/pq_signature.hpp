@@ -2,6 +2,9 @@
 #include <fc/crypto/sha256.hpp>
 #include <fc/io/raw.hpp>
 #include <fc/exception/exception.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/slhdsa.hpp>
+#include <fc/crypto/pq_types.hpp>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -82,21 +85,25 @@ namespace fc { namespace raw {
          return;
       }
 
+      // Signature sizes are pinned to the fc codec constants (fc/crypto/mldsa.hpp,
+      // slhdsa.hpp, pq_types.hpp) per GOV-14. Do not duplicate them as literals;
+      // any change to the fc constant propagates here automatically.
       uint32_t sig_size = 0;
       switch ( tag ) {
-         case 0: sig_size = 4627; break;  // ML-DSA-87
+         case 0: sig_size = fc::ML_DSA_87_SIGNATURE_SIZE; break;  // ML-DSA-87
          case 1: FC_THROW_EXCEPTION( ::fc::exception, "reserved_pq_algorithm: tag 1 ML-DSA-65 not yet implemented" );  // ML-DSA-65 (reserved)
          case 2: {
             // SLH-DSA wire format: parameter-set byte (1) || signature bytes.
             // _sig[0] is the parameter set; it selects the exact total size.
-            // 0x03 = SHA-256-128s (total 7856 B), 0x07 = SHA-256-256s (total 29792 B).
+            // 0x03 = SHA-256-128s (total fc::SLH_DSA_128S_SIGNATURE_SIZE B),
+            // 0x07 = SHA-256-256s (total fc::SLH_DSA_256S_SIGNATURE_SIZE B).
             if ( s.remaining() < 1 )
                FC_THROW_EXCEPTION( ::fc::exception, "insufficient bytes for slhdsa parameter set" );
             char param_byte = 0;
             s.read( &param_byte, 1 );
             switch ( static_cast<unsigned char>( param_byte ) ) {
-               case 0x03: sig_size = 7856; break;  // SLH-DSA 128s
-               case 0x07: sig_size = 29792; break; // SLH-DSA 256s
+               case 0x03: sig_size = fc::SLH_DSA_128S_SIGNATURE_SIZE; break;  // SLH-DSA 128s
+               case 0x07: sig_size = fc::SLH_DSA_256S_SIGNATURE_SIZE; break; // SLH-DSA 256s
                default: FC_THROW_EXCEPTION( ::fc::exception, "unsupported_slhdsa_parameter_set" );
             }
             FC_ASSERT( s.remaining() >= sig_size - 1,
@@ -108,7 +115,7 @@ namespace fc { namespace raw {
             v = graphene::protocol::pq_signature_type( tag, key_ref, sig );
             return;
          }
-         case 3: sig_size = 4692; break;  // Hybrid
+         case 3: sig_size = fc::HYBRID_SIGNATURE_SIZE; break;  // Hybrid
          default: FC_THROW_EXCEPTION( ::fc::exception, "unsupported_pq_algorithm" );
       }
       FC_ASSERT( s.remaining() >= sig_size, "insufficient bytes for pq_signature_type" );
