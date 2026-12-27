@@ -1,6 +1,8 @@
 #pragma once
 #include <graphene/protocol/pq_signature.hpp>
 #include <graphene/protocol/types.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_types.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/sha384.hpp>
 #include <fc/exception/exception.hpp>
@@ -94,7 +96,18 @@ class pq_signature_store
       // Validate exact signature length for the given tag.
       // GOV-14: constexpr and public so it can be used in static_asserts to
       // verify the codec registry size table matches the pq_authorization table.
-      static constexpr uint32_t expected_sig_size( uint8_t tag );
+      static constexpr uint32_t expected_sig_size( uint8_t tag )
+      {
+         switch ( tag )
+         {
+            case 0: return fc::ML_DSA_87_SIGNATURE_SIZE;   // ML-DSA-87
+            case 1: return 0;     // ML-DSA-65: reserved, never accepted
+            case 2: return 0;     // SLH-DSA: variable size
+            case 3: return fc::HYBRID_SIGNATURE_SIZE;      // Hybrid
+            case fc::raw::PQ_SIGNATURE_ABSENT_TAG: return 0;        // absent signature
+            default: return 0;    // invalid tag
+         }
+      }
 
       // GOV-21: report whether @p token was produced by parallel precompute,
       // counting hits for diagnostics/tests.

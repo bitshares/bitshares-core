@@ -59,19 +59,6 @@ bool pq_signature_store::was_preverified( const fc::sha256& token ) const
    return true;
 }
 
-constexpr uint32_t pq_signature_store::expected_sig_size( uint8_t tag )
-{
-   switch ( tag )
-   {
-      case 0: return fc::ML_DSA_87_SIGNATURE_SIZE;   // ML-DSA-87
-      case 1: return 0;     // ML-DSA-65: reserved, never accepted (BTS-PQ-1 A3 F.3)
-      case 2: return 0;     // SLH-DSA: variable (7856 for 128s, 29792 for 256s)
-      case 3: return fc::HYBRID_SIGNATURE_SIZE;      // Hybrid [65][4627]
-      case fc::raw::PQ_SIGNATURE_ABSENT_TAG: return 0;   // absent signature: no sig bytes
-      default: return 0;    // invalid tag
-   }
-}
-
 // GOV-14: Compile-time parity checks between the pq_authorization size table
 // (expected_sig_size) and the fc codec constants. These catch any future drift
 // where a codec size changes but expected_sig_size() is not updated,
