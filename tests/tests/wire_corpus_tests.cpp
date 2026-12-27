@@ -4,6 +4,7 @@
 #include <fc/io/raw.hpp>
 #include <fc/io/json.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/mldsa.hpp>
 #include <fstream>
 #include <sstream>
 #include <graphene/protocol/operations.hpp>
@@ -19,6 +20,9 @@
 #include <graphene/protocol/committee_member.hpp>
 #include <graphene/protocol/confidential.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/protocol/types.hpp>
+using namespace graphene::protocol;
+#include <graphene/chain/witness_object.hpp>
 #include "../common/database_fixture.hpp"
 #include <fstream>
 #include <iostream>
@@ -26,6 +30,23 @@
 
 using namespace graphene::chain;
 using namespace graphene::chain::test;
+
+// Helper: derive an ML-DSA-87 private key from a seed string
+static fc::mldsa87_private_key make_test_private_key( const std::string& seed )
+{
+   fc::sha256 seed_hash = fc::sha256::hash( seed );
+   std::array<unsigned char, 32> seed_arr;
+   std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
+   return fc::mldsa87_private_key::from_seed( seed_arr );
+}
+
+// Helper: create a tag-0 (ML-DSA-87) pq_public_key_type from a private key
+static pq_public_key_type make_test_pq_key( const fc::mldsa87_private_key& sk )
+{
+   fc::mldsa87_public_key pk = sk.public_key();
+   std::vector<char> key_data = pk.data();
+   return pq_public_key_type( 0, key_data );
+}
 
 BOOST_AUTO_TEST_SUITE( wire_corpus_tests )
 
@@ -383,6 +404,13 @@ BOOST_FIXTURE_TEST_CASE( gov18_merge_boundary_pq_operations, database_fixture )
       p.parameters.extensions.value.pq_serialization_active = true;
       p.pq_activation_height = db.head_block_num() + 1;
    });
+
+   // Register a PQ signing key on the scheduled witness so it can produce
+   // PQ blocks after activation (GOV-9).
+   auto pq_sk = make_test_private_key( "gov18-merge-boundary" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
    generate_block();
 
    // Produce a block after PQ activation (current format)
@@ -423,6 +451,13 @@ BOOST_FIXTURE_TEST_CASE( gov18_state_hash_at_hardfork_boundary, database_fixture
       p.parameters.extensions.value.pq_serialization_active = true;
       p.pq_activation_height = db.head_block_num() + 1;
    });
+
+   // Register a PQ signing key on the scheduled witness so it can produce
+   // PQ blocks after activation (GOV-9).
+   auto pq_sk = make_test_private_key( "gov18-state-hash" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
    generate_block();
 
    // Compute state hash after PQ activation
@@ -445,6 +480,80 @@ BOOST_FIXTURE_TEST_CASE( gov18_state_hash_at_hardfork_boundary, database_fixture
 
    // State hashes should differ (state changed with activation)
    BOOST_CHECK( pre_activation_hash != post_activation_hash );
+}
+
+//------------------------------------------------------------------------------
+// GOV-9: Witness PQ registration enforcement
+//------------------------------------------------------------------------------
+
+// Witness without PQ signing key is descheduled at the witness deadline.
+BOOST_FIXTURE_TEST_CASE( witness_without_pq_descheduled_at_deadline, database_fixture )
+{
+   // Create a classical-only witness (no PQ key) before PQ activation
+   ACTORS((alice));
+   upgrade_to_lifetime_member(alice);
+   witness_id_type alice_witness_id = create_witness( alice_id, alice_private_key ).get_id();
+
+   // Activate PQ serialization
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+      p.pq_activation_time = db.head_block_time().sec_since_epoch();
+   });
+
+   // Give the scheduled witness a PQ key so block production continues
+   auto pq_sk = make_test_private_key( "gov9-witness-deschedule" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type sched_wid = db.get_scheduled_witness( 1 );
+   db.modify( sched_wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+
+   // Set a near-future witness deadline (10 seconds from now) for testing
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_witness_deadline =
+         db.head_block_time().sec_since_epoch() + 10;
+   });
+
+   // Produce blocks to advance past the deadline and trigger maintenance
+   for( int i = 0; i < 20; ++i )
+      generate_block();
+
+   // Set next_maintenance_time to now so the next block triggers maintenance
+   db.modify( db.get_dynamic_global_properties(), [&]( dynamic_global_property_object& p ) {
+      p.next_maintenance_time = db.head_block_time();
+   });
+   generate_block();
+
+   // The witness should be descheduled (not in active_witnesses)
+   const auto& active_wits = db.get_global_properties().active_witnesses;
+   BOOST_CHECK( active_wits.find( alice_witness_id ) == active_wits.end() );
+
+   // Verify the witness object still exists but is not active
+   const auto& wit_obj = alice_witness_id( db );
+   BOOST_CHECK( wit_obj.pq_signing_key.valid() == false );
+}
+
+// A classical-only block from a PQ-registered witness is rejected when PQ is active.
+BOOST_FIXTURE_TEST_CASE( pq_witness_block_classical_leg_policy_consistent, database_fixture )
+{
+   // Activate PQ serialization
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+      p.pq_activation_time = db.head_block_time().sec_since_epoch();
+   });
+
+   // Register a PQ signing key on the scheduled witness
+   auto pq_sk = make_test_private_key( "gov9-classical-leg-policy" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+
+   // Try to produce a classical-only block (no PQ private key) — should be rejected
+   // at validation time because the witness has a PQ key registered.
+   BOOST_CHECK_THROW(
+      db.generate_block( db.get_slot_time( 1 ), wid, init_account_priv_key,
+                         database::skip_nothing ),
+      fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -666,6 +775,14 @@ BOOST_AUTO_TEST_CASE( fork3_balance_claim_disabled_after_activation )
 {
    // Advance time to PQ hard fork activation
    generate_blocks( HARDFORK_BTS_PQ_1_TIME );
+
+   // Register a PQ signing key on the scheduled witness so it can produce
+   // PQ blocks after activation (GOV-9).
+   auto pq_sk = make_test_private_key( "fork3-balance-claim" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+
    generate_block();
    set_expiration( db, trx );
 
@@ -692,6 +809,14 @@ BOOST_AUTO_TEST_CASE( fork3_confidential_ops_disabled_after_activation )
 {
    // Advance time to PQ hard fork activation
    generate_blocks( HARDFORK_BTS_PQ_1_TIME );
+
+   // Register a PQ signing key on the scheduled witness so it can produce
+   // PQ blocks after activation (GOV-9).
+   auto pq_sk = make_test_private_key( "fork3-confidential-ops" );
+   auto pq_key = make_test_pq_key( pq_sk );
+   witness_id_type wid = db.get_scheduled_witness( 1 );
+   db.modify( wid( db ), [&]( witness_object& w ) { w.pq_signing_key = pq_key; } );
+
    generate_block();
    set_expiration( db, trx );
 
