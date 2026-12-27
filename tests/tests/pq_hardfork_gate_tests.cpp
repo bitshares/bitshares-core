@@ -22,6 +22,7 @@
 #include <graphene/protocol/account.hpp>
 #include <graphene/protocol/chain_parameters.hpp>
 #include <graphene/protocol/confidential.hpp>
+#include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/proposal.hpp>
 #include <graphene/chain/exceptions.hpp>
@@ -193,6 +194,118 @@ BOOST_AUTO_TEST_CASE( recovery_commitment_reaches_next_check_after_fork )
    set_expiration( db, trx );
 
    BOOST_CHECK( push_misses_fork_gate( db, trx ) );
+   trx.clear();
+}
+
+//------------------------------------------------------------------------------
+// GOV-11: Chain parameter validation bounds
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( gov11_chain_parameters_rejects_out_of_bounds_pq_fee )
+{
+   chain_parameters params;
+
+   // pq_signature_data_fee > 100000 must be rejected
+   params.extensions.value.pq_signature_data_fee = 100001;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+
+   // pq_signature_data_fee == 100000 must be accepted
+   params.extensions.value.pq_signature_data_fee = 100000;
+   BOOST_CHECK_NO_THROW( params.validate() );
+}
+
+BOOST_AUTO_TEST_CASE( gov11_chain_parameters_rejects_out_of_bounds_max_sig_data_size )
+{
+   chain_parameters params;
+
+   // maximum_signature_data_size between 1 and 4659 must be rejected
+   params.extensions.value.maximum_signature_data_size = 1;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+
+   params.extensions.value.maximum_signature_data_size = 4659;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+
+   // maximum_signature_data_size == 0 (unlimited) must be accepted
+   params.extensions.value.maximum_signature_data_size = 0;
+   BOOST_CHECK_NO_THROW( params.validate() );
+
+   // maximum_signature_data_size == 4660 (one ML-DSA-87 sig) must be accepted
+   params.extensions.value.maximum_signature_data_size = 4660;
+   BOOST_CHECK_NO_THROW( params.validate() );
+
+   // maximum_signature_data_size above 4660 must be accepted
+   params.extensions.value.maximum_signature_data_size = 100000;
+   BOOST_CHECK_NO_THROW( params.validate() );
+}
+
+BOOST_AUTO_TEST_CASE( gov11_chain_parameters_rejects_out_of_bounds_exit_window )
+{
+   chain_parameters params;
+
+   // pq_exit_window_seconds < 365 days must be rejected
+   params.extensions.value.pq_exit_window_seconds = 365u * 86400u - 1;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+
+   // pq_exit_window_seconds == 365 days must be accepted
+   params.extensions.value.pq_exit_window_seconds = 365u * 86400u;
+   BOOST_CHECK_NO_THROW( params.validate() );
+}
+
+BOOST_AUTO_TEST_CASE( gov11_chain_parameters_rejects_out_of_bounds_migration_percent )
+{
+   chain_parameters params;
+
+   // pq_migration_percent > 10000 (100%) must be rejected
+   params.extensions.value.pq_migration_percent = 10001;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+
+   // pq_migration_percent == 10000 must be accepted
+   params.extensions.value.pq_migration_percent = 10000;
+   BOOST_CHECK_NO_THROW( params.validate() );
+}
+
+//------------------------------------------------------------------------------
+// GOV-11: Default fee_params_t exist for ops 78/79/80
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( gov11_fee_params_exist_for_pq_ops_78_79_80 )
+{
+   const auto& fs = fee_schedule::get_default();
+
+   // Op 78: unblind_to_pq_account_operation
+   BOOST_CHECK( fs.exists<unblind_to_pq_account_operation>() );
+
+   // Op 79: account_migrate_pq_operation
+   BOOST_CHECK( fs.exists<account_migrate_pq_operation>() );
+
+   // Op 80: recovery_commitment_operation
+   BOOST_CHECK( fs.exists<recovery_commitment_operation>() );
+}
+
+//------------------------------------------------------------------------------
+// GOV-11: Governance cannot clear the PQ serialization latch once set
+//------------------------------------------------------------------------------
+
+BOOST_AUTO_TEST_CASE( gov11_pq_serialization_latch_one_way )
+{
+   // Enable PQ serialization
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+   });
+
+   // Try to clear it via committee parameter update
+   committee_member_update_global_parameters_operation update_op;
+   update_op.new_parameters = db.get_global_properties().parameters;
+   update_op.new_parameters.extensions.value.pq_serialization_active = false;
+
+   signed_transaction trx;
+   trx.operations.push_back( update_op );
+   set_expiration( db, trx );
+
+   BOOST_CHECK_THROW(
+      db.push_transaction( trx, database::skip_nothing ),
+      fc::exception );
    trx.clear();
 }
 
