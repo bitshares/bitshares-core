@@ -1,0 +1,117 @@
+name: Release signing
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, for example 1.0.0-pq"
+        required: true
+        type: string
+      ref:
+        description: "Git ref to sign"
+        required: true
+        default: master
+        type: string
+      artifacts:
+        description: "Newline-separated artifact paths to sign"
+        required: true
+        type: string
+      out_dir:
+        description: "Directory for dual signatures"
+        required: false
+        default: build/release-signatures
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-signing
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    name: Sign and verify release artifacts
+    runs-on: ubuntu-24.04
+    env:
+      OUT_DIR: ${{ inputs.out_dir }}
+    steps:
+      - name: Check out the requested ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Verify signing tooling present
+        run: |
+          set -euo pipefail
+          test -f tooling/release_sign.py
+          test -f tooling/verify_release.py
+          test -d tooling/release_signing
+          openssl version
+          openssl list -signature-algorithms | grep -q "ML-DSA-87"
+
+      - name: Sign artifacts with both legs
+        run: |
+          set -euo pipefail
+          mapfile -t ARTIFACTS < <(printf '%s\n' "${{ inputs.artifacts }}" | sed '/^$/d')
+          if [ "${#ARTIFACTS[@]}" -eq 0 ]; then
+            echo "ERROR: no artifacts supplied" >&2
+            exit 2
+          fi
+          args=()
+          for artifact in "${ARTIFACTS[@]}"; do
+            args+=(--artifact "${artifact}")
+          done
+          python3 tooling/release_sign.py sign \
+            "${args[@]}" \
+            --out-dir "${OUT_DIR}" \
+            --lms-key "${{ vars.BTS_LMS_KEY_PATH }}" \
+            --mldsa-key "${{ vars.BTS_MLDSA_KEY_PATH }}" \
+            --vault softhsm \
+            --require-real
+
+      - name: Verify both signatures with public keys
+        run: |
+          set -euo pipefail
+          mapfile -t ARTIFACTS < <(printf '%s\n' "${{ inputs.artifacts }}" | sed '/^$/d')
+          args=()
+          for artifact in "${ARTIFACTS[@]}"; do
+            name="$(basename "${artifact}")"
+            args+=(--artifact "${artifact}"
+                   --dual "${OUT_DIR}/${name}.dual.json")
+          done
+          python3 tooling/verify_release.py \
+            "${args[@]}" \
+            --lms-pub "${{ vars.BTS_LMS_KEY_PATH }}.pub" \
+            --mldsa-pub "${{ vars.BTS_MLDSA_KEY_PATH }}.pub"
+
+      - name: Publish signed SHA256SUMS
+        run: |
+          set -euo pipefail
+          mapfile -t ARTIFACTS < <(printf '%s\n' "${{ inputs.artifacts }}" | sed '/^$/d')
+          {
+            for artifact in "${ARTIFACTS[@]}"; do
+              sha256sum "${artifact}"
+            done
+          } > "${OUT_DIR}/SHA256SUMS"
+          python3 tooling/release_sign.py sign \
+            --artifact "${OUT_DIR}/SHA256SUMS" \
+            --out-dir "${OUT_DIR}" \
+            --lms-key "${{ vars.BTS_LMS_KEY_PATH }}" \
+            --mldsa-key "${{ vars.BTS_MLDSA_KEY_PATH }}" \
+            --vault softhsm \
+            --require-real
+          python3 tooling/verify_release.py \
+            --artifact "${OUT_DIR}/SHA256SUMS" \
+            --dual "${OUT_DIR}/SHA256SUMS.dual.json" \
+            --lms-pub "${{ vars.BTS_LMS_KEY_PATH }}.pub" \
+            --mldsa-pub "${{ vars.BTS_MLDSA_KEY_PATH }}.pub"
+
+      - name: Upload dual signatures
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-signatures-${{ inputs.version }}
+          path: ${{ inputs.out_dir }}
+          if-no-files-found: error
+          retention-days: 365
