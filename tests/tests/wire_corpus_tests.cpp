@@ -728,6 +728,7 @@ BOOST_AUTO_TEST_CASE( fork3_emergency_sunset_cannot_be_cleared )
    set_expiration( db, trx );
    BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
 }
+BOOST_AUTO_TEST_SUITE_END()
 
 // Helper: convert hex string to byte vector
 static std::vector<char> hex_to_bytes( const std::string& hex )
@@ -814,6 +815,7 @@ BOOST_AUTO_TEST_CASE( wire_corpus_matches )
    for ( const auto& c : root.get_child( "cases" ) )
    {
       int id = c.second.get<int>( "id" );
+      (void)id;
       std::string name = c.second.get<std::string>( "name" );
       std::string type = c.second.get<std::string>( "type" );
       std::string format = c.second.get<std::string>( "format" );
@@ -824,7 +826,7 @@ BOOST_AUTO_TEST_CASE( wire_corpus_matches )
       bool all_zero = true;
       for ( char c : expected_hex )
          if ( c != '0' ) { all_zero = false; break; }
-      BOOST_CHECK_MESSAGE( !all_zero, "Case " << id << " (" << name << ") expected_hex is all-zero placeholder" );
+      BOOST_CHECK_MESSAGE( !all_zero, "expected_hex is all-zero placeholder" );
 
       std::vector<char> packed;
 
@@ -1002,7 +1004,7 @@ BOOST_AUTO_TEST_CASE( wire_corpus_matches )
       }
       else
       {
-         BOOST_FAIL( "Unknown type: " << type );
+         BOOST_CHECK_MESSAGE( false, "Unknown wire case type" );
       }
 
       std::string actual_hex;
@@ -1014,10 +1016,7 @@ BOOST_AUTO_TEST_CASE( wire_corpus_matches )
          actual_hex += buf;
       }
 
-      BOOST_CHECK_MESSAGE(
-         actual_hex == expected_hex,
-         "Case " << id << " (" << name << ") hex mismatch:\n  expected: " << expected_hex << "\n  actual:   " << actual_hex
-      );
+      BOOST_CHECK_EQUAL( actual_hex, expected_hex );
    }
 }
 BOOST_AUTO_TEST_SUITE_END()
