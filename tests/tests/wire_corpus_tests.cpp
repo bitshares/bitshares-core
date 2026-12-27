@@ -4,6 +4,8 @@
 #include <fc/io/raw.hpp>
 #include <fc/io/json.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fstream>
+#include <sstream>
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/transaction.hpp>
 #include <graphene/protocol/block.hpp>
@@ -299,25 +301,50 @@ BOOST_AUTO_TEST_CASE( transaction_id_is_keyed_by_format )
 BOOST_AUTO_TEST_CASE( pre_activation_block_serves_legacy_bytes )
 {
    // Verify that pq_gated fields emit zero bytes in legacy format
-   // This simulates serving a pre-activation block
-   graphene::protocol::signed_block_header h;
+   // and full bytes in current format. This simulates serving a block
+   // produced before the PQ hard fork activation.
 
-   // In legacy format, witness_pq_signature should emit zero bytes
+   // Build a block header with PQ-gated fields set (as if produced after activation)
+   signed_block_header h;
+   h.timestamp = fc::time_point_sec( HARDFORK_BTS_PQ_1_TIME - fc::seconds( 60 ) );
+   h.witness = witness_id_type( 1 );
+   h.state_anchor.value = fc::sha256::hash( "pre-activation-annotation", 26 );
+   h.witness_pq_signature.value =
+      pq_signature_type( 0, fc::sha256(), std::vector<char>( 4627, 0x42 ) );
+
+   // Pack under legacy format: PQ-gated fields emit zero bytes
+   std::vector<char> packed_legacy;
    {
       fc::raw::scoped_pq_format f( fc::raw::pq_format::legacy );
-      auto packed = fc::raw::pack( h );
-      BOOST_CHECK_GT( packed.size(), 0 );
+      packed_legacy = fc::raw::pack( h );
    }
+   BOOST_CHECK_GT( packed_legacy.size(), 0 );
 
-   // In current format, witness_pq_signature packs normally
+   // Pack under current format: PQ-gated fields pack normally
+   std::vector<char> packed_current;
    {
       fc::raw::scoped_pq_format f( fc::raw::pq_format::current );
-      auto packed = fc::raw::pack( h );
-      BOOST_CHECK_GT( packed.size(), 0 );
+      packed_current = fc::raw::pack( h );
+   }
+   BOOST_CHECK_GT( packed_current.size(), 0 );
+
+   // Current format must be larger (contains PQ signature bytes)
+   BOOST_CHECK( packed_current.size() > packed_legacy.size() );
+
+   // Round-trip under legacy format: PQ-gated fields must vanish
+   auto unpacked_legacy = fc::raw::unpack< signed_block_header >( packed_legacy );
+   BOOST_CHECK_EQUAL( unpacked_legacy.witness_pq_signature.value.sig().size(), 0u );
+   BOOST_CHECK_EQUAL( unpacked_legacy.state_anchor.value, fc::sha256() );
+
+   // Round-trip under current format: PQ-gated fields preserved
+   {
+      fc::raw::scoped_pq_format current_fmt( fc::raw::pq_format::current );
+      auto unpacked_current = fc::raw::unpack< signed_block_header >( packed_current );
+      BOOST_CHECK_EQUAL( unpacked_current.witness_pq_signature.value.sig().size(), 4627u );
+      BOOST_CHECK_EQUAL( unpacked_current.state_anchor.value, h.state_anchor.value );
    }
 
    // Serialization format for a block before activation time should be legacy.
-   // HARDFORK_BTS_PQ_1_TIME is Jan 1 2031; blocks before that use legacy format.
    fc::time_point_sec pre_activation_time( HARDFORK_BTS_PQ_1_TIME - fc::seconds( 1 ) );
    fc::time_point_sec post_activation_time( HARDFORK_BTS_PQ_1_TIME );
 
@@ -330,6 +357,94 @@ BOOST_AUTO_TEST_CASE( pre_activation_block_serves_legacy_bytes )
    params.extensions.value.pq_serialization_active = true;
    BOOST_CHECK_EQUAL( params.get_pq_serialization_active(), true );
    params.validate();
+}
+
+//------------------------------------------------------------------------------
+// GOV-18: Merge-boundary test — mixed legacy+PQ operations in one block
+//------------------------------------------------------------------------------
+
+BOOST_FIXTURE_TEST_CASE( gov18_merge_boundary_pq_operations, database_fixture )
+{
+   // Produce a block before PQ activation (legacy format)
+   generate_block();
+   auto pre_activation_block = db.fetch_block_by_number( db.head_block_num() );
+   BOOST_REQUIRE( pre_activation_block.valid() );
+
+   // Round-trip the pre-activation block under legacy format
+   {
+      fc::raw::scoped_pq_format legacy_fmt( fc::raw::pq_format::legacy );
+      auto packed = fc::raw::pack( *pre_activation_block );
+      auto back = fc::raw::unpack< signed_block >( packed );
+      BOOST_CHECK( back.id() == pre_activation_block->id() );
+   }
+
+   // Activate PQ serialization at next block
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+   });
+   generate_block();
+
+   // Produce a block after PQ activation (current format)
+   auto post_activation_block = db.fetch_block_by_number( db.head_block_num() );
+   BOOST_REQUIRE( post_activation_block.valid() );
+
+   // Round-trip the post-activation block under current format
+   {
+      fc::raw::scoped_pq_format current_fmt( fc::raw::pq_format::current );
+      auto packed = fc::raw::pack( *post_activation_block );
+      auto back = fc::raw::unpack< signed_block >( packed );
+      BOOST_CHECK( back.id() == post_activation_block->id() );
+   }
+
+   // The pre-activation block must still round-trip under legacy format even
+   // after activation (immutable format decision per block)
+   {
+      fc::raw::scoped_pq_format legacy_fmt( fc::raw::pq_format::legacy );
+      auto packed = fc::raw::pack( *pre_activation_block );
+      auto back = fc::raw::unpack< signed_block >( packed );
+      BOOST_CHECK( back.id() == pre_activation_block->id() );
+   }
+}
+
+//------------------------------------------------------------------------------
+// GOV-18: State hash at hardfork boundary — dump artifact
+//------------------------------------------------------------------------------
+
+BOOST_FIXTURE_TEST_CASE( gov18_state_hash_at_hardfork_boundary, database_fixture )
+{
+   generate_block();
+
+   // Compute state hash before PQ activation
+   fc::sha256 pre_activation_hash = db.compute_state_hash();
+
+   // Activate PQ serialization at next block
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+      p.pq_activation_height = db.head_block_num() + 1;
+   });
+   generate_block();
+
+   // Compute state hash after PQ activation
+   fc::sha256 post_activation_hash = db.compute_state_hash();
+
+   // Write artifact to build/evidence/state-hash-at-hf.json
+   boost::property_tree::ptree pt;
+   pt.put( "pre_activation_hash", pre_activation_hash.str() );
+   pt.put( "post_activation_hash", post_activation_hash.str() );
+   pt.put( "activation_block", db.head_block_num() );
+   pt.put( "activation_time", db.head_block_time().sec_since_epoch() );
+
+   std::ostringstream oss;
+   boost::property_tree::write_json( oss, pt );
+
+   fc::create_directories( "build/evidence" );
+   std::ofstream ofs( "build/evidence/state-hash-at-hf.json" );
+   ofs << oss.str();
+   ofs.close();
+
+   // State hashes should differ (state changed with activation)
+   BOOST_CHECK( pre_activation_hash != post_activation_hash );
 }
 
 //------------------------------------------------------------------------------
