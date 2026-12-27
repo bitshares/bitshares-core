@@ -193,6 +193,64 @@ BOOST_AUTO_TEST_CASE( pq_session_key_derivation_matches_both_peers )
 }
 
 //------------------------------------------------------------------------------
+// GOV-23: P2P handshake role-independence — both peers derive identical key
+// when roles are swapped (initiator_pub_key <-> responder_pub_key).
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( gov23_p2p_role_independence )
+{
+   // Use SAME seed for EK and DK of each party to ensure they form a valid keypair
+   auto initiator_ek = make_test_kek( "gov23-initiator-seed" );
+   auto initiator_dk = make_test_dek( "gov23-initiator-seed" );
+   auto responder_ek = make_test_kek( "gov23-responder-seed" );
+   auto responder_dk = make_test_dek( "gov23-responder-seed" );
+
+   // Generate classical ECDH shared secret (both peers derive the same)
+   fc::ecc::private_key initiator_classical_sk = fc::ecc::private_key::generate();
+   fc::ecc::public_key initiator_classical_pk = initiator_classical_sk.get_public_key();
+   fc::ecc::private_key responder_classical_sk = fc::ecc::private_key::generate();
+   fc::ecc::public_key responder_classical_pk = responder_classical_sk.get_public_key();
+
+   fc::sha512 initiator_shared_secret = initiator_classical_sk.get_shared_secret( responder_classical_pk );
+   fc::sha512 responder_shared_secret = responder_classical_sk.get_shared_secret( initiator_classical_pk );
+   BOOST_CHECK( initiator_shared_secret == responder_shared_secret );
+
+   // Initiator encapsulates to responder's EK
+   auto initiator_encap = fc::mlkem1024_encaps( responder_ek );
+   auto ss_r2i_arr = fc::mlkem1024_decaps( responder_dk, initiator_encap.ciphertext );
+   std::vector<char> ss_r2i( ss_r2i_arr.data(), ss_r2i_arr.data() + ss_r2i_arr.size() );
+
+   // Responder encapsulates to initiator's EK
+   auto responder_encap = fc::mlkem1024_encaps( initiator_ek );
+   auto ss_i2r_arr = fc::mlkem1024_decaps( initiator_dk, responder_encap.ciphertext );
+   std::vector<char> ss_i2r( ss_i2r_arr.data(), ss_i2r_arr.data() + ss_i2r_arr.size() );
+
+   fc::sha512 classical_secret = initiator_shared_secret;
+   fc::sha384 transcript_hash = fc::sha384::hash( "gov23-test-transcript" );
+   std::vector<char> classical_vec( classical_secret.data(), classical_secret.data() + 32 );
+   std::vector<char> transcript_vec( transcript_hash.data(), transcript_hash.data() + 48 );
+
+   // Side A acts as initiator: initiator_ek first, responder_ek second
+   std::vector<char> side_a_key = fc::derive_p2p_session_key(
+      classical_vec, ss_i2r, ss_r2i,
+      initiator_ek.data(), responder_ek.data(),
+      transcript_vec );
+
+   // Side B acts as responder: initiator_ek second, responder_ek first (roles swapped)
+   // derive_p2p_session_key canonicalizes ss ordering by pub key bytes, so both
+   // sides derive identical IKM regardless of which role computed which secret.
+   std::vector<char> side_b_key = fc::derive_p2p_session_key(
+      classical_vec, ss_i2r, ss_r2i,
+      responder_ek.data(), initiator_ek.data(),
+      transcript_vec );
+
+   // Both peers must derive the same session key despite swapped role order
+   BOOST_CHECK_EQUAL_COLLECTIONS( side_a_key.begin(), side_a_key.end(),
+                                  side_b_key.begin(), side_b_key.end() );
+   BOOST_CHECK_EQUAL( side_a_key.size(), 32 );
+   BOOST_CHECK_EQUAL( side_b_key.size(), 32 );
+}
+
+//------------------------------------------------------------------------------
 // Test: PQ key confirmation message HMAC verification
 //------------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE( pq_key_confirmation_hmac_verification )
