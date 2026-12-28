@@ -37,6 +37,8 @@ witness_id_type database::get_scheduled_witness( uint32_t slot_num )const
 {
    const dynamic_global_property_object& dpo = get_dynamic_global_properties();
    const witness_schedule_object& wso = get_witness_schedule_object();
+   FC_ASSERT( !wso.current_shuffled_witnesses.empty(),
+              "Cannot select a scheduled witness: witness schedule is empty" );
    uint64_t current_aslot = dpo.current_aslot + slot_num;
    return wso.current_shuffled_witnesses[ current_aslot % wso.current_shuffled_witnesses.size() ];
 }
@@ -106,6 +108,22 @@ void database::update_witness_schedule()
 {
    const witness_schedule_object& wso = get_witness_schedule_object();
    const global_property_object& gpo = get_global_properties();
+
+   if( gpo.active_witnesses.empty() )
+   {
+      // An empty active set can occur after the PQ witness deadline when no
+      // PQ-keyed witness exists. Keep an empty schedule instead of dividing by
+      // zero; block production must stall rather than re-admit a classical-only
+      // witness.
+      if( !wso.current_shuffled_witnesses.empty() )
+      {
+         modify( wso, []( witness_schedule_object& _wso )
+         {
+            _wso.current_shuffled_witnesses.clear();
+         } );
+      }
+      return;
+   }
 
    if( head_block_num() % gpo.active_witnesses.size() == 0 )
    {

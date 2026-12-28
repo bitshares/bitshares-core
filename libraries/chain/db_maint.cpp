@@ -57,10 +57,14 @@ vector<std::reference_wrapper<const typename Index::object_type>> database::sort
    const auto& all_objects = get_index_type<Index>().indices();
    count = std::min(count, all_objects.size());
    vector<std::reference_wrapper<const ObjectType>> refs;
+   if( count == 0 )
+      return refs;
    refs.reserve(all_objects.size());
    std::transform(all_objects.begin(), all_objects.end(),
                   std::back_inserter(refs),
                   [](const ObjectType& o) { return std::cref(o); });
+   if( refs.empty() )
+      return refs;
    std::partial_sort(refs.begin(), refs.begin() + count, refs.end(),
                    [this](const ObjectType& a, const ObjectType& b)->bool {
       share_type oa_vote = _vote_tally_buffer[a.vote_id];
@@ -223,75 +227,57 @@ void database::update_active_witnesses()
    }
 
    const chain_property_object& cpo = get_chain_properties();
-   bool pq_active = is_pq_serialization_active();
+   const global_property_object& gpo = get_global_properties();
+   const bool pq_active = is_pq_serialization_active();
 
    witness_count = std::max( ( witness_count * two ) + 1,
                              (size_t)cpo.immutable_parameters.min_witness_count );
 
-   // BTS-PQ-1 / GOV-9: PQ-preferred witness refill. When PQ serialization is
-   // active, witnesses with a registered PQ signing key are sorted ahead of
-   // non-PQ witnesses (within each group, by votes). This ensures PQ witnesses
-   // are scheduled first and non-PQ witnesses are only used as a fallback
-   // until the witness deadline.
+   // BTS-PQ-1 migration ladder (spec 4.11, F5). Effective witness deadline is
+   // the explicit pq_witness_deadline when set, otherwise the recorded
+   // pq_activation_time plus 182 days. The compile-time hardfork constant is
+   // not a deadline anchor.
+   uint32_t witness_deadline = gpo.parameters.get_pq_witness_deadline();
+   if( witness_deadline == 0 && pq_active && gpo.pq_activation_time != 0 )
+      witness_deadline = gpo.pq_activation_time + 182u * 86400u;
+   const uint32_t head_time = head_block_time().sec_since_epoch();
+   const bool pq_deadline_passed = witness_deadline != 0 && head_time >= witness_deadline;
+
    std::vector<std::reference_wrapper<const witness_object>> wits;
-   if( pq_active )
+   if( pq_deadline_passed )
    {
+      // At and after the deadline only PQ-keyed witnesses are eligible. The
+      // schedule stays short when fewer than witness_count or min_witness_count
+      // eligible witnesses exist; classical witnesses are never re-admitted.
       const auto& all_wits = get_index_type<witness_index>().indices();
       wits.reserve(all_wits.size());
-      std::transform(all_wits.begin(), all_wits.end(),
-                     std::back_inserter(wits),
-                     [](const witness_object& o) { return std::cref(o); });
-      std::partial_sort(wits.begin(), wits.begin() + witness_count, wits.end(),
-                        [this](const witness_object& a, const witness_object& b)->bool {
-                           bool a_has_pq = a.pq_signing_key.valid();
-                           bool b_has_pq = b.pq_signing_key.valid();
-                           if( a_has_pq != b_has_pq )
-                              return a_has_pq; // PQ witnesses first
-                           share_type oa_vote = _vote_tally_buffer[a.vote_id];
-                           share_type ob_vote = _vote_tally_buffer[b.vote_id];
-                           if( oa_vote != ob_vote )
-                              return oa_vote > ob_vote;
-                           return a.vote_id < b.vote_id;
-                        });
-      wits.resize(witness_count, wits.front());
+      for( const witness_object& w : all_wits )
+      {
+         if( w.pq_signing_key.valid() )
+            wits.emplace_back( w );
+      }
+      const size_t take = std::min<size_t>( witness_count, wits.size() );
+      if( take > 0 )
+      {
+         std::partial_sort( wits.begin(), wits.begin() + take, wits.end(),
+            [this]( const witness_object& a, const witness_object& b )->bool {
+               share_type oa_vote = _vote_tally_buffer[a.vote_id];
+               share_type ob_vote = _vote_tally_buffer[b.vote_id];
+               if( oa_vote != ob_vote )
+                  return oa_vote > ob_vote;
+               return a.vote_id < b.vote_id;
+            } );
+      }
+      wits.erase( wits.begin() + take, wits.end() );
    }
    else
    {
+      // Before the deadline normal vote ordering applies; PQ keys grant no
+      // sort preference.
       wits = sort_votable_objects<witness_index>( witness_count );
-   }
-
-   // BTS-PQ-1: Migration ladder (spec 4.11). At the witness deadline
-   // (activation plus six months, or the configured pq_witness_deadline),
-   // witnesses without a PQ signing key are descheduled. The default deadline
-   // only applies once PQ serialization is active; before activation there is
-   // no PQ witness requirement and no deadline.
-   const global_property_object& gpo = get_global_properties();
-   uint32_t witness_deadline = gpo.parameters.get_pq_witness_deadline();
-   if( witness_deadline == 0 && pq_active )
-      witness_deadline = HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 182u * 86400u;
-   if( pq_active && head_block_time() >= fc::time_point_sec( witness_deadline ) )
-   {
-      wits.erase( std::remove_if( wits.begin(), wits.end(),
-           []( const witness_object& wit )
-           {
-              return !wit.pq_signing_key.valid();
-           } ),
-           wits.end() );
-   }
-
-   // Ensure the witness schedule never falls below min_witness_count. After
-   // the witness deadline, non-PQ witnesses are descheduled and must NOT be
-   // re-included (hard cutoff). Before the deadline, non-PQ witnesses may
-   // still fill the floor (they rank below PQ witnesses in the sort).
-   if( wits.size() < cpo.immutable_parameters.min_witness_count &&
-       !( pq_active && head_block_time() >= fc::time_point_sec( witness_deadline ) ) )
-   {
-      // Re-sort all witnesses by votes and take the top min_witness_count.
-      // Non-PQ witnesses are ranked below PQ witnesses by the PQ-preferred
-      // sort above, so they only fill remaining slots.
-      auto all_wits = sort_votable_objects<witness_index>(
-          cpo.immutable_parameters.min_witness_count );
-      wits = all_wits;
+      if( wits.size() < cpo.immutable_parameters.min_witness_count )
+         wits = sort_votable_objects<witness_index>(
+             cpo.immutable_parameters.min_witness_count );
    }
 
    auto update_witness_total_votes = [this]( const witness_object& wit ) {
@@ -1564,23 +1550,27 @@ void database::perform_chain_maintenance( const signed_block& next_block )
       {
          p.parameters = std::move(*p.pending_parameters);
          p.pending_parameters.reset();
-         // Stamp the first block produced under the one-way PQ serialization
-         // latch. This block (next_block) was generated and stored under the
-         // previous parameters, so the first current-format block is the next
-         // one. Serving and storage use this height to pick the wire format per
-         // block; without it a node cannot tell legacy blocks from
-         // current-format blocks after activation.
-         if( p.parameters.get_pq_serialization_active() &&
-             p.parameters.get_pq_activation_block_num() == 0 )
+         // Stamp the immutable activation height/time once when the one-way
+         // serialization latch or emergency sunset is first promoted. This
+         // block (next_block) was generated and stored under the previous
+         // parameters, so the first current-format block is the next one.
+         // Do the write inside this modify call; a nested modify of the same
+         // object would re-enter the undo session.
+         const bool pq_now_active =
+            p.parameters.get_pq_serialization_active() ||
+            p.parameters.get_pq_emergency_sunset();
+         if( pq_now_active )
          {
-            p.parameters.extensions.value.pq_activation_block_num = next_block.block_num() + 1;
-            // Also stamp the immutable activation height and time in global_property_object
-            // so serialization_format_for_block() and anchor emission can use them deterministically.
-            const global_property_object& gpo = get_global_properties();
-            this->modify(gpo, [this, &next_block](global_property_object& g) {
-               g.pq_activation_height = next_block.block_num() + 1;
-               g.pq_activation_time = next_block.timestamp.sec_since_epoch();
-            });
+            if( p.pq_activation_time == 0 )
+            {
+               p.pq_activation_height = next_block.block_num() + 1;
+               p.pq_activation_time = next_block.timestamp.sec_since_epoch();
+            }
+            if( p.parameters.get_pq_activation_block_num() == 0 )
+            {
+               p.parameters.extensions.value.pq_activation_block_num =
+                  p.pq_activation_height;
+            }
          }
       }
    });
