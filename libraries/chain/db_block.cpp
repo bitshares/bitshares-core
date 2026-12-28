@@ -1504,6 +1504,19 @@ fc::future<void> database::precompute_parallel( const precomputable_transaction&
 //------------------------------------------------------------------------------
 // Task 3.3: Canonical State Hash (BSIP-145)
 //------------------------------------------------------------------------------
+// FIXME (GOV-12 / Spec §4.6 / BSIP-145): CNSA 2.0 names SHA-384 as the hash
+// for the post-quantum suite, but compute_state_hash() uses fc::sha256 (32B)
+// to stay byte-compatible with the pinned cross-language vector:
+//   - tests/tests/state_hash_tests.cpp  (two_serializers_agree_on_fixed_object_dump,
+//     SELFTEST_EXPECTED = 3ee6863c...)
+//   - tooling/state_hash_reference.py   (--selftest, SELFTEST_EXPECTED)
+// Changing the algorithm is a consensus-critical decision: it breaks every
+// state_hash test, the Python reference, and the anchor value itself. Do not
+// change it here. If Spec §4.6 is ratified for SHA-384, regenerate both pins
+// together and re-run state_hash_tests plus
+//   python3 tooling/state_hash_reference.py --selftest
+// This function is O(total-state) per block; incremental/checkpoint hashing is
+// deferred to Fork 2 (see compute_state_hash_for_block below).
 fc::sha256 database::compute_state_hash()const
 {
    try {
@@ -1568,12 +1581,16 @@ fc::sha256 database::compute_state_hash_for_block( uint32_t block_num )const
       fc::raw::pack( h, props.parameters );
 
       // Note: For historical block state hash, we would need to reconstruct
-      // the state as of that block. This is a simplified version that uses
-      // current state for witnesses/committee/assets.
-      // DEFERRED TO FORK 2 (AX-R10): full canonical state hashing with
-      // SHA-384, canonical ordering, and two-serializer agreement is deferred
-      // to Fork 2. Until then, this returns a placeholder hash and is not
-      // used for any consensus-critical purpose.
+      // the state as of that block. This simplified version uses the current
+      // state for witnesses/committee/assets.
+
+      // DEFERRED TO FORK 2 (AX-R10): full canonical state hashing (SHA-384
+      // family, canonical ordering, two-serializer agreement) is deferred to
+      // Fork 2. Until then this is a placeholder that hashes the block header,
+      // the current chain parameters, and the chain id. It is NOT used for any
+      // consensus-critical purpose: the anchor validated in
+      // validate_block_header() (db_block.cpp:1347-1354) uses
+      // compute_state_hash() on pre-block state instead.
 
       // Hash chain ID
       fc::raw::pack( h, get_chain_id() );

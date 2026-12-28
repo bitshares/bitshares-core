@@ -38,6 +38,7 @@
 #include <fc/io/raw.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -498,6 +499,42 @@ BOOST_AUTO_TEST_CASE( state_hash_at_block_test )
    const fc::sha256 new_hash_at_head = db.compute_state_hash_for_block( db.head_block_num() );
    const fc::sha256 earlier_hash_at_head = db.compute_state_hash_for_block( db.head_block_num() - 3 );
    BOOST_CHECK( new_hash_at_head != earlier_hash_at_head );
+}
+
+// ---------------------------------------------------------------------------
+// GOV-12: benchmark compute_state_hash (O(total-state) perf quantification).
+// Measures latency on fixture state after creating N accounts. Timing is a
+// regression baseline printed via BOOST_TEST_MESSAGE, not a pass/fail
+// threshold: the O(state) cost is real and mitigation (incremental/checkpoint
+// hashing) is deferred to Fork 2.
+// ---------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( state_hash_benchmark )
+{
+   database_fixture fixture;
+   auto& db = fixture.db;
+
+   // Build a non-trivial fixture state: N accounts plus their keys/memos.
+   const int account_count = 100;
+   for( int i = 0; i < account_count; ++i )
+   {
+      std::string name = "bench" + std::to_string( i );
+      fixture.create_account( name, fixture.generate_private_key( "bench" ).get_public_key() );
+   }
+
+   // Warm up (cold vs warm page effects do not change the measurement class).
+   (void)db.compute_state_hash();
+
+   const auto start = std::chrono::high_resolution_clock::now();
+   const fc::sha256 hash = db.compute_state_hash();
+   const auto end = std::chrono::high_resolution_clock::now();
+
+   const int64_t microseconds =
+      std::chrono::duration_cast<std::chrono::microseconds>( end - start ).count();
+
+   BOOST_TEST_MESSAGE( "compute_state_hash on " << account_count
+                      << " accounts: " << microseconds << " us (hash " << hash << ")" );
+   BOOST_CHECK( hash != fc::sha256() );
+   BOOST_CHECK_GE( microseconds, 0 );
 }
 
 BOOST_AUTO_TEST_SUITE_END()
