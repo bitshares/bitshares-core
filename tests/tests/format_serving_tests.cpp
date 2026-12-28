@@ -13,15 +13,40 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/utilities/tempdir.hpp>
 #include <graphene/chain/global_property_object.hpp>
+#include <graphene/chain/witness_object.hpp>
 #include <graphene/protocol/chain_parameters.hpp>
 #include <graphene/app/database_api.hpp>
 #include <fc/io/json.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <cstring>
 
 #include "../common/database_fixture.hpp"
 
 using namespace graphene::chain;
 using namespace graphene::chain::test;
 using namespace graphene::protocol;
+
+//------------------------------------------------------------------------------
+// Helper: register a PQ signing key on all witnesses so that block production
+// succeeds once PQ serialization is active (GOV-9 enforcement).
+//------------------------------------------------------------------------------
+static void register_all_witness_pq_keys( database& db, const std::string& seed )
+{
+   fc::sha256 seed_hash = fc::sha256::hash( seed );
+   std::array<unsigned char, 32> seed_arr;
+   std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
+   auto pq_sk = fc::mldsa87_private_key::from_seed( seed_arr );
+   fc::mldsa87_public_key pk = pq_sk.public_key();
+   pq_public_key_type pq_key( 0, pk.data() );
+
+   const auto& witness_idx = db.get_index_type< witness_index >().indices().get< by_id >();
+   for( const auto& w : witness_idx )
+   {
+      db.modify( w, [&]( witness_object& wo ) {
+         wo.pq_signing_key = pq_key;
+      } );
+   }
+}
 
 BOOST_FIXTURE_TEST_SUITE( format_serving_tests, database_fixture )
 
@@ -112,6 +137,8 @@ BOOST_AUTO_TEST_CASE( post_activation_block_survives_storage_round_trip )
       p.parameters.extensions.value.pq_serialization_active = true;
       p.pq_activation_height = activation;
    });
+
+   register_all_witness_pq_keys( db, "post-activation-witness-pq" );
 
    signed_block generated = generate_block();
    BOOST_CHECK_EQUAL( generated.block_num(), activation );
@@ -248,7 +275,8 @@ BOOST_AUTO_TEST_CASE( gov13_get_objects_gates_pq_key_auths )
       }
    }
 
-   // Activate PQ serialization.
+   // Activate PQ serialization (register witness PQ keys per GOV-9).
+   register_all_witness_pq_keys( db, "gov13obj-witness-pq" );
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_serialization_active = true;
       p.pq_activation_height = db.head_block_num() + 1;
@@ -296,7 +324,8 @@ BOOST_AUTO_TEST_CASE( gov13_get_full_accounts_gates_pq_key_auths )
       }
    }
 
-   // Activate PQ serialization.
+   // Activate PQ serialization (register witness PQ keys per GOV-9).
+   register_all_witness_pq_keys( db, "gov13full-witness-pq" );
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_serialization_active = true;
       p.pq_activation_height = db.head_block_num() + 1;
@@ -325,7 +354,8 @@ BOOST_AUTO_TEST_CASE( gov13_transaction_preserves_pq_signatures_under_current_fo
 {
    const account_id_type acnt_id = create_gov13_pq_account( *this, "gov13trx" );
 
-   // Activate PQ serialization.
+   // Activate PQ serialization (register witness PQ keys per GOV-9).
+   register_all_witness_pq_keys( db, "gov13trx-witness-pq" );
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.pq_serialization_active = true;
       p.pq_activation_height = db.head_block_num() + 1;
