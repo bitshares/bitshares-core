@@ -505,13 +505,16 @@ signed_block database::_generate_block(
 {
    try {
       // R3-CP-01: Dual verification enforcement for block production.
-      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set and the second backend is
-      // unavailable at runtime, refuse block production (fail closed).
-      // Production deployments must ensure the second backend is installed.
-      FC_ASSERT( !(fc::dual_verification_required() && !fc::dual_verification_available()),
-                 "Dual verification is required but the second backend is unavailable; "
-                 "refusing to produce blocks. Install the second backend "
-                 "(liboqs or AWS-LC) or build without FC_PQ_REQUIRE_DUAL_VERIFIER." );
+      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, the second backend must be
+      // available; refuse block production (fail closed) otherwise. Production
+      // deployments default FC_PQ_REQUIRE_DUAL_VERIFIER=ON and must install
+      // the second backend (liboqs or AWS-LC).
+#if defined(FC_PQ_REQUIRE_DUAL_VERIFIER)
+      FC_ASSERT( fc::dual_verification_available(),
+                 "Dual verification is required for block production but the "
+                 "second backend is unavailable; refusing to produce blocks. "
+                 "Install the second backend (liboqs or AWS-LC)." );
+#endif
 
       fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
    uint32_t skip = get_node_properties().skip_flags;
@@ -655,13 +658,16 @@ signed_block database::_generate_block(
 {
    try {
       // R3-CP-01: Dual verification enforcement for block production.
-      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set and the second backend is
-      // unavailable at runtime, refuse block production (fail closed).
-      // Production deployments must ensure the second backend is installed.
-      FC_ASSERT( !(fc::dual_verification_required() && !fc::dual_verification_available()),
-                 "Dual verification is required but the second backend is unavailable; "
-                 "refusing to produce blocks. Install the second backend "
-                 "(liboqs or AWS-LC) or build without FC_PQ_REQUIRE_DUAL_VERIFIER." );
+      // When FC_PQ_REQUIRE_DUAL_VERIFIER is set, the second backend must be
+      // available; refuse block production (fail closed) otherwise. Production
+      // deployments default FC_PQ_REQUIRE_DUAL_VERIFIER=ON and must install
+      // the second backend (liboqs or AWS-LC).
+#if defined(FC_PQ_REQUIRE_DUAL_VERIFIER)
+      FC_ASSERT( fc::dual_verification_available(),
+                 "Dual verification is required for block production but the "
+                 "second backend is unavailable; refusing to produce blocks. "
+                 "Install the second backend (liboqs or AWS-LC)." );
+#endif
 
       fc::raw::scoped_pq_format fmt( serialization_format_for_block( head_block_num() + 1 ) );
    uint32_t skip = get_node_properties().skip_flags;
