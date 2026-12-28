@@ -717,13 +717,11 @@ BOOST_AUTO_TEST_CASE( mia_feeds )
    asset_id_type bit_usd_id = create_bitasset("USDBIT").get_id();
 
    {
-      asset_update_operation op;
+      asset_update_issuer_operation op;
       const asset_object& obj = bit_usd_id(db);
       op.asset_to_update = bit_usd_id;
       op.issuer = obj.issuer;
       op.new_issuer = nathan_id;
-      op.new_options = obj.options;
-      op.new_options.flags &= ~witness_fed_asset;
       trx.operations.push_back(op);
       PUSH_TX( db, trx, ~0 );
       generate_block();
