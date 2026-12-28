@@ -88,9 +88,9 @@ BOOST_AUTO_TEST_CASE( tampered_hello_ek_is_rejected )
    std::string tampered_memo_key = "BTSKEM" + std::string( 64, '\x00' );
    fc::mutable_variant_object mvo;
    mvo( "pq_memo_key", tampered_memo_key );
+   const fc::mldsa87_public_key responder_pk = responder_sk.public_key();
    mvo( "pq_identity_key", fc::to_base58(
-      std::vector<char>( responder_sk.public_key().data().begin(),
-                         responder_sk.public_key().data().end() ) ) );
+      std::vector<char>( responder_pk.data().begin(), responder_pk.data().end() ) ) );
    hello.user_data = mvo;
 
    // Verify that tampered EK material has the wrong size for ML-KEM-1024
