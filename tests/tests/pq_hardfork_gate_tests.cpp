@@ -182,6 +182,14 @@ BOOST_AUTO_TEST_CASE( recovery_commitment_reaches_next_check_after_fork )
    generate_blocks( HARDFORK_BTS_PQ_1_TIME + 10 );
    BOOST_REQUIRE( HARDFORK_BTS_PQ_1_PASSED( db.head_block_time() ) );
 
+   // GOV-2: the fork gate is governance-latch-based, not time-based. Enable
+   // the latch so the recovery_commitment passes the fork gate and reaches
+   // do_evaluate, where it must be rejected as Fork 2 scope (not a
+   // fee-taking no-op).
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+   });
+
    recovery_commitment_operation op;
    op.account    = get_account( "init2" ).get_id();
    op.commitment = fc::sha256::hash( std::string( "pq-gate-test-post-fork" ) );
