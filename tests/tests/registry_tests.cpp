@@ -34,11 +34,6 @@
 
 #include "../common/database_fixture.hpp"
 
-#include <openssl/evp.h>
-
-#include <sstream>
-#include <iomanip>
-
 namespace graphene { namespace db {
 
 inline std::ostream& operator<<( std::ostream& os, const object_id_type& id )
@@ -71,23 +66,6 @@ using namespace graphene::chain::test;
 
 BOOST_FIXTURE_TEST_SUITE(registry_tests, database_fixture)
 
-// Helper: compute SHA-384 hex fingerprint of raw bytes
-static std::string sha384_hex( const std::vector<char>& data )
-{
-   unsigned char md[ EVP_MAX_MD_SIZE ];
-   unsigned int  md_len = 0;
-   EVP_MD_CTX* ctx = EVP_MD_CTX_new();
-   EVP_DigestInit_ex( ctx, EVP_sha384(), nullptr );
-   EVP_DigestUpdate( ctx, data.data(), data.size() );
-   EVP_DigestFinal_ex( ctx, md, &md_len );
-   EVP_MD_CTX_free( ctx );
-
-   std::stringstream ss;
-   ss << std::hex << std::setfill( '0' );
-   for( unsigned int i = 0; i < md_len; ++i )
-      ss << std::setw( 2 ) << static_cast<unsigned>( md[i] );
-   return ss.str();
-}
 
 // The default 2048-byte transaction cap cannot carry an ML-DSA-87 key. Real
 // PQ deployment raises this limit; the test fixture sets a PQ-sized cap.
@@ -142,7 +120,8 @@ BOOST_AUTO_TEST_CASE(registry_entry_created_on_migrate_pq)
       BOOST_CHECK_EQUAL( entry->pq_memo_key.size(), mldsa_pk_bytes.size() );
       BOOST_CHECK_EQUAL_COLLECTIONS( entry->pq_memo_key.begin(), entry->pq_memo_key.end(),
                                      mldsa_pk_bytes.begin(), mldsa_pk_bytes.end() );
-      BOOST_CHECK_EQUAL( entry->fingerprint, sha384_hex( mldsa_pk_bytes ) );
+      // Canonical BSIP-151 key identity: SHA-384(tag || data)[:32] via key_id().
+      BOOST_CHECK_EQUAL( entry->fingerprint, pq_memo_key.key_id().str() );
 
    } FC_LOG_AND_RETHROW()
 }
@@ -214,7 +193,8 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       BOOST_CHECK_EQUAL( entry1->pq_memo_key.size(), key1.size() );
       BOOST_CHECK_EQUAL_COLLECTIONS( entry1->pq_memo_key.begin(), entry1->pq_memo_key.end(),
                                      key1.begin(), key1.end() );
-      BOOST_CHECK_EQUAL( entry1->fingerprint, sha384_hex( key1 ) );
+      // Canonical BSIP-151 key identity: SHA-384(tag || data)[:32] via key_id().
+      BOOST_CHECK_EQUAL( entry1->fingerprint, pq_key1.key_id().str() );
 
       // Second migration: change to different key
       std::vector<char> key2( fc::ML_KEM_1024_ENCAP_KEY_SIZE, 0x02 );
@@ -237,7 +217,8 @@ BOOST_AUTO_TEST_CASE(registry_entry_updated_on_re_migrate)
       BOOST_CHECK_EQUAL( entry2->pq_memo_key.size(), key2.size() );
       BOOST_CHECK_EQUAL_COLLECTIONS( entry2->pq_memo_key.begin(), entry2->pq_memo_key.end(),
                                      key2.begin(), key2.end() );
-      BOOST_CHECK_EQUAL( entry2->fingerprint, sha384_hex( key2 ) );
+      // Canonical BSIP-151 key identity: SHA-384(tag || data)[:32] via key_id().
+      BOOST_CHECK_EQUAL( entry2->fingerprint, pq_key2.key_id().str() );
       BOOST_CHECK_NE( entry2->fingerprint, entry1->fingerprint );
 
    } FC_LOG_AND_RETHROW()

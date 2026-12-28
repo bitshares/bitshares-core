@@ -21,7 +21,7 @@ namespace graphene { namespace chain {
 
          graphene::protocol::account_id_type account;
          std::vector<char> pq_memo_key;   // BTSKEM public key bytes
-         std::string       fingerprint;   // SHA-384 fingerprint hex string
+         std::string       fingerprint;   // key_id() = SHA-384(tag || data)[:32] per BSIP-151
          std::vector<char> witness_quorum; // JSON-encoded witness quorum signatures
 
          registry_object() {}

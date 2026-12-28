@@ -725,18 +725,9 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          // PQ public key type stores raw bytes directly
          std::vector<char> key_bytes = o.new_memo_key->data();
 
-         // Compute SHA-384 fingerprint of the public key bytes.
-         // Use fc::sha384::hash instead of OpenSSL EVP directly (R0-CE-02).
-         fc::sha384 fingerprint_hash = fc::sha384::hash(
-            key_bytes.data(), key_bytes.size() );
-
-         std::stringstream ss;
-         ss << std::hex << std::setfill( '0' );
-         for( unsigned int i = 0; i < fingerprint_hash.data_size(); ++i )
-            ss << std::setw( 2 )
-               << static_cast<unsigned>(
-                     static_cast<unsigned char>( fingerprint_hash.data()[ i ] ) );
-         std::string fingerprint = ss.str();
+         // Canonical key identity per BSIP-151: SHA-384(tag || data)[:32],
+         // matching account_object.cpp:get_pq_key_hash_members().
+         std::string fingerprint = o.new_memo_key->key_id().str();
 
          // Upsert registry object for this account.
          const auto& idx = d.get_index_type< registry_index >().indices().get< by_account >();
