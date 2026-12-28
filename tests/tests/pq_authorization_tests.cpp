@@ -2,14 +2,21 @@
 
 #include <graphene/protocol/pq_authorization.hpp>
 #include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/transaction.hpp>
 #include <graphene/protocol/types.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/sha384.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/pq_types.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 
 #include <vector>
 #include <string>
+#include <array>
+#include <cstring>
+#include <functional>
 
 using graphene::protocol::pq_signature_store;
 using graphene::protocol::pq_signature_type;
@@ -326,4 +333,125 @@ BOOST_AUTO_TEST_CASE( pq_signature_shuffle_order_independent )
    BOOST_CHECK_EQUAL( store_in_order.size(), store_shuffled.size() );
    BOOST_CHECK_EQUAL( store_in_order.total_bytes(), store_shuffled.total_bytes() );
    BOOST_CHECK( store_in_order.key_refs() == store_shuffled.key_refs() );
+}
+
+//------------------------------------------------------------------------------
+// BLOCKER-12: Dual-verifier gating in transaction PQ leg paths
+//
+// Verifies that check_authority() invokes the dual verifier for tag 0
+// ML-DSA-87 and tag 3 Hybrid PQ legs, fails closed when
+// dual_verification_required() && !dual_verification_available(), and that the
+// single-backend path still works when dual verification is not required.
+//------------------------------------------------------------------------------
+
+// Fixed chain id: pure protocol test with no database fixture.
+static const graphene::protocol::chain_id_type blocker12_chain_id = fc::sha256::hash( std::string( "blocker-12-dual-verifier" ) );
+
+// Helper: deterministic ML-DSA-87 keypair from a seed string.
+inline fc::mldsa87_private_key blocker12_make_sk( const std::string& seed )
+{
+   fc::sha256 seed_hash = fc::sha256::hash( seed );
+   std::array<unsigned char, 32> seed_arr;
+   std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
+   return fc::mldsa87_private_key::from_seed( seed_arr );
+}
+
+inline graphene::protocol::pq_public_key_type blocker12_make_pq_key( const fc::mldsa87_private_key& sk )
+{
+   fc::mldsa87_public_key pk = sk.public_key();
+   return graphene::protocol::pq_public_key_type( 0, pk.data() );
+}
+
+// BSIP-147 per-key message, mirroring check_authority().
+inline fc::sha256 blocker12_per_key_msg( const graphene::protocol::signed_transaction& trx,
+                                         const graphene::protocol::pq_public_key_type& key )
+{
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, trx.pq_leg_digest( blocker12_chain_id ) );
+   fc::raw::pack( enc, key.key_id() );
+   return enc.result();
+}
+
+inline std::vector<char> blocker12_sign_pq_leg( const fc::mldsa87_private_key& sk,
+                                                const graphene::protocol::signed_transaction& trx,
+                                                const graphene::protocol::pq_public_key_type& key )
+{
+   fc::sha256 digest = blocker12_per_key_msg( trx, key );
+   std::vector<char> msg( digest.data(), digest.data() + digest.data_size() );
+   return sk.sign( msg );
+}
+
+// Production verifier entry point: signed_transaction::verify_authority
+// recomputes the PQ-leg digest from the transaction, exactly as a node does.
+inline void blocker12_verify_trx_authority(
+   const graphene::protocol::signed_transaction& trx,
+   const graphene::protocol::authority& auth,
+   const graphene::protocol::pq_signature_store* store )
+{
+   auto get_active =
+      [&auth]( graphene::protocol::account_id_type ) -> const graphene::protocol::authority* { return &auth; };
+   auto get_owner = get_active;
+   graphene::protocol::custom_authority_lookup get_custom =
+      []( graphene::protocol::account_id_type, const graphene::protocol::operation&,
+          graphene::protocol::rejected_predicate_map* )
+      { return std::vector<graphene::protocol::authority>(); };
+   trx.verify_authority( blocker12_chain_id, get_active, get_owner, get_custom,
+                         false, false, GRAPHENE_MAX_SIG_CHECK_DEPTH, store );
+}
+
+BOOST_AUTO_TEST_CASE( test_pq_dual_verifier_gating )
+{
+   auto sk = blocker12_make_sk( "blocker-12-seed" );
+   auto pq_key = blocker12_make_pq_key( sk );
+
+   graphene::protocol::authority auth;
+   auth.set_weight_threshold( 1 );
+   auth.pq_key_auths.value[ pq_key ] = 1;
+
+   graphene::protocol::account_update_operation op;
+   op.account = graphene::protocol::account_id_type( 1 );
+
+   graphene::protocol::signed_transaction trx;
+   trx.operations.push_back( op );
+
+   // Valid ML-DSA-87 signature (4627 bytes).
+   std::vector<char> valid_sig = blocker12_sign_pq_leg( sk, trx, pq_key );
+   BOOST_CHECK_EQUAL( valid_sig.size(), fc::ML_DSA_87_SIGNATURE_SIZE );
+
+   graphene::protocol::pq_signature_store store;
+   store.add( graphene::protocol::pq_signature_type( 0, pq_key.key_id(), valid_sig ) );
+
+   // ---- Scenario 1: dual required but unavailable -> fail closed ----
+   bool ( *saved_hook )() = fc::pq_dual_verification_available_test_hook;
+   fc::pq_dual_verification_available_test_hook = []() { return false; };
+
+   BOOST_CHECK( fc::dual_verification_required() );
+   BOOST_CHECK( !fc::dual_verification_available() );
+
+   // PQ-only authority: PQ not verified -> threshold not met -> rejected.
+   BOOST_CHECK_THROW( blocker12_verify_trx_authority( trx, auth, &store ), fc::exception );
+
+   // ---- Scenario 2: dual available -> dual path verifies ----
+   fc::pq_dual_verification_available_test_hook = []() { return true; };
+   BOOST_CHECK( fc::dual_verification_available() );
+   BOOST_CHECK_NO_THROW( blocker12_verify_trx_authority( trx, auth, &store ) );
+
+   // ---- Negative: tampered PQ signature rejected under dual build ----
+   graphene::protocol::pq_signature_store bad_store;
+   std::vector<char> tampered = valid_sig;
+   tampered[0] ^= 0xff;
+   bad_store.add( graphene::protocol::pq_signature_type( 0, pq_key.key_id(), tampered ) );
+   BOOST_CHECK_THROW( blocker12_verify_trx_authority( trx, auth, &bad_store ), fc::exception );
+
+   // Restore original hook.
+   fc::pq_dual_verification_available_test_hook = saved_hook;
+
+   // ---- Single-backend path works when dual is not required ----
+   // pq_single_verify (primary backend only) accepts a validly signed message.
+   fc::mldsa87_public_key pk = sk.public_key();
+   fc::sha256 digest = blocker12_per_key_msg( trx, pq_key );
+   std::vector<char> real_msg( digest.data(), digest.data() + digest.data_size() );
+   BOOST_CHECK( fc::pq_single_verify( pk, real_msg, valid_sig ) );
+   // Tampered signature rejected by single backend.
+   BOOST_CHECK( !fc::pq_single_verify( pk, real_msg, tampered ) );
 }

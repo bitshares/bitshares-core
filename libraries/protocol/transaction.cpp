@@ -226,6 +226,15 @@ struct sign_state
 
          for( const auto& k : auth.pq_key_auths.value )
          {
+            // Dual-verifier gate (BSIP-146): when dual verification is required
+            // but unavailable, fail closed for PQ — skip all PQ weight so the
+            // threshold cannot be met via PQ alone. Classical signatures are
+            // unaffected; the GOV-21 preverify fast path is gated by the same
+            // check because an unavailable second backend cannot vouch for any
+            // PQ leg.
+            if( fc::dual_verification_required() && !fc::dual_verification_available() )
+               break;
+
             if( _pq_sigs )
             {
                fc::sha256 key_ref = k.first.key_id();
@@ -267,6 +276,17 @@ struct sign_state
                {
                   pq_verified = true;
                }
+               else if( tag == 0 && fc::dual_verification_required() && fc::dual_verification_available() )
+               {
+                  // ML-DSA-87 PQ leg verified by two independent backends.
+                  // Both must agree for verify_result::verified() to return true.
+                  fc::mldsa87_public_key pk( k.first.data() );
+                  fc::verify_result vr = fc::pq_dual_verify(
+                     pk,
+                     std::vector<char>( per_key_digest.data(), per_key_digest.data() + 32 ),
+                     sig );
+                  pq_verified = vr.verified();
+               }
                else if( tag == 3 )
                {
                   fc::hybrid_signature hyb( sig );
@@ -275,10 +295,22 @@ struct sign_state
                      k.first.key_id() );
                   fc::sha256 hyb_leg_digest;
                   memcpy( hyb_leg_digest.data(), hyb_full.data(), 32 );
-                  pq_verified = fc::pq_codec_registry::verify_leg( tag,
-                     k.first.data(),
-                     std::vector<char>( hyb_leg_digest.data(), hyb_leg_digest.data() + 32 ),
-                     sig );
+                  std::vector<char> hyb_leg_msg(
+                     hyb_leg_digest.data(), hyb_leg_digest.data() + 32 );
+
+                  if( fc::dual_verification_required() && fc::dual_verification_available() )
+                  {
+                     // Hybrid PQ leg is ML-DSA-87; verify with two backends.
+                     // Extract the ML-DSA-87 leg from the hybrid envelope first.
+                     fc::mldsa87_public_key pk( k.first.data() );
+                     fc::verify_result vr = fc::pq_dual_verify( pk, hyb_leg_msg, hyb.mldsa87_signature() );
+                     pq_verified = vr.verified();
+                  }
+                  else
+                  {
+                     pq_verified = fc::pq_codec_registry::verify_leg( tag,
+                        k.first.data(), hyb_leg_msg, sig );
+                  }
 
                   if( pq_verified )
                   {
