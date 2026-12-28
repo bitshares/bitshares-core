@@ -1,0 +1,8 @@
+// Redirect confidential-transfer FBA fees (2.16.0, 2.16.1, 2.16.2) to the normal fee path.
+// At the first maintenance interval on or after this time, designated_asset is cleared on
+// those three accumulators. Subsequent fees then fall back to generic_evaluator::pay_fee(),
+// and any fees already accumulated in the pools are returned to the BTS reserve pool.
+#ifndef HARDFORK_STEALTH_FBA_TO_SYSTEM_TIME
+// Jan 1 2030, midnight; this is a dummy date until a hardfork date is scheduled
+#define HARDFORK_STEALTH_FBA_TO_SYSTEM_TIME (fc::time_point_sec( 1893456000 ))
+#endif

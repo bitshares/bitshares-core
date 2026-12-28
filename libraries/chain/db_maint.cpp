@@ -1255,6 +1255,30 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    const auto& dgpo = get_dynamic_global_properties();
    auto last_vote_tally_time = head_block_time();
 
+   // First maintenance interval on or after the hardfork: clear the STEALTH
+   // designation on the three confidential-transfer FBA accumulators before
+   // distribute_fba_balances(), so fees already accumulated in those pools are
+   // returned entirely to the BTS reserve pool. Later confidential-transfer fees
+   // then fall back from pay_fba_fee() to generic_evaluator::pay_fee().
+   // The reset is idempotent, so repeating it at later maintenance intervals is safe.
+   if( head_block_time() >= HARDFORK_STEALTH_FBA_TO_SYSTEM_TIME )
+   {
+      const auto reset_designated_asset = [this]( uint64_t fba_id )
+      {
+         const fba_accumulator_object& fba = fba_accumulator_id_type( fba_id )(*this);
+         if( fba.designated_asset.valid() )
+         {
+            modify( fba, []( fba_accumulator_object& _fba )
+            {
+               _fba.designated_asset.reset();
+            } );
+         }
+      };
+      reset_designated_asset( fba_accumulator_id_transfer_to_blind );
+      reset_designated_asset( fba_accumulator_id_blind_transfer );
+      reset_designated_asset( fba_accumulator_id_transfer_from_blind );
+   }
+
    distribute_fba_balances(*this);
    create_buyback_orders(*this);
 
