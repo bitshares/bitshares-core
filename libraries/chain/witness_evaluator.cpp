@@ -37,8 +37,13 @@ void_result witness_create_evaluator::do_evaluate( const witness_create_operatio
 
    // AR9-009: After pq_witness_deadline, witness creation requires a PQ signing key
    const auto& params = db().get_global_properties().parameters;
-   if( params.get_pq_witness_deadline() != 0 &&
-       db().head_block_time().sec_since_epoch() >= params.get_pq_witness_deadline() )
+   const global_property_object& gpo = db().get_global_properties();
+   uint32_t effective_deadline = params.get_pq_witness_deadline();
+   if( effective_deadline == 0 &&
+       db().is_pq_serialization_active() && gpo.pq_activation_time != 0 )
+      effective_deadline = gpo.pq_activation_time + 182u * 86400u;
+   if( effective_deadline != 0 &&
+       db().head_block_time().sec_since_epoch() >= effective_deadline )
    {
       FC_ASSERT( op.new_pq_signing_key.value.valid(),
                  "Witness creation after pq_witness_deadline requires a PQ signing key" );
@@ -75,8 +80,13 @@ void_result witness_update_evaluator::do_evaluate( const witness_update_operatio
 
    // AR9-009: After pq_witness_deadline, witness update requires a PQ signing key
    const auto& params = db().get_global_properties().parameters;
-   if( params.get_pq_witness_deadline() != 0 &&
-       db().head_block_time().sec_since_epoch() >= params.get_pq_witness_deadline() )
+   const global_property_object& gpo = db().get_global_properties();
+   uint32_t effective_deadline = params.get_pq_witness_deadline();
+   if( effective_deadline == 0 &&
+       db().is_pq_serialization_active() && gpo.pq_activation_time != 0 )
+      effective_deadline = gpo.pq_activation_time + 182u * 86400u;
+   if( effective_deadline != 0 &&
+       db().head_block_time().sec_since_epoch() >= effective_deadline )
    {
       FC_ASSERT( op.new_pq_signing_key.value.valid(),
                  "Witness update after pq_witness_deadline requires a PQ signing key" );
