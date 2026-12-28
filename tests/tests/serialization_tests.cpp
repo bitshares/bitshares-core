@@ -31,6 +31,7 @@
 #include <fc/crypto/digest.hpp>
 #include <fc/crypto/elliptic.hpp>
 #include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/crypto/slhdsa.hpp>
 #include <fc/crypto/hybrid.hpp>
 #include <fc/reflect/variant.hpp>
@@ -605,6 +606,12 @@ BOOST_AUTO_TEST_CASE( state_hash_at_hardfork_boundary )
 
       // Generate a block just before the hard fork (at test_genesis + 1 block)
       // Use generate_blocks with timestamp to fast-forward to just before HF
+#if defined( FC_PQ_REQUIRE_DUAL_VERIFIER )
+      // Allow block production in test builds even when no independent second
+      // backend (liboqs/AWS-LC) is installed at runtime. Production never sets
+      // this hook, so the dual-verifier gate still fails closed there.
+      fc::pq_dual_verification_available_test_hook = []() { return true; };
+#endif
       auto pre_hf_time = hf_time - fc::seconds( 1 );
       generate_blocks( pre_hf_time, true, 1 );
 
@@ -613,6 +620,10 @@ BOOST_AUTO_TEST_CASE( state_hash_at_hardfork_boundary )
 
       // Generate one more block at the hard fork time
       generate_blocks( hf_time, true, 1 );
+
+#if defined( FC_PQ_REQUIRE_DUAL_VERIFIER )
+      fc::pq_dual_verification_available_test_hook = nullptr;
+#endif
 
       // Verify we are at or past the hard fork
       BOOST_CHECK( db.head_block_time() >= hf_time );
