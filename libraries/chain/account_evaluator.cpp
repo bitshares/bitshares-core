@@ -36,11 +36,108 @@
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/mlkem.hpp>
+
 #include <algorithm>
 #include <iomanip>
 #include <sstream>
 
 namespace graphene { namespace chain {
+
+namespace {
+
+/// Validate the positional replacement key list for address-authority migration.
+/// F2 requires tag 0 (ML-DSA-87), exact key length, positive weights, and no
+/// duplicate replacement keys.
+void validate_address_keys(
+   const std::vector<std::pair<pq_public_key_type, weight_type>>& address_keys )
+{
+   FC_ASSERT( !address_keys.empty(),
+              "address_keys required when migrate_address_auths is true" );
+   flat_set<pq_public_key_type> seen;
+   for( const auto& entry : address_keys )
+   {
+      const pq_public_key_type& key = entry.first;
+      FC_ASSERT( key.which() == 0,
+                 "address_keys entry must use ML-DSA-87 tag 0, got tag ${t}",
+                 ("t", static_cast<unsigned>(key.which())) );
+      FC_ASSERT( key.data_size() == fc::ML_DSA_87_PUBLIC_KEY_SIZE,
+                 "address_keys entry must be ${n} bytes, got ${a}",
+                 ("n", fc::ML_DSA_87_PUBLIC_KEY_SIZE)("a", key.data_size()) );
+      FC_ASSERT( entry.second > 0,
+                 "address_keys entry with zero weight for ${k}", ("k", key.to_string()) );
+      FC_ASSERT( seen.insert( key ).second,
+                 "duplicate address_keys entry for ${k}", ("k", key.to_string()) );
+   }
+}
+
+/// Resolve the final authority for an address-authority migration from current
+/// account state and the supplied slot authority. Preserves existing co-signers,
+/// classical keys, and PQ keys unless the supplied slot explicitly replaces a
+/// key set. Each current address authority is replaced positionally with the
+/// same weight.
+authority resolve_migrated_authority(
+   const authority& current,
+   const authority& supplied,
+   const std::vector<std::pair<pq_public_key_type, weight_type>>& address_keys,
+   const char* slot )
+{
+   FC_ASSERT( current.address_auths.size() > 0,
+              "${s} authority has no address_auths to migrate", ("s", slot) );
+   // The supplied slot may echo address_auths (protocol validation requires the
+   // supplied authority to be non-impossible). Only current on-chain
+   // address_auths are authoritative; they are replaced positionally below.
+   FC_ASSERT( address_keys.size() == current.address_auths.size(),
+              "${s} address_keys count ${k} must equal current address_auths count ${c}",
+              ("s", slot)("k", address_keys.size())("c", current.address_auths.size()) );
+
+   authority result = current;
+
+   // Preserve existing account co-signers. Supplied additions are merged, but
+   // an attempt to change an existing co-signer weight is rejected.
+   for( const auto& acct : supplied.account_auths )
+   {
+      auto itr = result.account_auths.find( acct.first );
+      if( itr != result.account_auths.end() )
+         FC_ASSERT( itr->second == acct.second,
+                    "conflicting weight for account co-signer ${a} in ${s} authority",
+                    ("a", acct.first)("s", slot) );
+      else
+         result.account_auths[acct.first] = acct.second;
+   }
+
+   // A non-empty supplied set is an explicit replacement. An empty supplied
+   // set preserves the current keys.
+   if( !supplied.key_auths.empty() )
+      result.key_auths = supplied.key_auths;
+   if( !supplied.pq_key_auths.value.empty() )
+      result.pq_key_auths.value = supplied.pq_key_auths.value;
+
+   result.weight_threshold = supplied.weight_threshold;
+   result.address_auths.clear();
+
+   auto current_addr_itr = current.address_auths.begin();
+   for( size_t i = 0; i < address_keys.size(); ++i, ++current_addr_itr )
+   {
+      const auto& replacement = address_keys[i];
+      FC_ASSERT( replacement.second == current_addr_itr->second,
+                 "${s} address_keys weight mismatch at position ${p}: expected ${e}, got ${g}",
+                 ("s", slot)("p", i)
+                 ("e", current_addr_itr->second)("g", replacement.second) );
+      FC_ASSERT( result.pq_key_auths.value.find( replacement.first ) == result.pq_key_auths.value.end(),
+                 "address_keys replacement duplicates existing PQ key in ${s} authority",
+                 ("s", slot) );
+      result.pq_key_auths.value[replacement.first] = replacement.second;
+   }
+
+   FC_ASSERT( !result.is_impossible(),
+              "${s} authority threshold is impossible to reach after address migration",
+              ("s", slot) );
+   return result;
+}
+
+} // namespace
 
 void verify_authority_accounts( const database& db, const authority& a )
 {
@@ -299,37 +396,30 @@ void_result account_update_evaluator::do_evaluate( const account_update_operatio
                               "before sunset.",
                               ("a", acnt->name) );
 
-       if( o.new_options && acnt->options.pq_memo_key.value.valid() &&
-           !o.new_options->pq_memo_key.value.valid() )
-          FC_THROW_EXCEPTION( fc::exception,
-                              "Cannot remove PQ memo key for account '${a}' "
-                              "before sunset.",
-                              ("a", acnt->name) );
-
-        // BLOCKER-10 (N1): pq_memo_key is a trusted memo-registry anchor.
-        // account_update under active authority alone must not set, clear, or
-        // rotate it -- rotation goes through account_migrate_pq (owner path)
-        // which updates the registry atomically. Reject any change of
-        // pq_memo_key presence or value via account_update.
-        if( o.new_options )
-        {
-           const bool current_has = acnt->options.pq_memo_key.value.valid();
-           const bool proposed_has = o.new_options->pq_memo_key.value.valid();
-           if( current_has != proposed_has )
-              FC_THROW_EXCEPTION( fc::exception,
-                                  "PQ memo key cannot be set or cleared via "
-                                  "account_update; use account_migrate_pq with "
-                                  "owner authority and registry update.",
-                                  ("a", acnt->name) );
-           if( current_has && proposed_has &&
-               *o.new_options->pq_memo_key.value != *acnt->options.pq_memo_key.value )
-              FC_THROW_EXCEPTION( fc::exception,
-                                  "PQ memo key rotation is not permitted via "
-                                  "account_update; use account_migrate_pq with "
-                                  "owner authority.",
-                                  ("a", acnt->name) );
-        }
     }
+
+   // BLOCKER-10 (N1): pq_memo_key is a trusted memo-registry anchor.
+   // account_update must not set, clear, or rotate it regardless of activation
+   // state or signing authority. Rotation goes through account_migrate_pq,
+   // whose owner-authorized evaluator updates the account and registry together.
+   if( o.new_options )
+   {
+      const bool current_has = acnt->options.pq_memo_key.value.valid();
+      const bool proposed_has = o.new_options->pq_memo_key.value.valid();
+      if( current_has != proposed_has )
+         FC_THROW_EXCEPTION( fc::exception,
+                             "PQ memo key cannot be set or cleared via "
+                             "account_update; use account_migrate_pq with "
+                             "owner authority and registry update.",
+                             ("a", acnt->name) );
+      if( current_has && proposed_has &&
+          *o.new_options->pq_memo_key.value != *acnt->options.pq_memo_key.value )
+         FC_THROW_EXCEPTION( fc::exception,
+                             "PQ memo key rotation is not permitted via "
+                             "account_update; use account_migrate_pq with "
+                             "owner authority.",
+                             ("a", acnt->name) );
+   }
 
    // BTS-PQ-1: Protected Profile owner-change delay (BSIP-150, Fork 2).
    // When pq_protected_profile_active is set and the account has a
@@ -518,73 +608,17 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
    acnt = &d.get( o.account );
    FC_ASSERT( acnt != nullptr, "Account does not exist" );
 
-   // Validate authority structure (signature checking happens at verify_authority level)
-   if( o.owner )
-   {
-      FC_ASSERT( o.owner->num_auths() != 0, "Owner authority cannot be empty" );
-      if( !o.migrate_address_auths )
-         FC_ASSERT( acnt->owner.address_auths.size() == 0, "pq_migration_address_auths_present" );
-      else
-      {
-         FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
-         // N5 (GOV-8): reject zero-weight address_keys entries; they contribute
-         // no weight and would silently drop the corresponding current address
-         // authority. Per-key correspondence is enforced by F2; the zero-weight
-         // check is mechanical and local.
-         for( const auto& k : o.address_keys )
-            FC_ASSERT( k.second > 0, "address_keys entry with zero weight for ${k}",
-                       ("k", k.first) );
-         share_type address_weight_sum = 0;
-         for( const auto& a : acnt->owner.address_auths )
-            address_weight_sum += a.second;
-         share_type key_weight_sum = 0;
-         for( const auto& k : o.address_keys )
-            key_weight_sum += k.second;
-         FC_ASSERT( address_weight_sum == key_weight_sum, "address_keys weights must match address_auths weights" );
-      }
-      FC_ASSERT( !o.owner->is_impossible(), "Owner authority threshold impossible to reach" );
-      // BLOCKER-6: verify weights/thresholds against CURRENT state, not just new authority
-      FC_ASSERT( o.owner->weight_threshold == acnt->owner.weight_threshold,
-                 "Owner weight threshold must match current state" );
-   }
-   if( o.active )
-   {
-      FC_ASSERT( o.active->num_auths() != 0, "Active authority cannot be empty" );
-      if( !o.migrate_address_auths )
-         FC_ASSERT( acnt->active.address_auths.size() == 0, "pq_migration_address_auths_present" );
-      else
-      {
-         FC_ASSERT( !o.address_keys.empty(), "address_keys required when migrate_address_auths is true" );
-         // N5 (GOV-8): reject zero-weight address_keys entries; they contribute
-         // no weight and would silently drop the corresponding current address
-         // authority. Per-key correspondence is enforced by F2; the zero-weight
-         // check is mechanical and local.
-         for( const auto& k : o.address_keys )
-            FC_ASSERT( k.second > 0, "address_keys entry with zero weight for ${k}",
-                       ("k", k.first) );
-         share_type address_weight_sum = 0;
-         for( const auto& a : acnt->active.address_auths )
-            address_weight_sum += a.second;
-         share_type key_weight_sum = 0;
-         for( const auto& k : o.address_keys )
-            key_weight_sum += k.second;
-         FC_ASSERT( address_weight_sum == key_weight_sum, "address_keys weights must match address_auths weights" );
-      }
-      FC_ASSERT( !o.active->is_impossible(), "Active authority threshold impossible to reach" );
-      // BLOCKER-6: verify weights/thresholds against CURRENT state, not just new authority
-      FC_ASSERT( o.active->weight_threshold == acnt->active.weight_threshold,
-                 "Active weight threshold must match current state" );
-   }
-   if( o.new_memo_key )
-   {
-      // Memo key change requires active authority (checked at verify_authority)
-   }
+   // F2: address migration is positional against current account state. A
+   // single flat replacement list cannot serve both owner and active when both
+   // hold address_auths.
+   FC_ASSERT( !o.migrate_address_auths || o.owner.valid() || o.active.valid(),
+              "migrate_address_auths requires an owner or active authority update" );
+   if( !o.migrate_address_auths )
+      FC_ASSERT( o.address_keys.empty(),
+                 "address_keys require migrate_address_auths to be true" );
+   else
+      validate_address_keys( o.address_keys );
 
-   // GLM F12: when both owner and active have address_auths and
-   // migrate_address_auths is true, the same address_keys list is applied to
-   // both authorities. Without separate replacement lists, we cannot guarantee
-   // per-key correspondence. Refuse the operation to avoid silently applying
-   // the wrong keys to one authority.
    if( o.migrate_address_auths && o.owner && o.active &&
        acnt->owner.address_auths.size() > 0 && acnt->active.address_auths.size() > 0 )
    {
@@ -593,13 +627,67 @@ void_result account_migrate_pq_evaluator::do_evaluate( const account_migrate_pq_
                           "separate replacement key lists are required for each authority" );
    }
 
-   // BTS-PQ-1: After fork or emergency sunset, migration authority must include PQ keys
-   if( d.is_pq_serialization_active() )
+   auto check_final_authority = [&]( const authority& final_auth, const char* slot )
    {
-      if( o.owner && o.owner->pq_key_auths.value.empty() )
-         FC_ASSERT( false, "Post-sunset migration requires PQ keys in owner authority" );
-      if( o.active && o.active->pq_key_auths.value.empty() )
-         FC_ASSERT( false, "Post-sunset migration requires PQ keys in active authority" );
+      FC_ASSERT( !final_auth.is_impossible(),
+                 "${s} authority threshold impossible to reach after migration",
+                 ("s", slot) );
+      // After activation or emergency sunset, the resulting authority must
+      // retain at least one PQ key so the account remains PQ-spendable.
+      if( d.is_pq_serialization_active() ||
+          d.get_global_properties().parameters.get_pq_emergency_sunset() )
+      {
+         FC_ASSERT( !final_auth.pq_key_auths.value.empty(),
+                    "Post-sunset migration requires PQ keys in ${s} authority",
+                    ("s", slot) );
+      }
+   };
+
+   // Validate authority structure (signature checking happens at verify_authority level)
+   if( o.owner )
+   {
+      FC_ASSERT( o.owner->num_auths() != 0, "Owner authority cannot be empty" );
+      // BLOCKER-6: verify weights/thresholds against CURRENT state, not just new authority
+      FC_ASSERT( o.owner->weight_threshold == acnt->owner.weight_threshold,
+                 "Owner weight threshold must match current state" );
+      if( !o.migrate_address_auths )
+      {
+         FC_ASSERT( acnt->owner.address_auths.size() == 0, "pq_migration_address_auths_present" );
+         check_final_authority( *o.owner, "owner" );
+      }
+      else
+      {
+         authority final_owner = resolve_migrated_authority(
+            acnt->owner, *o.owner, o.address_keys, "owner" );
+         check_final_authority( final_owner, "owner" );
+      }
+   }
+   if( o.active )
+   {
+      FC_ASSERT( o.active->num_auths() != 0, "Active authority cannot be empty" );
+      // BLOCKER-6: verify weights/thresholds against CURRENT state, not just new authority
+      FC_ASSERT( o.active->weight_threshold == acnt->active.weight_threshold,
+                 "Active weight threshold must match current state" );
+      if( !o.migrate_address_auths )
+      {
+         FC_ASSERT( acnt->active.address_auths.size() == 0, "pq_migration_address_auths_present" );
+         check_final_authority( *o.active, "active" );
+      }
+      else
+      {
+         authority final_active = resolve_migrated_authority(
+            acnt->active, *o.active, o.address_keys, "active" );
+         check_final_authority( final_active, "active" );
+      }
+   }
+   if( o.new_memo_key )
+   {
+      FC_ASSERT( o.new_memo_key->which() == 0,
+                 "new_memo_key must use ML-KEM-1024 tag 0" );
+      FC_ASSERT( o.new_memo_key->data_size() == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+                 "new_memo_key must be ${n} bytes, got ${a}",
+                 ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", o.new_memo_key->data_size()) );
+      // Memo key change requires owner authority (checked at verify_authority)
    }
 
     return {};
@@ -616,27 +704,15 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
       d.modify( *acnt, [&]( account_object& a ) {
          if( o.owner )
          {
-            authority new_owner = *o.owner;
-            if( o.migrate_address_auths )
-            {
-               new_owner.address_auths.clear();
-               new_owner.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
-               for( const auto& k : o.address_keys )
-                  new_owner.pq_key_auths.value[k.first] = k.second;
-            }
-            a.owner = new_owner;
+            a.owner = o.migrate_address_auths
+               ? resolve_migrated_authority( a.owner, *o.owner, o.address_keys, "owner" )
+               : *o.owner;
          }
          if( o.active )
          {
-            authority new_active = *o.active;
-            if( o.migrate_address_auths )
-            {
-               new_active.address_auths.clear();
-               new_active.key_auths.clear();  // BLOCKER-6: never produce classical key_auths from migration op
-               for( const auto& k : o.address_keys )
-                  new_active.pq_key_auths.value[k.first] = k.second;
-            }
-            a.active = new_active;
+            a.active = o.migrate_address_auths
+               ? resolve_migrated_authority( a.active, *o.active, o.address_keys, "active" )
+               : *o.active;
          }
          // memo_key stays public_key_type (legacy); PQ memo keys go to the registry below
          if( o.new_memo_key )
@@ -657,7 +733,9 @@ void_result account_migrate_pq_evaluator::do_apply( const account_migrate_pq_ope
          std::stringstream ss;
          ss << std::hex << std::setfill( '0' );
          for( unsigned int i = 0; i < fingerprint_hash.data_size(); ++i )
-            ss << std::setw( 2 ) << static_cast<unsigned>( fingerprint_hash.data()[i] );
+            ss << std::setw( 2 )
+               << static_cast<unsigned>(
+                     static_cast<unsigned char>( fingerprint_hash.data()[ i ] ) );
          std::string fingerprint = ss.str();
 
          // Upsert registry object for this account.
@@ -696,62 +774,12 @@ void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitmen
    FC_ASSERT( d.is_pq_serialization_active(),
               "recovery_commitment is not enabled before the BTS-PQ-1 hardfork" );
 
-   // Gated behind pq_protected_profile_active chain parameter
-   if( !d.get_global_properties().parameters.get_pq_protected_profile_active() )
-      FC_THROW_EXCEPTION( fc::exception, "Protected profile recovery is not active" );
-
-   const auto& account = o.account(d);
-   FC_ASSERT( account.options.pq_protected_profile.value.valid(),
-              "Account ${a} does not have a protected profile",
-              ("a", o.account) );
-
-   const auto& profile = *account.options.pq_protected_profile.value;
-
-   // Validate commitment format
-   FC_ASSERT( o.commitment != fc::sha256(), "Recovery commitment must not be empty" );
-
-   // Validate guardians are from the protected profile
-   for( const auto& guardian : o.guardian_approvals )
-   {
-      FC_ASSERT( profile.guardians.find( guardian ) != profile.guardians.end(),
-                 "Guardian ${g} is not authorized for account ${a}",
-                 ("g", guardian)("a", o.account) );
-   }
-
-   // Recovery MUST NOT rest on classical proof of possession (Spec 4.11).
-   // The operation does not include a classical signature proof. The commitment
-   // is a SHA-256 hash of the new owner authority. Resolution happens via
-   // the recovery request process with the recovery_key and guardian quorum.
-
-   // Expiration must be in the future and within the contest period
-   uint32_t contest_period = profile.recovery_contest_period_sec;
-   FC_ASSERT( o.expiration > d.head_block_time(),
-              "Recovery commitment expiration must be in the future" );
-   FC_ASSERT( o.expiration <= d.head_block_time() + contest_period,
-              "Recovery commitment expiration exceeds contest period ${p} seconds",
-              ("p", contest_period) );
-
-   // Recovery key must be set if provided (optional for light profile)
-   if( o.recovery_key )
-   {
-      FC_ASSERT( profile.light_profile || o.recovery_key->_key != fc::ecc::public_key_data(),
-                 "Recovery key must be set for light profile" );
-   }
-
-   // Guardian quorum: for non-light profiles, at least majority of guardians
-   if( !profile.light_profile && !profile.guardians.empty() )
-   {
-      uint32_t required = ( profile.guardians.size() / 2 ) + 1;
-      FC_ASSERT( o.guardian_approvals.size() >= required,
-                 "Insufficient guardian approvals: ${g}/${r}",
-                 ("g", o.guardian_approvals.size())("r", required) );
-   }
-
-   // BLOCKER-5: recovery_commitment_operation is Fork 2 scope. In Fork 1 it is
-   // reserved-but-rejected: no fee-taking no-op consensus op is shipped.
+   // BLOCKER-5 / F6: recovery_commitment_operation is Fork 2 scope. In Fork 1
+   // it is reserved-but-rejected before fee charging or any state mutation so
+   // no fee-taking no-op consensus operation is shipped.
    FC_THROW_EXCEPTION( fc::exception,
-      "recovery_commitment_operation is not implemented until Fork 2; "
-      "tag 80 is reserved and rejected in BTS-PQ-1" );
+      "tag 80 is reserved and rejected in BTS-PQ-1; "
+      "recovery_commitment_operation is Fork 2 scope" );
 
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to evaluate recovery commitment for '${a}'", ("a",o.account) ) }
@@ -759,20 +787,7 @@ void_result recovery_commitment_evaluator::do_evaluate( const recovery_commitmen
 
 void_result recovery_commitment_evaluator::do_apply( const recovery_commitment_operation& o )
 { try {
-   // Create a recovery commitment object that will be tracked
-   // The actual recovery resolution happens through the recovery_request_operation
-   // or via the contest period expiry
-
-   // For now, we just validate and notify. The commitment hash is stored
-   // in the operation itself and can be referenced by the recovery process.
-
-   // Notify the account object that a recovery commitment exists.
-   // (In a full implementation, this would create a recovery_commitment_object
-   //  with the commitment hash, expiration, and guardian approvals.)
-   // BTS-PQ-1: no account_options change yet; the commitment hash lives in
-   // the operation itself and is referenced by the recovery process.
-   // No-op modify removed to avoid a dead undo record.
-
+   // Unreachable in Fork 1: do_evaluate rejects tag 80 before apply.
    return {};
 } FC_RETHROW_EXCEPTIONS( error, "Unable to apply recovery commitment for '${a}'", ("a",o.account) ) }
 

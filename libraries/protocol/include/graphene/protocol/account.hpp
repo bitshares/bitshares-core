@@ -266,7 +266,9 @@ namespace graphene { namespace protocol {
       void       validate()const;
       share_type calculate_fee( const fee_params_t& k )const;
 
-      bool is_owner_update()const { return owner.valid(); }
+      /// A memo-key rotation is an authority change to the PQ memo registry
+      /// anchor and therefore requires owner authority, not active authority.
+      bool is_owner_update()const { return owner.valid() || new_memo_key.valid(); }
 
       void get_required_owner_authorities( flat_set<account_id_type>& a )const
       { if( is_owner_update() ) a.insert( account ); }
