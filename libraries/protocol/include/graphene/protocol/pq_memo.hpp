@@ -42,9 +42,9 @@ struct pq_memo_envelope
 
    pq_memo_envelope() = default;
 
-   /// Serialize to the canonical flat payload shared with the JS/Python SDKs.
-   /// Hybrid format: version || sender_ek || kem_ct || sender_classical_pub || nonce || aead_ct
-   /// Pure PQ format:  version || sender_ek || kem_ct || nonce || aead_ct (sender_classical_pub is 33 zero bytes)
+   /// Serialize to the canonical flat payload shared with the JS/Python SDKs:
+   ///   version || sender_ek || kem_ct || nonce || aead_ct
+   /// sender_classical_pub and key_ids are metadata, not on the wire.
    std::vector<char> serialize() const;
 
    /// Parse a canonical flat payload. Throws on any size or version error.
@@ -57,9 +57,7 @@ struct pq_memo_envelope
              kem_ct == o.kem_ct &&
              sender_classical_pub == o.sender_classical_pub &&
              nonce == o.nonce &&
-             aead_ct == o.aead_ct &&
-             sender_key_id == o.sender_key_id &&
-             recipient_key_id == o.recipient_key_id;
+             aead_ct == o.aead_ct;
    }
    bool operator!=( const pq_memo_envelope& o ) const { return !(*this == o); }
 };
