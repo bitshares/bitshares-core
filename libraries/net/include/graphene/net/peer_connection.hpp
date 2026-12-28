@@ -233,6 +233,12 @@ namespace graphene { namespace net
       enum class pq_handshake_state { none, awaiting_confirmation, confirmed };
       pq_handshake_state pq_hs_state = pq_handshake_state::none;
       bool pq_peer_confirmed = false;
+      /// Local peer has sent its confirmation (last legacy record in our direction).
+      bool pq_local_confirmed = false;
+      /// Send queue is paused waiting for peer confirmation before resuming under GCM.
+      bool pq_send_paused = false;
+      /// Our own sent hello message (never overwritten), used for transcript binding.
+      fc::optional< hello_message > our_hello_message;
 
       using item_to_time_map_type = std::unordered_map<item_id, fc::time_point>;
 
@@ -332,6 +338,9 @@ namespace graphene { namespace net
       bool on_pq_key_confirmed(message_oriented_connection* originating_connection) override;
       void on_pq_key_confirmation_received(message_oriented_connection* originating_connection,
                                             const std::vector<char>& confirmation_data) override;
+      /// Complete PQ rekey once both peers have confirmed; rekeys to GCM and resumes
+      /// the send queue. Requires pq_hs_state == awaiting_confirmation.
+      void maybe_complete_pq_rekey();
 
       void send_queueable_message(std::unique_ptr<queued_message>&& message_to_send);
       virtual void send_message( const message& message_to_send, size_t message_send_time_field_offset = (size_t)-1 );
