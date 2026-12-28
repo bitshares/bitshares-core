@@ -226,6 +226,12 @@ struct wallet_data
     * 1 = high (256 MiB, 80-bit floor). Old wallets default to light (0). */
    uint32_t kdf_tier = 0;
 
+   /** Protected-profile / high-value wallet flag. When true, set_password()
+    * forces the high Argon2id tier (kdf_tier=1, 256 MiB, 80-bit entropy floor)
+    * regardless of the light-tier default. Opted into before first seal;
+    * persisted with wallet_data. */
+   bool protected_profile = false;
+
    /** encrypted keys */
    vector<char>              cipher_keys;
 
@@ -417,6 +423,7 @@ FC_REFLECT( graphene::wallet::wallet_data,
             (version)
             (kdf_identifier)
             (kdf_tier)
+            (protected_profile)
             (cipher_keys)
             (extra_keys)
             (pending_account_registrations)(pending_witness_registrations)

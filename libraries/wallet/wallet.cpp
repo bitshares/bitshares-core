@@ -1595,6 +1595,12 @@ void wallet_api::set_password( const string& password )const
 {
    if( !is_new() )
       FC_ASSERT( !is_locked(), "The wallet must be unlocked before the password can be set" );
+   // Protected-profile / high-value wallets always seal under the high
+   // Argon2id tier (256 MiB, 80-bit entropy floor) regardless of the
+   // light-tier default. Force kdf_tier=1 before deriving the seal key so
+   // unlock() derives the same tier and the floor persists.
+   if( my->_wallet.protected_profile )
+      my->_wallet.kdf_tier = 1;
    // Entropy floor: 60 bits for light tier, 80 bits for high tier (Spec §7.2).
    const fc::argon2_tier tier = my->_wallet.kdf_tier == 1 ? fc::argon2_tier::high : fc::argon2_tier::light;
    const uint32_t floor_bits = tier == fc::argon2_tier::high

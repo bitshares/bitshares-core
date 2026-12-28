@@ -421,6 +421,53 @@ BOOST_AUTO_TEST_CASE( entropy_meets_floor_rejects_weak_and_repeated )
 }
 
 /**
+ * WALLET-1: protected_profile opts the wallet into the high Argon2id tier
+ * (kdf_tier=1, 256 MiB, 80-bit entropy floor) at seal time. Light tier
+ * (kdf_tier=0, 60-bit floor) remains the default.
+ */
+BOOST_AUTO_TEST_CASE( wallet_protected_profile_selects_high_tier )
+{ try {
+   // protected_profile=true: high tier is forced on set_password and the
+   // 80-bit floor is enforced (a light-tier-passing password is rejected).
+   {
+      const std::string filename = ( data_dir.path() / "wallet_g07_protected_high.wallet" ).string();
+      auto wallet = make_test_wallet( *this, filename );
+      BOOST_CHECK_EQUAL( wallet->my->_wallet.protected_profile, false ); // default off
+      wallet->my->_wallet.protected_profile = true;
+      BOOST_CHECK_EQUAL( wallet->my->_wallet.kdf_tier, 0u ); // not promoted until sealed
+
+      // WALLET_TEST_PASSWORD clears the 80-bit floor; tier is promoted to high.
+      wallet->set_password( WALLET_TEST_PASSWORD );
+      BOOST_REQUIRE( wallet->is_locked() );
+      BOOST_CHECK_EQUAL( wallet->my->_wallet.kdf_tier, 1u );
+
+      // The 80-bit floor is enforced: weak password is rejected at high tier.
+      auto weak_wallet = make_test_wallet( *this,
+                                           ( data_dir.path() / "wallet_g07_protected_weak.wallet" ).string() );
+      weak_wallet->my->_wallet.protected_profile = true;
+      BOOST_CHECK_THROW( weak_wallet->set_password( "abcdefghijklmno" ), fc::exception );
+      BOOST_CHECK( weak_wallet->is_locked() );
+   }
+
+   // protected_profile=false (default): light tier, 60-bit floor, weak
+   // password accepted.
+   {
+      const std::string filename = ( data_dir.path() / "wallet_g07_light_default.wallet" ).string();
+      auto wallet = make_test_wallet( *this, filename );
+      BOOST_CHECK_EQUAL( wallet->my->_wallet.protected_profile, false );
+      wallet->set_password( WALLET_TEST_PASSWORD );
+      BOOST_REQUIRE( wallet->is_locked() );
+      BOOST_CHECK_EQUAL( wallet->my->_wallet.kdf_tier, 0u );
+
+      auto weak_wallet = make_test_wallet( *this,
+                                           ( data_dir.path() / "wallet_g07_light_weak.wallet" ).string() );
+      BOOST_CHECK_NO_THROW( weak_wallet->set_password( "abcdefghijklmno" ) );
+      BOOST_REQUIRE( weak_wallet->is_locked() );
+      BOOST_CHECK_EQUAL( weak_wallet->my->_wallet.kdf_tier, 0u );
+   }
+} FC_LOG_AND_RETHROW() }
+
+/**
  * N6: recompute the checked-in Argon2id KDF vectors from
  * docs/working/fixtures/kdf/argon2id_vectors.json using
  * fc::argon2id_derive + fc::hkdf_sha384 with info "BTS-PQ-WALLET-KEK/v1" and
