@@ -58,6 +58,8 @@ static fc::mldsa87_private_key make_test_signing_key( const std::string& seed )
    return fc::mldsa87_private_key::from_seed( seed_arr );
 }
 
+BOOST_AUTO_TEST_SUITE( p2p_pq_tests )
+
 //------------------------------------------------------------------------------
 // Test: Tampered hello EK - ML-KEM encapsulation key corruption is detected
 //------------------------------------------------------------------------------
