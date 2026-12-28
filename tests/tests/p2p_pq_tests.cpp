@@ -354,3 +354,5 @@ BOOST_AUTO_TEST_CASE( pq_key_confirmation_message_round_trip )
    BOOST_CHECK_EQUAL_COLLECTIONS( unpacked.confirmation.begin(), unpacked.confirmation.end(),
                                   confirmation_data.begin(), confirmation_data.end() );
 }
+
+BOOST_AUTO_TEST_SUITE_END()
