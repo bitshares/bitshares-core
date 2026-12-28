@@ -181,6 +181,12 @@ fc::ecc::commitment_type add_blinded_balance( database& d, asset_id_type asset_i
 void advance_to_pq_exit_window( database_fixture& f )
 {
    f.generate_blocks( HARDFORK_BTS_PQ_1_TIME + 10 );
+   // PQ serialization is latch-governed (GOV-2), not time-based. Setting the
+   // latch here mirrors how pq_hardfork_gate_tests.cpp activates PQ mode so
+   // is_pq_serialization_active() returns true for the unblind exit-window tests.
+   f.db.modify( f.db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+   });
    BOOST_REQUIRE( f.db.is_pq_serialization_active() );
 }
 
