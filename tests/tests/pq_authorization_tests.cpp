@@ -32,6 +32,8 @@ using graphene::protocol::pq_signature_budget_exceeded;
 
 // over_length_rejected_before_verify: signature with wrong length for its tag
 // must be rejected before any expensive verification.
+BOOST_AUTO_TEST_SUITE( pq_authorization_tests )
+
 BOOST_AUTO_TEST_CASE( over_length_rejected_before_verify )
 {
    pq_signature_store store;
@@ -455,3 +457,5 @@ BOOST_AUTO_TEST_CASE( test_pq_dual_verifier_gating )
    // Tampered signature rejected by single backend.
    BOOST_CHECK( !fc::pq_single_verify( pk, real_msg, tampered ) );
 }
+
+BOOST_AUTO_TEST_SUITE_END()
