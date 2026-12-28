@@ -9,6 +9,8 @@
 
 namespace graphene { namespace chain {
 
+   struct by_account;
+
    class registry_object : public abstract_object<registry_object,
                                                    graphene::protocol::implementation_ids,
                                                    19>
