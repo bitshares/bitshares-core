@@ -23,15 +23,37 @@
  */
 #include <graphene/chain/committee_member_evaluator.hpp>
 #include <graphene/chain/committee_member_object.hpp>
+#include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/account_object.hpp>
+#include <graphene/protocol/chain_parameters.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/vote.hpp>
 #include <graphene/chain/transaction_evaluation_state.hpp>
 
 namespace graphene { namespace chain {
+
+namespace {
+
+constexpr uint32_t PQ_SECONDS_PER_DAY = 86400u;
+constexpr uint32_t PQ_AUTHORITY_DEADLINE_MIN_DELAY = 2u * 365u * PQ_SECONDS_PER_DAY;
+constexpr uint32_t PQ_WITNESS_DEADLINE_MIN_DELAY = 182u * PQ_SECONDS_PER_DAY;
+
+const chain_parameters& effective_parameters( const global_property_object& gpo )
+{
+   return gpo.pending_parameters ? *gpo.pending_parameters : gpo.parameters;
+}
+
+template<typename T>
+void carry_field_if_omitted( optional<T>& out, const optional<T>& base )
+{
+   if( !out.valid() && base.valid() )
+      out = base;
+}
+
+} // namespace
 
 void_result committee_member_create_evaluator::do_evaluate( const committee_member_create_operation& op )
 { try {
@@ -78,173 +100,275 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
 { try {
    FC_ASSERT(trx_state->_is_proposed_trx);
 
-   // BTS-PQ-1: PQ serialization latch is one-way; cannot be cleared
-   const auto& current_params = db().get_global_properties().parameters;
-   if( current_params.get_pq_serialization_active() )
-   {
-      if( o.new_parameters.extensions.value.pq_serialization_active.valid() &&
-          !*o.new_parameters.extensions.value.pq_serialization_active )
-      {
-         FC_THROW_EXCEPTION( pq_serialization_latch, "PQ serialization latch cannot be cleared" );
-      }
-   }
-   // BLOCKER-2: If current latch is set and proposal omits the field (or sets it to false),
-   // treat omission as an attempt to clear it. This prevents silent clearing.
-   else if( current_params.get_pq_serialization_active() &&
-            !o.new_parameters.extensions.value.pq_serialization_active.valid() )
-   {
-      FC_THROW_EXCEPTION( pq_serialization_latch,
-         "PQ serialization latch is active; omission in proposal would clear it. "
-         "Explicitly set pq_serialization_active=true to preserve the latch." );
-   }
+   database& d = db();
+   const global_property_object& gpo = d.get_global_properties();
+   const chain_parameters& current_params = effective_parameters(gpo);
+   const chain_parameters& proposed = o.new_parameters;
 
-   // BTS-PQ-1: PQ emergency sunset latch is one-way; cannot be cleared
-   if( current_params.get_pq_emergency_sunset() )
-   {
-      if( o.new_parameters.extensions.value.pq_emergency_sunset.valid() &&
-          !*o.new_parameters.extensions.value.pq_emergency_sunset )
-      {
-         FC_THROW_EXCEPTION( pq_emergency_sunset_latch, "PQ emergency sunset latch cannot be cleared" );
-      }
-   }
-   // BLOCKER-2: omission check
-   else if( current_params.get_pq_emergency_sunset() &&
-            !o.new_parameters.extensions.value.pq_emergency_sunset.valid() )
-   {
-      FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
-         "PQ emergency sunset latch is active; omission in proposal would clear it. "
-         "Explicitly set pq_emergency_sunset=true to preserve the latch." );
-   }
+   // -------------------------------------------------------------------------
+   // One-way latches. A latch that is already set cannot be cleared, and a
+   // replacement proposal must carry it explicitly so a pending latched value
+   // cannot be erased before promotion.
+   // -------------------------------------------------------------------------
+   const bool current_serialization = current_params.get_pq_serialization_active();
+   const bool current_emergency = current_params.get_pq_emergency_sunset();
+   const bool current_protected = current_params.get_pq_protected_profile_active();
 
-   // BTS-PQ-1: PQ serialization cannot be activated before the hard fork
-   // time floor. The latch is one-way, so once set it cannot be cleared.
-   // pq_serialization_active cannot be cleared by omission or explicit false.
-   if( current_params.get_pq_serialization_active() &&
-       ( !o.new_parameters.extensions.value.pq_serialization_active.valid() ||
-         !*o.new_parameters.extensions.value.pq_serialization_active ) )
+   const bool has_serialization =
+      proposed.extensions.value.pq_serialization_active.valid();
+   const bool proposed_serialization =
+      has_serialization && *proposed.extensions.value.pq_serialization_active;
+   if( current_serialization && (!has_serialization || !proposed_serialization) )
    {
       FC_THROW_EXCEPTION( pq_serialization_latch,
          "PQ serialization activation latch is active; omission or explicit "
          "false would clear it. Explicitly set pq_serialization_active=true "
          "to preserve the latch." );
    }
-   // Governance may set the latch before the hard fork time floor; activation
-   // (is_pq_serialization_active returning true) only happens at or after the
-   // floor via HARDFORK_BTS_PQ_1_PASSED() in db_block.cpp.
 
-   // BTS-PQ-1: Cannot disable all PQ signature schemes - at least one must remain enabled.
-   // Evaluate the cumulative state, not just the proposed value: a proposal that
-   // disables the last remaining family after earlier votes must be rejected too.
-   if( o.new_parameters.extensions.value.disabled_pq_schemes.valid() )
+   const bool has_emergency =
+      proposed.extensions.value.pq_emergency_sunset.valid();
+   const bool proposed_emergency =
+      has_emergency && *proposed.extensions.value.pq_emergency_sunset;
+   if( current_emergency && (!has_emergency || !proposed_emergency) )
    {
-      uint32_t proposed = *o.new_parameters.extensions.value.disabled_pq_schemes;
-      uint32_t cumulative = current_params.get_disabled_pq_schemes() | proposed;
-      uint32_t all_pq_schemes = 0x0F;
-      if( (cumulative & all_pq_schemes) == all_pq_schemes )
-      {
-         FC_THROW_EXCEPTION( pq_all_schemes_disabled, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
-      }
+      FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
+         "PQ emergency sunset latch is active; omission or explicit false would "
+         "clear it. Explicitly set pq_emergency_sunset=true to preserve the latch." );
+   }
 
-      // BTS-PQ-1 BSIP-148 Invariant 4: before disabling a PQ scheme, verify no
-      // active account has an authority where the only PQ keys are of the scheme
-      // being disabled. If such accounts exist, the update strands their funds.
-      uint32_t newly_disabled = proposed & ~current_params.get_disabled_pq_schemes();
-      if( newly_disabled != 0 )
+   const bool has_protected =
+      proposed.extensions.value.pq_protected_profile_active.valid();
+   const bool proposed_protected =
+      has_protected && *proposed.extensions.value.pq_protected_profile_active;
+   if( current_protected && (!has_protected || !proposed_protected) )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+         "PQ protected profile latch is active; omission or explicit false would "
+         "clear it. Explicitly set pq_protected_profile_active=true to preserve it." );
+   }
+
+   // The activation block number is stamped by the chain at promotion and is
+   // immutable. A committee proposal may echo the recorded value but cannot
+   // set, change, or clear it.
+   const uint32_t current_activation_block = current_params.get_pq_activation_block_num();
+   if( proposed.extensions.value.pq_activation_block_num.valid() &&
+       *proposed.extensions.value.pq_activation_block_num != current_activation_block )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+         "pq_activation_block_num cannot be set, changed, or cleared by committee proposal" );
+   }
+
+   // The confidential-disabled timestamp is stamped once by the chain and is
+   // then immutable.
+   const uint32_t current_confidential_time =
+      current_params.get_pq_confidential_disabled_time();
+   if( proposed.extensions.value.pq_confidential_disabled_time.valid() &&
+       *proposed.extensions.value.pq_confidential_disabled_time != current_confidential_time )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+         "pq_confidential_disabled_time is stamped by the chain and cannot be changed by committee proposal" );
+   }
+
+   // -------------------------------------------------------------------------
+   // Crypto-agility scheme mask. Tag 0 (ML-DSA-87) is the approved value-bearing
+   // scheme and can never be disabled. Bits 0-3 are scheme tags; bit 0x40 is the
+   // separate confidential-operation feature bit; unknown bits are rejected.
+   // The mask is monotonic: previously disabled schemes cannot be re-enabled.
+   // -------------------------------------------------------------------------
+   const uint32_t current_disabled = current_params.get_disabled_pq_schemes();
+   uint32_t final_disabled = current_disabled;
+   if( proposed.extensions.value.disabled_pq_schemes.valid() )
+      final_disabled = *proposed.extensions.value.disabled_pq_schemes;
+
+   if( (final_disabled & ~chain_parameters::PQ_VALID_DISABLED_MASK) != 0 )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+         "disabled_pq_schemes contains unknown bits" );
+   }
+   const uint32_t cumulative = final_disabled | current_disabled;
+   if( (cumulative & chain_parameters::PQ_APPROVED_SCHEME_MASK) != 0 )
+   {
+      FC_THROW_EXCEPTION( pq_all_schemes_disabled,
+         "Cannot disable the approved ML-DSA-87 PQ signature scheme (tag 0)" );
+   }
+   if( (final_disabled & current_disabled) != current_disabled )
+   {
+      FC_THROW_EXCEPTION( fc::exception,
+         "disabled_pq_schemes is monotonic; previously disabled schemes cannot be re-enabled" );
+   }
+
+   // BSIP-148 Invariant 4: before disabling a PQ scheme, verify no active
+   // account has an authority whose only PQ keys are of the scheme being
+   // disabled. The scan is bounded to prevent chain-halting DoS.
+   const uint32_t newly_disabled = final_disabled & ~current_disabled;
+   if( ( newly_disabled & chain_parameters::PQ_VALID_SCHEME_MASK ) != 0 )
+   {
+      const auto& account_idx = d.get_index_type< account_index >();
+      constexpr uint32_t PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS = 100000;
+      uint32_t scanned_accounts = 0;
+      for( const auto& acnt : account_idx.indices() )
       {
-         const auto& account_idx = db().get_index_type<account_index>();
-         // AR9-010: Bound the strand-funds account scan to prevent chain-halting DoS.
-         // Without a cap, a proposal disabling a PQ scheme on a chain with millions
-         // of accounts would iterate every account, blocking block production.
-         // This scan only runs when a PQ scheme is being disabled (rare governance
-         // event), so a bounded scan is acceptable: if the limit is reached, the
-         // proposal is rejected and manual review is required.
-         constexpr uint32_t PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS = 100000;
-         uint32_t scanned_accounts = 0;
-         for( const auto& acnt : account_idx.indices() )
+         if( ++scanned_accounts > PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS )
          {
-            if( ++scanned_accounts > PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS )
+            FC_THROW_EXCEPTION( fc::exception,
+               "PQ scheme disable strand-funds scan exceeded ${n} accounts; "
+               "manual review required before disabling scheme",
+               ("n", PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS) );
+         }
+         const authority* authorities[2] = { &acnt.owner, &acnt.active };
+         for( const authority* auth : authorities )
+         {
+            if( auth->pq_key_auths.value.empty() )
+               continue;
+            bool only_disabled_pq_keys = true;
+            for( const auto& ka : auth->pq_key_auths.value )
             {
-               FC_THROW_EXCEPTION( fc::exception,
-                  "PQ scheme disable strand-funds scan exceeded ${n} accounts; "
-                  "manual review required before disabling scheme",
-                  ("n", PQ_STRAND_FUNDS_SCAN_MAX_ACCOUNTS) );
+               const uint8_t tag = ka.first.which();
+               if( tag >= 32 || !( newly_disabled & (1u << tag) ) )
+               {
+                  only_disabled_pq_keys = false;
+                  break;
+               }
             }
-            // Check both owner and active authorities. GLM F13: the strand-funds
-            // scan previously only checked active, leaving owner-only PQ keys
-            // stranded when their scheme was disabled.
-            for( const auto& auth : { acnt.owner, acnt.active } )
+            if( only_disabled_pq_keys && auth->weight_threshold > 0 )
             {
-               if( auth.pq_key_auths.value.empty() )
-                  continue;
-               bool only_disabled_pq_keys = true;
-               for( const auto& ka : auth.pq_key_auths.value )
-               {
-                  uint8_t tag = ka.first.which();
-                  if( !( newly_disabled & (1u << tag) ) )
-                  {
-                     only_disabled_pq_keys = false;
-                     break;
-                  }
-               }
-               if( only_disabled_pq_keys && auth.weight_threshold > 0 )
-               {
-                  FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
-                     "Disabling PQ scheme would strand funds for account " + std::to_string(acnt.id.number) + " - all its PQ keys are of the disabled scheme" );
-               }
+               FC_THROW_EXCEPTION( pq_scheme_disable_would_strand_funds,
+                  "Disabling PQ scheme would strand funds for account " +
+                  std::to_string(acnt.id.number) +
+                  " - all its PQ keys are of the disabled scheme" );
             }
          }
       }
    }
 
-   // BTS-PQ-1 Spec 10.3 item 2: after sunset T, no parameter change may re-enable
-   // an authority satisfiable by ECDSA alone. Extending or clearing the authority
-   // deadline after sunset is the parameter path that would re-enable it.
-   {
-      const uint32_t current_deadline = current_params.get_pq_sunset_deadline();
-      const bool emergency_sunset = current_params.get_pq_emergency_sunset();
-      const bool sunset_reached = (current_deadline != 0 &&
-         db().head_block_time().sec_since_epoch() >= current_deadline) ||
-         emergency_sunset;
+   // -------------------------------------------------------------------------
+   // Migration-ladder deadlines.
+   // -------------------------------------------------------------------------
+   const uint32_t now = d.head_block_time().sec_since_epoch();
+   const uint32_t activation_anchor =
+      gpo.pq_activation_time != 0 ? gpo.pq_activation_time : now;
+   const uint32_t maintenance_interval =
+      proposed.maintenance_interval != 0 ? proposed.maintenance_interval
+                                         : current_params.maintenance_interval;
 
-      if( sunset_reached &&
-          o.new_parameters.extensions.value.pq_authority_deadline.valid() )
+   const uint32_t current_deadline = current_params.get_pq_authority_deadline();
+   const bool has_deadline = proposed.extensions.value.pq_authority_deadline.valid();
+   const uint32_t proposed_deadline = has_deadline
+      ? *proposed.extensions.value.pq_authority_deadline
+      : current_deadline;
+
+   // Emergency sunset requires an explicit, nonzero, bounded deadline in the
+   // proposal that sets the latch.
+   const bool setting_emergency = !current_emergency && proposed_emergency;
+   if( setting_emergency )
+   {
+      if( !has_deadline || proposed_deadline == 0 )
       {
-         const uint32_t proposed_deadline =
-            *o.new_parameters.extensions.value.pq_authority_deadline;
-         if( proposed_deadline == 0 || proposed_deadline > current_deadline )
-            FC_THROW_EXCEPTION( pq_ecdsa_reenable_prohibited,
-               "Cannot extend or clear the PQ authority deadline after sunset; "
-               "ECDSA-only authorities must not be re-enabled" );
-      }
-      // BLOCKER-2: omission check - pq_authority_deadline already set, proposal omits it
-      else if( current_params.get_pq_authority_deadline() != 0 &&
-               !o.new_parameters.extensions.value.pq_authority_deadline.valid() )
-      {
-         FC_THROW_EXCEPTION( pq_ecdsa_reenable_prohibited,
-            "PQ authority deadline is set; omission in proposal would clear it. "
-            "Explicitly set pq_authority_deadline to preserve it." );
+         FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
+            "PQ emergency sunset requires an explicit pq_authority_deadline > 0" );
       }
    }
 
-   // BTS-PQ-1: Emergency sunset must carry a deadline. Setting
-   // pq_emergency_sunset=true without a pq_authority_deadline leaves the
-   // effective deadline at 0; db_block.cpp's sunset_reached never becomes
-   // true and legacy-only signatures remain accepted forever (infinite
-   // grace). Require a deadline (> 0) either in this proposal or already
-   // recorded in current parameters.
-   if( o.new_parameters.extensions.value.pq_emergency_sunset.valid() &&
-       *o.new_parameters.extensions.value.pq_emergency_sunset )
+   const bool final_emergency = current_emergency || proposed_emergency;
+   const bool sunset_reached = current_deadline != 0 && now >= current_deadline;
+
+   // After sunset or under an active emergency sunset, deadline can never be
+   // cleared or extended.
+   if( (final_emergency || sunset_reached) && has_deadline )
    {
-      uint32_t effective_deadline = 0;
-      if( o.new_parameters.extensions.value.pq_authority_deadline.valid() )
-         effective_deadline = *o.new_parameters.extensions.value.pq_authority_deadline;
-      else
-         effective_deadline = current_params.get_pq_authority_deadline();
-      if( effective_deadline == 0 )
-         FC_THROW_EXCEPTION( pq_emergency_sunset_latch,
-            "PQ emergency sunset requires pq_authority_deadline > 0; "
-            "without a deadline, sunset_reached never becomes true and "
-            "legacy-only signatures remain accepted indefinitely" );
+      if( proposed_deadline == 0 ||
+          (current_deadline != 0 && proposed_deadline > current_deadline) )
+      {
+         FC_THROW_EXCEPTION( pq_ecdsa_reenable_prohibited,
+            "Cannot extend or clear the PQ authority deadline after sunset or "
+            "under emergency sunset; ECDSA-only authorities must not be re-enabled" );
+      }
+   }
+
+   if( setting_emergency )
+   {
+      if( proposed_deadline <= now )
+      {
+         FC_THROW_EXCEPTION( fc::exception,
+            "pq_authority_deadline must be in the future when setting emergency sunset" );
+      }
+      // Emergency sunset compresses the sunset to at most the next maintenance
+      // interval. An unbounded deadline would defeat the emergency path.
+      if( proposed_deadline > now + maintenance_interval )
+      {
+         FC_THROW_EXCEPTION( fc::exception,
+            "pq_authority_deadline under emergency sunset must be bounded by the next maintenance interval" );
+      }
+   }
+   else if( has_deadline && proposed_deadline != current_deadline )
+   {
+      if( proposed_deadline != 0 )
+      {
+         if( proposed_deadline <= now )
+         {
+            FC_THROW_EXCEPTION( fc::exception,
+               "pq_authority_deadline must be in the future" );
+         }
+         if( final_emergency )
+         {
+            // Shortening an active emergency deadline is allowed; it remains
+            // bounded by the original emergency deadline.
+         }
+         else
+         {
+            // Normal sunset deadline must be no earlier than PQ activation + 2 years.
+            const uint32_t minimum_deadline =
+               activation_anchor + PQ_AUTHORITY_DEADLINE_MIN_DELAY;
+            if( proposed_deadline < minimum_deadline )
+            {
+               FC_THROW_EXCEPTION( fc::exception,
+                  "pq_authority_deadline must be no earlier than PQ activation plus two years" );
+            }
+         }
+      }
+   }
+
+   const uint32_t current_witness_deadline = current_params.get_pq_witness_deadline();
+   if( proposed.extensions.value.pq_witness_deadline.valid() )
+   {
+      const uint32_t proposed_witness_deadline =
+         *proposed.extensions.value.pq_witness_deadline;
+      if( proposed_witness_deadline == 0 )
+      {
+         FC_THROW_EXCEPTION( fc::exception,
+            "pq_witness_deadline must be nonzero when present" );
+      }
+      if( proposed_witness_deadline != current_witness_deadline )
+      {
+         if( proposed_witness_deadline <= now )
+         {
+            FC_THROW_EXCEPTION( fc::exception,
+               "pq_witness_deadline must be in the future" );
+         }
+         const uint32_t minimum_witness_deadline =
+            activation_anchor + PQ_WITNESS_DEADLINE_MIN_DELAY;
+         if( proposed_witness_deadline < minimum_witness_deadline )
+         {
+            FC_THROW_EXCEPTION( fc::exception,
+               "pq_witness_deadline must be no earlier than PQ activation plus six months" );
+         }
+      }
+   }
+
+   // -------------------------------------------------------------------------
+   // Protected-profile exit-window floor. While the protected profile is
+   // active the confidential exit window cannot be lowered.
+   // -------------------------------------------------------------------------
+   const bool final_protected = current_protected || proposed_protected;
+   if( final_protected && proposed.extensions.value.pq_exit_window_seconds.valid() )
+   {
+      const uint32_t current_exit_window = current_params.get_pq_exit_window_seconds();
+      if( *proposed.extensions.value.pq_exit_window_seconds < current_exit_window )
+      {
+         FC_THROW_EXCEPTION( fc::exception,
+            "pq_exit_window_seconds cannot be lowered while the protected profile is active" );
+      }
    }
 
    return void_result();
@@ -253,52 +377,80 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
 void_result committee_member_update_global_parameters_evaluator::do_apply(
         const committee_member_update_global_parameters_operation& o)
 { try {
-   // R2-HF-02: Reject proposals attempting to set pq_activation_block_num.
-   // The activation height is set by the chain itself at promotion time and is immutable.
-   if( o.new_parameters.extensions.value.pq_activation_block_num.valid() )
-   {
-      FC_THROW_EXCEPTION( fc::exception,
-         "pq_activation_block_num cannot be set by committee proposal; it is set by the chain at PQ promotion" );
-   }
-
    database& d = db();
-   d.modify(d.get_global_properties(), [&o,&d](global_property_object& p) {
-      // The activation height is a one-way latch recorded at promotion. A later
-      // parameter proposal carries a fresh chain_parameters value that does not
-      // include it, so copy the recorded height forward or a post-activation
-      // proposal would reset it to zero and reclassify current blocks as
-      // legacy.
-      chain_parameters updated = o.new_parameters;
-      if( updated.get_pq_activation_block_num() == 0 )
-         updated.extensions.value.pq_activation_block_num =
-            p.parameters.extensions.value.pq_activation_block_num;
+   const chain_parameters current = effective_parameters(d.get_global_properties());
+   const uint32_t now = d.head_block_time().sec_since_epoch();
 
-      // When PQ serialization is being activated for the first time via
-      // governance, record the activation block height so that
-      // serialization_format_for_block() can correctly serve historical
-      // blocks in their original format. Without this, blocks produced
-      // between governance activation and the maintenance stamp would be
-      // served in the wrong wire format.
-      if( !p.parameters.get_pq_serialization_active() &&
-          updated.extensions.value.pq_serialization_active.valid() &&
-          *updated.extensions.value.pq_serialization_active )
+   const uint32_t current_activation_block = current.get_pq_activation_block_num();
+   const uint32_t current_confidential_time = current.get_pq_confidential_disabled_time();
+   const uint32_t current_disabled = current.get_disabled_pq_schemes();
+
+   d.modify(d.get_global_properties(), [&]( global_property_object& p )
+   {
+      chain_parameters updated = o.new_parameters;
+
+      // Omitted PQ fields carry forward from the effective current state so a
+      // replacement proposal cannot silently clear a safeguard.
+      carry_field_if_omitted( updated.extensions.value.pq_serialization_active,
+                              current.extensions.value.pq_serialization_active );
+      carry_field_if_omitted( updated.extensions.value.pq_emergency_sunset,
+                              current.extensions.value.pq_emergency_sunset );
+      carry_field_if_omitted( updated.extensions.value.disabled_pq_schemes,
+                              current.extensions.value.disabled_pq_schemes );
+      carry_field_if_omitted( updated.extensions.value.pq_authority_deadline,
+                              current.extensions.value.pq_authority_deadline );
+      carry_field_if_omitted( updated.extensions.value.pq_witness_deadline,
+                              current.extensions.value.pq_witness_deadline );
+      carry_field_if_omitted( updated.extensions.value.pq_protected_profile_active,
+                              current.extensions.value.pq_protected_profile_active );
+      carry_field_if_omitted( updated.extensions.value.pq_migration_percent,
+                              current.extensions.value.pq_migration_percent );
+      carry_field_if_omitted( updated.extensions.value.pq_exit_window_seconds,
+                              current.extensions.value.pq_exit_window_seconds );
+      carry_field_if_omitted( updated.extensions.value.pq_activation_block_num,
+                              current.extensions.value.pq_activation_block_num );
+      carry_field_if_omitted( updated.extensions.value.pq_confidential_disabled_time,
+                              current.extensions.value.pq_confidential_disabled_time );
+
+      // Latches are one-way regardless of proposal content.
+      if( current.get_pq_serialization_active() )
+         updated.extensions.value.pq_serialization_active = true;
+      if( current.get_pq_emergency_sunset() )
+         updated.extensions.value.pq_emergency_sunset = true;
+      if( current.get_pq_protected_profile_active() )
+         updated.extensions.value.pq_protected_profile_active = true;
+
+      // Scheme mask is monotonic and cumulative.
+      const uint32_t proposed_disabled =
+         updated.extensions.value.disabled_pq_schemes.valid()
+            ? *updated.extensions.value.disabled_pq_schemes
+            : current_disabled;
+      const uint32_t merged_disabled = proposed_disabled | current_disabled;
+      if( merged_disabled != 0 ||
+          current.extensions.value.disabled_pq_schemes.valid() ||
+          updated.extensions.value.disabled_pq_schemes.valid() )
       {
-         updated.extensions.value.pq_activation_block_num = d.head_block_num() + 1;
+         updated.extensions.value.disabled_pq_schemes = merged_disabled;
       }
 
-      // R4-PM-07: Record the chain time when disable_confidential is first voted in.
-      // The BSIP-141 exit window is computed from this recorded vote time (+ pq_exit_window_seconds),
-      // not from the compile-time hardfork constant.
-      const uint32_t current_disabled = p.parameters.get_disabled_pq_schemes();
-      uint32_t proposed_disabled = 0;
-      if( updated.extensions.value.disabled_pq_schemes.valid() )
-         proposed_disabled = *updated.extensions.value.disabled_pq_schemes;
-      const uint32_t disable_confidential_bit = 0x40u;
-      const bool newly_disabled = (proposed_disabled & disable_confidential_bit) &&
-                                  !(current_disabled & disable_confidential_bit);
-      if( newly_disabled && !updated.extensions.value.pq_confidential_disabled_time.valid() )
+      // Recorded activation height is immutable.
+      if( current_activation_block != 0 )
+         updated.extensions.value.pq_activation_block_num = current_activation_block;
+
+      // The confidential-disabled vote timestamp is one-way and chain-stamped.
+      if( current_confidential_time != 0 )
+      {
          updated.extensions.value.pq_confidential_disabled_time =
-            d.head_block_time().sec_since_epoch();
+            current_confidential_time;
+      }
+      else
+      {
+         const bool newly_disabled =
+            (merged_disabled & chain_parameters::PQ_DISABLE_CONFIDENTIAL_BIT) &&
+            !(current_disabled & chain_parameters::PQ_DISABLE_CONFIDENTIAL_BIT);
+         if( newly_disabled )
+            updated.extensions.value.pq_confidential_disabled_time = now;
+      }
 
       p.pending_parameters = updated;
    });

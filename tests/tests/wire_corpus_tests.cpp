@@ -579,22 +579,27 @@ BOOST_AUTO_TEST_CASE( pq_authority_deadline_defaults_to_disabled )
 
 BOOST_AUTO_TEST_CASE( pq_authority_deadline_getter_and_validation )
 {
-   // chain_parameters::validate() enforces activation + 2 years. Deriving both
-   // values from HARDFORK_BTS_PQ_1_TIME keeps the test correct when the
-   // activation constant moves.
-   const uint32_t floor =
+   const uint32_t deadline =
       HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 2u * 365u * 86400u;
 
    graphene::protocol::chain_parameters params;
-   // A deadline at or after activation + 2 years is valid
-   params.extensions.value.pq_authority_deadline = floor + 1000u;
-   BOOST_CHECK_EQUAL( params.get_pq_authority_deadline(), floor + 1000u );
+   params.extensions.value.pq_authority_deadline = deadline;
+   BOOST_CHECK_EQUAL( params.get_pq_authority_deadline(), deadline );
    params.validate();
 
-   // A deadline before activation + 2 years is rejected
-   graphene::protocol::chain_parameters bad;
-   bad.extensions.value.pq_authority_deadline = floor - 1000u;
-   BOOST_CHECK_THROW( bad.validate(), fc::exception );
+   // Local schema validation accepts any nonzero deadline. The activation-
+   // relative floor is enforced by the committee evaluator against recorded
+   // chain state.
+   params.extensions.value.pq_authority_deadline = 1;
+   params.validate();
+
+   // Zero means unset when emergency sunset is not active.
+   params.extensions.value.pq_authority_deadline = 0;
+   params.validate();
+
+   // Explicit zero is rejected when emergency sunset is set.
+   params.extensions.value.pq_emergency_sunset = true;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -620,20 +625,18 @@ BOOST_AUTO_TEST_CASE( pq_witness_deadline_defaults_to_disabled )
 
 BOOST_AUTO_TEST_CASE( pq_witness_deadline_getter_and_validation )
 {
-   // chain_parameters::validate() enforces activation + 6 months (182 days).
-   const uint32_t floor =
+   const uint32_t deadline =
       HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 182u * 86400u;
 
    graphene::protocol::chain_parameters params;
-   // A deadline at or after activation + 6 months is valid
-   params.extensions.value.pq_witness_deadline = floor + 1000u;
-   BOOST_CHECK_EQUAL( params.get_pq_witness_deadline(), floor + 1000u );
+   params.extensions.value.pq_witness_deadline = deadline;
+   BOOST_CHECK_EQUAL( params.get_pq_witness_deadline(), deadline );
    params.validate();
 
-   // A deadline before activation + 6 months is rejected
-   graphene::protocol::chain_parameters bad;
-   bad.extensions.value.pq_witness_deadline = floor - 1000u;
-   BOOST_CHECK_THROW( bad.validate(), fc::exception );
+   // Explicit zero is never a valid witness deadline; the activation-relative
+   // floor is enforced by the committee evaluator against recorded state.
+   params.extensions.value.pq_witness_deadline = 0;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
 }
 
 //------------------------------------------------------------------------------
@@ -728,6 +731,8 @@ BOOST_AUTO_TEST_CASE( fork3_pq_emergency_sunset_can_be_enabled )
 {
    graphene::protocol::chain_parameters params;
    params.extensions.value.pq_emergency_sunset = true;
+   params.extensions.value.pq_authority_deadline =
+      HARDFORK_BTS_PQ_1_TIME.sec_since_epoch() + 2u * 365u * 86400u;
    BOOST_CHECK_EQUAL( params.get_pq_emergency_sunset(), true );
    params.validate();
 }
@@ -745,15 +750,28 @@ BOOST_AUTO_TEST_CASE( fork3_disabled_pq_schemes_cannot_disable_all )
 BOOST_AUTO_TEST_CASE( fork3_disabled_pq_schemes_can_disable_some )
 {
    graphene::protocol::chain_parameters params;
-   // Disable only ML-DSA-87 (tag 0)
-   params.extensions.value.disabled_pq_schemes = 0x01;
-   BOOST_CHECK_EQUAL( params.get_disabled_pq_schemes(), 0x01u );
-   params.validate();
 
-   // Disable SLH-DSA (tag 2)
+   // Disabling the approved ML-DSA-87 scheme (tag 0) is rejected.
+   params.extensions.value.disabled_pq_schemes = 0x01;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
+
+   // Disable SLH-DSA (tag 2, reserved in this fork).
    params.extensions.value.disabled_pq_schemes = 0x04;
    BOOST_CHECK_EQUAL( params.get_disabled_pq_schemes(), 0x04u );
    params.validate();
+
+   // Disable ML-DSA-65 (tag 1, reserved in this fork).
+   params.extensions.value.disabled_pq_schemes = 0x02;
+   BOOST_CHECK_EQUAL( params.get_disabled_pq_schemes(), 0x02u );
+   params.validate();
+
+   // The confidential-feature bit is a separate valid bit.
+   params.extensions.value.disabled_pq_schemes = 0x40;
+   params.validate();
+
+   // Unknown mask bits are rejected.
+   params.extensions.value.disabled_pq_schemes = 0x80;
+   BOOST_CHECK_THROW( params.validate(), fc::exception );
 }
 
 //------------------------------------------------------------------------------

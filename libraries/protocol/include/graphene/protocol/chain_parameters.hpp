@@ -45,6 +45,14 @@ namespace graphene { namespace protocol {
 
    struct chain_parameters
    {
+      /// PQ scheme-mask bits. The value-bearing approved set is ML-DSA-87 only.
+      static constexpr uint32_t PQ_SCHEME_BIT_ML_DSA_87       = 1u << 0;
+      static constexpr uint32_t PQ_APPROVED_SCHEME_MASK       = PQ_SCHEME_BIT_ML_DSA_87;
+      static constexpr uint32_t PQ_VALID_SCHEME_MASK          = 0x0Fu; // tags 0..3
+      static constexpr uint32_t PQ_DISABLE_CONFIDENTIAL_BIT   = 0x40u;
+      static constexpr uint32_t PQ_VALID_DISABLED_MASK        =
+         PQ_VALID_SCHEME_MASK | PQ_DISABLE_CONFIDENTIAL_BIT;
+
       /** using a shared_ptr breaks the circular dependency created between operations and the fee schedule */
       std::shared_ptr<const fee_schedule> current_fees;                  ///< current schedule of fees
       const fee_schedule& get_current_fees() const { FC_ASSERT(current_fees); return *current_fees; }
@@ -154,9 +162,9 @@ namespace graphene { namespace protocol {
       /// otherwise return 0 (deadline disabled)
       uint32_t get_pq_authority_deadline() const;
 
-      /// Returns the effective PQ sunset deadline, accounting for emergency sunset.
-      /// When pq_emergency_sunset is active, returns 1 (effectively immediate sunset).
-      /// Otherwise returns pq_authority_deadline (or 0 if not set).
+      /// Returns the configured PQ sunset deadline (or 0 if not set).
+      /// Emergency sunset requires an explicit pq_authority_deadline; no moving
+      /// fallback deadline is synthesized here.
       uint32_t get_pq_sunset_deadline() const;
 
       /// If @c pq_witness_deadline in @ref extensions is valid, return its value,

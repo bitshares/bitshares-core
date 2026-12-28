@@ -5,16 +5,6 @@
 
 namespace graphene { namespace protocol {
 
-namespace {
-   // PQ activation = HARDFORK_BTS_PQ_1_TIME (Jan 1 2031, 1924992000).
-   // Must match CORE_PQ_1.hf definition of HARDFORK_BTS_PQ_1_TIME.
-   // Spec section 4.11: the authority deadline D must be no earlier than
-   // activation plus two years; witnesses deschedule at activation plus six months.
-   static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
-   static constexpr uint32_t PQ_AUTHORITY_DEADLINE_MIN_SEC = PQ_HARDFORK_BTS_PQ_1_TIME_SEC + 2u * 365u * 86400u; // activation + 2 years
-   static constexpr uint32_t PQ_WITNESS_DEADLINE_MIN_SEC   = PQ_HARDFORK_BTS_PQ_1_TIME_SEC + 182u * 86400u;        // activation + ~6 months
-}
-
    chain_parameters::chain_parameters() {
        current_fees = std::make_shared<fee_schedule>();
    }
@@ -131,28 +121,27 @@ namespace {
       }
       if( extensions.value.disabled_pq_schemes.valid() )
       {
-         // Cannot disable all PQ schemes - at least one must remain enabled
-         uint32_t disabled = *extensions.value.disabled_pq_schemes;
-         uint32_t all_pq_schemes = 0x0F; // tags 0-3
-         if( (disabled & all_pq_schemes) == all_pq_schemes )
-            FC_THROW_EXCEPTION( fc::exception, "Cannot disable all PQ signature schemes - at least one must remain enabled" );
+         const uint32_t disabled = *extensions.value.disabled_pq_schemes;
+         FC_ASSERT( (disabled & ~PQ_VALID_DISABLED_MASK) == 0,
+                    "disabled_pq_schemes contains unknown bits" );
+         FC_ASSERT( (disabled & PQ_APPROVED_SCHEME_MASK) == 0,
+                    "Cannot disable the approved ML-DSA-87 PQ signature scheme (tag 0)" );
       }
       if( extensions.value.pq_authority_deadline.valid() )
       {
-         // Spec 4.11: the migration-ladder deadline must be no earlier than
-         // PQ activation plus two years. A value of 0 means "not set" and is valid.
-         uint32_t deadline = *extensions.value.pq_authority_deadline;
-         if( deadline != 0 && deadline < PQ_AUTHORITY_DEADLINE_MIN_SEC )
-            FC_THROW_EXCEPTION( fc::exception,
-                                "pq_authority_deadline must be no earlier than PQ activation plus two years" );
+         // Zero means unset. An explicit zero is rejected when it accompanies
+         // emergency sunset; absence is rejected by the committee evaluator.
+         FC_ASSERT( *extensions.value.pq_authority_deadline != 0 ||
+                    !extensions.value.pq_emergency_sunset.valid() ||
+                    !*extensions.value.pq_emergency_sunset,
+                    "pq_emergency_sunset requires a nonzero pq_authority_deadline" );
       }
       if( extensions.value.pq_witness_deadline.valid() )
       {
-         // Spec 4.11: witnesses deschedule at PQ activation plus six months.
-         uint32_t deadline = *extensions.value.pq_witness_deadline;
-         if( deadline < PQ_WITNESS_DEADLINE_MIN_SEC )
-            FC_THROW_EXCEPTION( fc::exception,
-                                "pq_witness_deadline must be no earlier than PQ activation plus six months" );
+         // Activation-relative minimum is enforced with recorded chain state in
+         // the committee evaluator. An explicit zero is not a valid deadline.
+         FC_ASSERT( *extensions.value.pq_witness_deadline != 0,
+                    "pq_witness_deadline must be nonzero when present" );
       }
 
       // GLM F5: bounds on PQ parameters
@@ -268,12 +257,8 @@ uint32_t chain_parameters::get_maximum_signature_count() const
 
    uint32_t chain_parameters::get_pq_sunset_deadline() const
    {
-      // When emergency sunset is active but no explicit deadline is set,
-      // return 0 (not configured). The sunset guard in db_block.cpp handles
-      // the emergency sunset case by using head_block_time + maintenance
-      // interval as the effective deadline, giving accounts a grace period
-      // to migrate to PQ keys instead of an immediate cut-off.
-      // R3-CA-04: do not return 1 (immediate cut-off).
+      // Emergency sunset requires an explicit pq_authority_deadline. Returning
+      // it here avoids a moving head_block_time fallback that never expires.
       return get_pq_authority_deadline();
    }
 
