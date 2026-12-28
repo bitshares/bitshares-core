@@ -264,3 +264,66 @@ BOOST_AUTO_TEST_CASE( wrong_size_rejected )
       store.add( pq_signature_type( 0, key_ref, exact_sig ) ) );
    BOOST_CHECK_EQUAL( store.size(), 1u );
 }
+
+// pq_signature_shuffle_order_independent: PQ signature verification outcome
+// must be order-independent on the pq_signatures array. Two stores fed the
+// same signatures in different orders must reach identical size, byte total,
+// and key_ref membership; a duplicate key_ref must be rejected regardless of
+// insertion order (dedup is order-independent) (EVID-7).
+BOOST_AUTO_TEST_CASE( pq_signature_shuffle_order_independent )
+{
+   const std::size_t sig_size = fc::ML_DSA_87_SIGNATURE_SIZE;  // 4627
+
+   // Distinct key_refs.
+   fc::sha256 key_ref_a = fc::sha256::hash( "shuffle-key-a" );
+   fc::sha256 key_ref_b = fc::sha256::hash( "shuffle-key-b" );
+   fc::sha256 key_ref_c = fc::sha256::hash( "shuffle-key-c" );
+
+   // Distinct ML-DSA-87-sized signature payloads.
+   std::vector<char> sig_a( sig_size, 0xa1 );
+   std::vector<char> sig_b( sig_size, 0xb2 );
+   std::vector<char> sig_c( sig_size, 0xc3 );
+
+   pq_signature_type s_a( 0, key_ref_a, sig_a );
+   pq_signature_type s_b( 0, key_ref_b, sig_b );
+   pq_signature_type s_c( 0, key_ref_c, sig_c );
+
+   // Two identical sets, different insertion orders.
+   pq_signature_store store_in_order;
+   store_in_order.add( s_a );
+   store_in_order.add( s_b );
+   store_in_order.add( s_c );
+
+   pq_signature_store store_shuffled;
+   store_shuffled.add( s_c );
+   store_shuffled.add( s_a );
+   store_shuffled.add( s_b );
+
+   // Same count and same byte total regardless of order.
+   BOOST_CHECK_EQUAL( store_in_order.size(), store_shuffled.size() );
+   BOOST_CHECK_EQUAL( store_in_order.size(), 3u );
+   BOOST_CHECK_EQUAL( store_in_order.total_bytes(), store_shuffled.total_bytes() );
+   BOOST_CHECK_EQUAL( store_in_order.total_bytes(),
+                      3u * ( 1u + 32u + sig_size ) );
+
+   // Same key_ref membership (std::set comparison is order-independent).
+   BOOST_CHECK( store_in_order.key_refs() == store_shuffled.key_refs() );
+
+   BOOST_CHECK( store_in_order.has_key_ref( key_ref_a ) );
+   BOOST_CHECK( store_in_order.has_key_ref( key_ref_b ) );
+   BOOST_CHECK( store_in_order.has_key_ref( key_ref_c ) );
+
+   // Negative: reordering must not change acceptance outcome. A duplicate
+   // key_ref is rejected in both orders (dedup is order-independent).
+   BOOST_CHECK_THROW(
+      store_in_order.add( pq_signature_type( 0, key_ref_a, sig_a ) ),
+      pq_duplicate_key_reference );
+   BOOST_CHECK_THROW(
+      store_shuffled.add( pq_signature_type( 0, key_ref_a, sig_a ) ),
+      pq_duplicate_key_reference );
+
+   // Stores still identical after the rejected duplicate (no mutation).
+   BOOST_CHECK_EQUAL( store_in_order.size(), store_shuffled.size() );
+   BOOST_CHECK_EQUAL( store_in_order.total_bytes(), store_shuffled.total_bytes() );
+   BOOST_CHECK( store_in_order.key_refs() == store_shuffled.key_refs() );
+}
