@@ -116,15 +116,14 @@ optional<signed_block> database::fetch_block_for_serving( const block_id_type& i
 bool database::is_pq_serialization_active()const
 {
    // BTS-PQ-1: Two-phase activation.
-   // PQ serialization is active when: the governance latch is set, emergency
-   // sunset is active, or the hard fork time has passed. Governance cannot set
-   // the latch before the floor (enforced in committee_member_evaluator), but
-   // once the floor passes, serialization is active regardless of the latch.
+   // PQ serialization is active when: the governance latch (pq_serialization_active)
+   // is set, or emergency sunset (pq_emergency_sunset) is active.
+   // The compile-time HARDFORK_BTS_PQ_1_TIME value is a release floor and
+   // devnet override — it is NOT an automatic activation path. Per F1, activation
+   // requires an on-chain vote; the time floor never autoactivates serialization.
    if( get_global_properties().parameters.get_pq_emergency_sunset() )
       return true;
    if( get_global_properties().parameters.get_pq_serialization_active() )
-      return true;
-   if( HARDFORK_BTS_PQ_1_PASSED( head_block_time() ) )
       return true;
    return false;
 }
