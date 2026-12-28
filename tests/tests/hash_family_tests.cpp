@@ -13,6 +13,8 @@ inline bool vectors_equal( const std::vector<char>& a, const std::vector<char>& 
    return std::equal( a.begin(), a.end(), b.begin() );
 }
 
+BOOST_AUTO_TEST_SUITE( hash_family_tests )
+
 BOOST_AUTO_TEST_CASE( recovery_commitment_uses_two_families )
 {
    std::vector<char> data = { 't', 'e', 's', 't', '-', 'd', 'a', 't', 'a' };
@@ -57,3 +59,5 @@ BOOST_AUTO_TEST_CASE( slhdsa_sha2_pairing_uses_sha3_commitments )
    std::vector<char> second_half( commitment.begin() + 32, commitment.end() );
    BOOST_CHECK( !vectors_equal( first_half, second_half ) );
 }
+
+BOOST_AUTO_TEST_SUITE_END()
