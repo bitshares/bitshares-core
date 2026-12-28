@@ -1340,4 +1340,50 @@ BOOST_AUTO_TEST_CASE( legacy_peer_refused_when_required )
 
 } FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
 
+/****
+ * Downgrade attack: a PQ-required initiator must refuse a legacy responder
+ * (connection_accepted with no PQ fields) instead of silently completing a
+ * classical-only session. This is the initiator-side counterpart of
+ * legacy_peer_refused_when_required (which covers the responder side).
+ */
+BOOST_AUTO_TEST_CASE( pq_required_initiator_refuses_legacy_responder )
+{ try {
+   fc::temp_directory node1_dir( graphene::utilities::temp_directory_path() );
+   test_node node1( "Node1", node1_dir.path() );
+   // Enable pq_required on the initiator.
+   node1.set_pq_required( true );
+   fake_network_connect_guard guard1( node1 );
+
+   // The peer models the connection we initiated: we sent hello and are
+   // awaiting connection_accepted, so our_state == just_connected.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer2
+         = node1.create_test_peer( "127.0.0.1:5678" );
+   std::shared_ptr<test_peer> peer2_ptr = peer2.second;
+   peer2_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer2_ptr->direction = graphene::net::peer_connection_direction::outbound;
+   peer2_ptr->our_state = graphene::net::peer_connection::our_connection_state::just_connected;
+
+   // Legacy responder: connection_accepted with no PQ fields at all.
+   graphene::net::connection_accepted_message legacy_accepted;
+
+   node1.on_message( peer2_ptr, legacy_accepted );
+
+   // The initiator must refuse the legacy responder (no silent downgrade).
+   // We may get connection_rejected (+ closing_connection).
+   BOOST_REQUIRE_GE( peer2_ptr->messages_received.size(), 1U );
+   bool refused = false;
+   for( size_t i = 0; i < peer2_ptr->messages_received.size(); ++i )
+   {
+      if( peer2_ptr->messages_received[i].msg_type.value() == graphene::net::connection_rejected_message_type )
+      {
+         refused = true;
+         auto r = peer2_ptr->messages_received[i].as<graphene::net::connection_rejected_message>();
+         ilog( "DEBUG: rejection reason = ${reason}", ("reason", r.reason_string) );
+         BOOST_CHECK( r.reason_string.find( "pq_required" ) != std::string::npos );
+      }
+   }
+   BOOST_CHECK_MESSAGE( refused, "PQ-required initiator accepted a legacy responder (silent downgrade)" );
+
+} FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
+
 BOOST_AUTO_TEST_SUITE_END()
