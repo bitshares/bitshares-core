@@ -2984,17 +2984,10 @@ bool database_api_impl::verify_account_authority( const string& account_name_or_
 bool database_api_impl::verify_account_authority_pq( const string& account_name_or_id,
                                                      const flat_set<protocol::pq_public_key_type>& signers )const
 {
-   // Create a dummy transfer operation from the account
-   transfer_operation op;
-   op.from = get_account_from_string(account_name_or_id)->get_id();
-   std::vector<operation> ops;
-   ops.emplace_back(op);
-
-   // Build a PQ signature store from the provided signers
-   // Note: This is a verification-only check - we can't verify actual signatures
-   // without a signed transaction, but we can check if the provided keys have
-   // sufficient weight in the authority.
-   // For full signature verification, use verify_authority() on a signed transaction.
+   // Verify that the provided PQ public keys have sufficient weight in the
+   // account's active or owner authority. This checks PQ key weights only;
+   // for full cryptographic signature verification, use verify_authority()
+   // on a signed transaction.
 
    const auto* acnt = get_account_from_string(account_name_or_id);
    const authority* auth = &acnt->active;
