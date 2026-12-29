@@ -35,32 +35,28 @@
 #include <array>
 #include <cstring>
 
+#include <graphene/protocol/config.hpp>
+
 namespace graphene { namespace wallet { namespace detail {
 
-// Parse a PQ private key from WIF-like format ("PQ-WIF:" + base58(32-byte seed)
-// or native fc::variant format). Duplicated from wallet_sign.cpp because
-// parse_pq_private_key_string() is file-static there.
-static fc::mldsa87_private_key wallet_parse_pq_private_key_string( const std::string& stored )
-{
-   if( stored.rfind( fc::PQ_WIF_PREFIX, 0 ) == 0 )
+   // Parse a PQ private key from WIF-like format ("PQ-WIF:" + base58(32-byte seed)
+   // or native fc::variant format). Duplicated from wallet_sign.cpp because
+   // parse_pq_private_key_string() is file-static there.
+   static fc::mldsa87_private_key wallet_parse_pq_private_key_string( const std::string& stored )
    {
-      std::vector<char> seed_bytes = fc::from_base58( stored.substr( strlen( fc::PQ_WIF_PREFIX ) ) );
-      FC_ASSERT( seed_bytes.size() == 32, "PQ-WIF seed must be 32 bytes, got ${n}",
-                 ("n", seed_bytes.size()) );
-      std::array<unsigned char, 32> seed_arr{};
-      std::memcpy( seed_arr.data(), seed_bytes.data(), 32 );
-      return fc::mldsa87_private_key::from_seed( seed_arr );
+      if( stored.rfind( fc::PQ_WIF_PREFIX, 0 ) == 0 )
+      {
+         std::vector<char> seed_bytes = fc::from_base58( stored.substr( strlen( fc::PQ_WIF_PREFIX ) ) );
+         FC_ASSERT( seed_bytes.size() == 32, "PQ-WIF seed must be 32 bytes, got ${n}",
+                    ("n", seed_bytes.size()) );
+         std::array<unsigned char, 32> seed_arr{};
+         std::memcpy( seed_arr.data(), seed_bytes.data(), 32 );
+         return fc::mldsa87_private_key::from_seed( seed_arr );
+      }
+
+      fc::variant v( stored );
+      return v.as<fc::mldsa87_private_key>( 1 );
    }
-
-   fc::variant v( stored );
-   return v.as<fc::mldsa87_private_key>( 1 );
-}
-
-/****
- * Wallet API methods to handle accounts
- */
-
-namespace graphene { namespace wallet { namespace detail {
 
    signed_transaction wallet_api_impl::register_account(string name, public_key_type owner,
          public_key_type active, string  registrar_account, string  referrer_account,
