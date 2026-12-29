@@ -31,6 +31,8 @@
 #include <graphene/wallet/wallet_structs.hpp>
 #include <graphene/wallet/reflect_util.hpp>
 
+#include <graphene/protocol/pq_key.hpp>
+
 namespace graphene { namespace wallet { 
 
 class wallet_api;
@@ -405,6 +407,15 @@ public:
 
    signed_transaction transfer(string from, string to, string amount,
          string asset_symbol, string memo, bool broadcast = false);
+
+   signed_transaction transfer_to_key(string from, string bts1addr, string amount,
+         string asset_symbol, string memo, bool broadcast = false);
+
+   signed_transaction claim_key_balances(string deposit_account, string key_wif,
+         bool broadcast = false);
+
+   signed_transaction create_key_account(string name, string key,
+         string fee_paying_account, bool broadcast = false);
 
    signed_transaction issue_asset(string to_account, string amount, string symbol,
          string memo, bool broadcast = false);

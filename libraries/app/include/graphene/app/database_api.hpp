@@ -34,6 +34,7 @@
 #include <graphene/chain/committee_member_object.hpp>
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
+#include <graphene/chain/key_balance_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
 #include <graphene/chain/pq_authority_classification.hpp>
 #include <graphene/chain/registry_object.hpp>
@@ -282,6 +283,26 @@ class database_api
        * @return Whether a public key is known
        */
       bool is_public_key_registered(string public_key) const;
+
+      /**
+       * @brief Get all key_balance_objects owned by the given PQ key hash.
+       * @param key_hash the 20-byte PQ key hash (BSIP-137 / BTS-KA-1 §4.1)
+       * @return list of key_balance_objects for this key hash (all assets)
+       */
+      vector<key_balance_object> get_key_balances( const protocol::pq_key_hash_type& key_hash )const;
+
+      /**
+       * @brief Find the account that has the given PQ public key in its owner or active authority.
+       * @param key the raw PQ public key
+       * @return the account id, or none if no account uses this key
+       */
+      optional<account_id_type> get_key_account( const protocol::pq_public_key_type& key )const;
+
+      /**
+       * @brief List all account IDs that have a PQ key in their owner or active authority.
+       * @return list of account IDs with PQ authority
+       */
+      vector<account_id_type> list_key_accounts()const;
 
       //////////////
       // Accounts //

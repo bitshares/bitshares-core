@@ -42,6 +42,8 @@
 
 #include <cctype>
 
+using namespace graphene::chain;
+
 template class fc::api<graphene::app::database_api>;
 
 namespace graphene { namespace app {
@@ -558,6 +560,72 @@ bool database_api_impl::is_public_key_registered(string public_key) const
     bool is_known = itr != refs.account_to_key_memberships.end();
 
     return is_known;
+}
+
+vector<key_balance_object> database_api_impl::get_key_balances( const protocol::pq_key_hash_type& key_hash )const
+{
+   const auto& kbo_idx = _db.get_index_type<key_balance_index>();
+   const auto& by_owner = kbo_idx.indices().get<by_owner>();
+
+   vector<key_balance_object> result;
+   auto itr = by_owner.lower_bound( boost::make_tuple( key_hash, asset_id_type() ) );
+   while( itr != by_owner.end() && itr->owner_hash == key_hash )
+   {
+      result.push_back( *itr );
+      ++itr;
+   }
+   return result;
+}
+
+optional<account_id_type> database_api_impl::get_key_account( const protocol::pq_public_key_type& key )const
+{
+   // Look up which account has this PQ key in its owner or active authority,
+   // using the account_member_index keyed by pq_public_key_type::key_id()
+   FC_ASSERT( _app_options && _app_options->has_api_helper_indexes_plugin,
+              "api_helper_indexes plugin is not enabled on this server." );
+
+   const auto& idx = _db.get_index_type<account_index>();
+   const auto& aidx = dynamic_cast<const base_primary_index&>(idx);
+   const auto& refs = aidx.get_secondary_index<graphene::chain::account_member_index>();
+
+   fc::sha256 key_hash = key.key_id();
+   auto itr = refs.account_to_pq_key_hash_memberships.find( key_hash.str() );
+   if( itr != refs.account_to_pq_key_hash_memberships.end() && !itr->second.empty() )
+      return *itr->second.begin();
+   return optional<account_id_type>();
+}
+
+vector<account_id_type> database_api_impl::list_key_accounts()const
+{
+   FC_ASSERT( _app_options && _app_options->has_api_helper_indexes_plugin,
+              "api_helper_indexes plugin is not enabled on this server." );
+
+   const auto& idx = _db.get_index_type<account_index>();
+   const auto& aidx = dynamic_cast<const base_primary_index&>(idx);
+   const auto& refs = aidx.get_secondary_index<graphene::chain::account_member_index>();
+
+   set<account_id_type> result;
+   for( const auto& entry : refs.account_to_pq_key_hash_memberships )
+   {
+      for( const auto& acct_id : entry.second )
+         result.insert( acct_id );
+   }
+   return vector<account_id_type>( result.begin(), result.end() );
+}
+
+vector<key_balance_object> database_api::get_key_balances( const protocol::pq_key_hash_type& key_hash )const
+{
+   return my->get_key_balances( key_hash );
+}
+
+optional<account_id_type> database_api::get_key_account( const protocol::pq_public_key_type& key )const
+{
+   return my->get_key_account( key );
+}
+
+vector<account_id_type> database_api::list_key_accounts()const
+{
+   return my->list_key_accounts();
 }
 
 //////////////////////////////////////////////////////////////////////

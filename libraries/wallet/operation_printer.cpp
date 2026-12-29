@@ -411,6 +411,40 @@ std::string operation_printer::operator()(const graphene::protocol::recovery_com
    return "";
 }
 
+std::string operation_printer::operator()(const graphene::protocol::key_transfer_operation& op) const
+{
+   auto from = wallet.get_account( op.from );
+   out << "Transfer " << format_asset( op.amount )
+       << " from " << from.name
+       << " to PQ key hash " << op.to_key_hash;
+   if( op.memo )
+      out << " (PQ memo, classical fields zeroed)";
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::key_claim_operation& op) const
+{
+   auto to = wallet.get_account( op.deposit_to_account );
+   out << "Claim key balances into " << to.name
+       << " via PQ key " << op.balance_owner_key;
+   out << " (" << op.balances_to_claim.size() << " balance(s))";
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::key_account_create_operation& op) const
+{
+   out << "Create key account '" << op.name << "' bound to PQ key " << op.key;
+   if( op.fee_paying_account )
+      out << " fee paid by " << wallet.get_account(*op.fee_paying_account).name;
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
 std::string operation_result_printer::operator()(const void_result& x) const
 {
    return "";

@@ -70,6 +70,11 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       vector<flat_set<account_id_type>> get_key_references_pq( vector<protocol::pq_public_key_type> keys )const;
       bool is_public_key_registered(string public_key) const;
 
+      // Key-addressed transfers (BTS-KA-1 / Fork 3)
+      vector<key_balance_object> get_key_balances( const protocol::pq_key_hash_type& key_hash )const;
+      optional<account_id_type> get_key_account( const protocol::pq_public_key_type& key )const;
+      vector<account_id_type> list_key_accounts()const;
+
       // Accounts
       vector<optional<account_object>> get_accounts( const vector<std::string>& account_names_or_ids,
                                                      optional<bool> subscribe )const;

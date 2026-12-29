@@ -83,6 +83,52 @@ namespace graphene { namespace wallet { namespace detail {
       return sign_transaction(tx, broadcast);
    } FC_CAPTURE_AND_RETHROW( (from)(to)(amount)(asset_symbol)(memo)(broadcast) ) }
 
+   signed_transaction wallet_api_impl::transfer_to_key(string from, string bts1addr,
+                                  string amount, string asset_symbol, string memo, bool broadcast)
+   { try {
+      FC_ASSERT( !self.is_locked() );
+      fc::optional<asset_object> asset_obj = get_asset(asset_symbol);
+      FC_ASSERT(asset_obj, "Could not find asset matching ${asset}", ("asset", asset_symbol));
+
+      account_object from_account = get_account(from);
+      account_id_type from_id = from_account.get_id();
+
+      // Parse the bts1 address as a hex-encoded 20-byte PQ key hash.
+      // A bts1 bech32m address decodes to the 20-byte pq_key_hash_type; here we
+      // accept the raw hex encoding (40 hex chars) until the bech32m codec is
+      // available in the pinned fc submodule (G17 / WP-K2 step 0).
+      FC_ASSERT( bts1addr.size() == 40, "bts1 address must be 40 hex characters (20-byte PQ key hash)" );
+      pq_key_hash_type to_key_hash;
+      for( size_t i = 0; i < 20; ++i )
+      {
+         unsigned int v = 0;
+         FC_ASSERT( sscanf( bts1addr.c_str() + i * 2, "%02x", &v ) == 1,
+                    "Invalid hex character in bts1 address" );
+         to_key_hash.data[i] = static_cast<unsigned char>( v );
+      }
+
+      key_transfer_operation op;
+      op.from = from_id;
+      op.to_key_hash = to_key_hash;
+      op.amount = asset_obj->amount_from_string( amount );
+
+      // Memo, if present, must have zeroed classical from/to keys (PQ-only path).
+      // The payload travels in pq_ciphertext, not classical ECIES fields.
+      if( memo.size() )
+      {
+         op.memo = memo_data();
+         op.memo->from = public_key_type();
+         op.memo->to = public_key_type();
+      }
+
+      signed_transaction tx;
+      tx.operations.push_back( op );
+      set_operation_fees( tx, _remote_db->get_global_properties().parameters.get_current_fees());
+      tx.validate();
+
+      return sign_transaction(tx, broadcast);
+   } FC_CAPTURE_AND_RETHROW( (from)(bts1addr)(amount)(asset_symbol)(memo)(broadcast) ) }
+
    signed_transaction wallet_api_impl::htlc_create( const string& source, const string& destination,
          const string& amount, const string& asset_symbol, const string& hash_algorithm,
          const string& preimage_hash, uint32_t preimage_size,

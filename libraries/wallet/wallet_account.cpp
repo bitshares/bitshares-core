@@ -28,6 +28,33 @@
 #include "wallet_api_impl.hpp"
 #include <graphene/wallet/wallet.hpp>
 #include <graphene/protocol/pts_address.hpp>
+#include <graphene/chain/key_balance_object.hpp>
+
+#include <fc/crypto/base58.hpp>
+#include <fc/crypto/pq_types.hpp>
+#include <array>
+#include <cstring>
+
+namespace graphene { namespace wallet { namespace detail {
+
+// Parse a PQ private key from WIF-like format ("PQ-WIF:" + base58(32-byte seed)
+// or native fc::variant format). Duplicated from wallet_sign.cpp because
+// parse_pq_private_key_string() is file-static there.
+static fc::mldsa87_private_key wallet_parse_pq_private_key_string( const std::string& stored )
+{
+   if( stored.rfind( fc::PQ_WIF_PREFIX, 0 ) == 0 )
+   {
+      std::vector<char> seed_bytes = fc::from_base58( stored.substr( strlen( fc::PQ_WIF_PREFIX ) ) );
+      FC_ASSERT( seed_bytes.size() == 32, "PQ-WIF seed must be 32 bytes, got ${n}",
+                 ("n", seed_bytes.size()) );
+      std::array<unsigned char, 32> seed_arr{};
+      std::memcpy( seed_arr.data(), seed_bytes.data(), 32 );
+      return fc::mldsa87_private_key::from_seed( seed_arr );
+   }
+
+   fc::variant v( stored );
+   return v.as<fc::mldsa87_private_key>( 1 );
+}
 
 /****
  * Wallet API methods to handle accounts
@@ -429,5 +456,70 @@ namespace graphene { namespace wallet { namespace detail {
    {
        return _remote_db->get_key_references(keys);
    }
+
+   signed_transaction wallet_api_impl::claim_key_balances(string deposit_account, string key_wif, bool broadcast)
+   { try {
+      FC_ASSERT( !self.is_locked() );
+
+      // Import the PQ private key so the signing path can find it
+      FC_ASSERT( import_pq_key("", key_wif), "Failed to import PQ key from WIF" );
+
+      // Reconstruct the PQ public key from the WIF (tag 0 = ML-DSA-87)
+      fc::mldsa87_private_key priv_key = wallet_parse_pq_private_key_string(key_wif);
+      chain::pq_public_key_type pq_key(0, priv_key.public_key().data());
+
+      // Compute the key hash: SHA-384([tag][data])[:20]
+      pq_key_hash_type key_hash = pq_key_hash_raw(pq_key.which(), pq_key.data());
+
+      // Query all key balances owned by this PQ key hash
+      auto balances = _remote_db->get_key_balances(key_hash);
+      FC_ASSERT( !balances.empty(), "No key balances found for this PQ key" );
+
+      // Build the claim operation
+      account_id_type deposit_to = get_account(deposit_account).get_id();
+
+      key_claim_operation op;
+      op.fee = asset();
+      op.deposit_to_account = deposit_to;
+      op.balance_owner_key = pq_key;
+      for( const auto& kbo : balances )
+         op.balances_to_claim.push_back(kbo.id);
+
+      signed_transaction tx;
+      tx.operations.push_back(op);
+      set_operation_fees(tx, _remote_db->get_global_properties().parameters.get_current_fees());
+      tx.validate();
+
+      return sign_transaction(tx, broadcast);
+   } FC_CAPTURE_AND_RETHROW( (deposit_account)(broadcast) ) }
+
+   signed_transaction wallet_api_impl::create_key_account(string name, string key, string fee_paying_account, bool broadcast)
+   { try {
+      FC_ASSERT( !self.is_locked() );
+      FC_ASSERT( is_valid_name(name), "Invalid account name: '${n}'", ("n", name) );
+
+      // Parse the PQ public key from BTSMLD base58
+      chain::pq_public_key_type pq_key = chain::pq_public_key_type::from_string(key);
+
+      // Determine the fee-paying account
+      account_id_type fee_payer;
+      if( fee_paying_account.empty() )
+         fee_payer = GRAPHENE_TEMP_ACCOUNT;
+      else
+         fee_payer = get_account(fee_paying_account).get_id();
+
+      key_account_create_operation op;
+      op.fee = asset();
+      op.name = name;
+      op.key = pq_key;
+      op.fee_paying_account = fee_payer;
+
+      signed_transaction tx;
+      tx.operations.push_back(op);
+      set_operation_fees(tx, _remote_db->get_global_properties().parameters.get_current_fees());
+      tx.validate();
+
+      return sign_transaction(tx, broadcast);
+   } FC_CAPTURE_AND_RETHROW( (name)(key)(fee_paying_account)(broadcast) ) }
 
 }}} // namespace graphene::wallet::detail

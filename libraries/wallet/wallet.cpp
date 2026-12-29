@@ -929,6 +929,28 @@ signed_transaction wallet_api::transfer( const string& from, const string& to, c
 {
    return my->transfer(from, to, amount, asset_symbol, memo, broadcast);
 }
+
+signed_transaction wallet_api::transfer_to_key( const string& from, const string& bts1addr,
+                                                const string& amount, const string& asset_symbol,
+                                                const string& memo, bool broadcast /* = false */ )const
+{
+   return my->transfer_to_key(from, bts1addr, amount, asset_symbol, memo, broadcast);
+}
+
+signed_transaction wallet_api::claim_key_balances( const string& deposit_account,
+                                                   const string& key_wif,
+                                                   bool broadcast /* = false */ )const
+{
+   return my->claim_key_balances(deposit_account, key_wif, broadcast);
+}
+
+signed_transaction wallet_api::create_key_account( const string& name, const string& key,
+                                                   const string& fee_paying_account,
+                                                   bool broadcast /* = false */ )const
+{
+   return my->create_key_account(name, key, fee_paying_account, broadcast);
+}
+
 signed_transaction wallet_api::create_asset( const string& issuer,
                                              const string& symbol,
                                              uint8_t precision,
@@ -1329,6 +1351,22 @@ string wallet_api::gethelp( const string& method )const
       ss << "example: transfer \"1.3.11\" \"1.3.4\" 1000.03 CORE \"memo\" true\n";
       ss << "example: transfer \"usera\" \"userb\" 1000.123 CORE \"memo\" true\n";
    }
+    else if( method == "transfer_to_key" )
+    {
+       ss << "usage: transfer_to_key FROM BTS1ADDR AMOUNT SYMBOL \"memo\" BROADCAST\n\n";
+       ss << "example: transfer_to_key \"usera\" \"<40-hex-key-hash>\" 1000.03 CORE \"\" true\n";
+    }
+    else if( method == "claim_key_balances" )
+    {
+       ss << "usage: claim_key_balances DEPOSIT_ACCOUNT PQ_WIF_KEY BROADCAST\n\n";
+       ss << "example: claim_key_balances \"usera\" \"PQ-WIF:...\" true\n";
+    }
+    else if( method == "create_key_account" )
+    {
+       ss << "usage: create_key_account NAME PQ_KEY [FEE_PAYING_ACCOUNT] BROADCAST\n\n";
+       ss << "example: create_key_account \"newacct\" \"BTSMLD...\" \"\" true\n";
+    }
+
    else if( method == "create_account_with_brain_key" )
    {
       ss << "usage: create_account_with_brain_key BRAIN_KEY ACCOUNT_NAME REGISTRAR REFERRER BROADCAST\n\n";

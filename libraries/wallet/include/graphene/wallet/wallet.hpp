@@ -789,6 +789,35 @@ class wallet_api
                                                         const string& referrer_account,
                                                         bool broadcast = false )const;
 
+
+      /**
+       *  Claim key balances owned by a PQ key and sweep them into an account.
+       *  The PQ private key (WIF) authorizes the claim via PQ signature authority.
+       *
+       *  @param deposit_account the account to receive the swept balances
+       *  @param key_wif the WIF-encoded ML-DSA-87 private key owning the key balances
+       *  @param broadcast true to broadcast the transaction on the network
+       *  @returns the signed transaction claiming the key balances
+       */
+      signed_transaction claim_key_balances( const string& deposit_account,
+                                             const string& key_wif,
+                                             bool broadcast = false )const;
+
+      /**
+       *  Create a new account bound to a PQ key and sweep all key balances of
+       *  that key into it. The name attribute is purchased at this moment.
+       *
+       *  @param name the account name to register
+       *  @param key the PQ public key (BTSMLD base58) binding owner/active authority
+       *  @param fee_paying_account optional account paying the name fee
+       *  @param broadcast true to broadcast the transaction on the network
+       *  @returns the signed transaction creating the key account
+       */
+      signed_transaction create_key_account( const string& name,
+                                             const string& key,
+                                             const string& fee_paying_account = "",
+                                             bool broadcast = false )const;
+
       /** Transfer an amount from one account to another.
        * @param from the name or id of the account sending the funds
        * @param to the name or id of the account receiving the funds
@@ -829,6 +858,26 @@ class wallet_api
          auto trx = transfer( from, to, amount, asset_symbol_or_id, memo, true );
          return std::make_pair(trx.id(),trx);
       }
+
+      /**
+       *  Transfer an asset to a post-quantum key hash (bts1 address).
+       *  The receiver is identified by a 20-byte PQ key hash, not an account.
+       *  Creates or credits a key_balance_object on the chain (BTS-KA-1 / Fork 3).
+       *
+       *  @param from the name or id of the account sending the funds
+       *  @param bts1addr the 40-hex-char PQ key hash (bech32m "bts1" address) of the receiver
+       *  @param amount the amount to send (in nominal units)
+       *  @param asset_symbol_or_id the symbol or id of the asset to send
+       *  @param memo optional memo (classical fields zeroed; PQ payload in pq_ciphertext)
+       *  @param broadcast whether to broadcast the transaction
+       *  @returns the signed transaction
+       */
+      signed_transaction transfer_to_key( const string& from,
+                                          const string& bts1addr,
+                                          const string& amount,
+                                          const string& asset_symbol_or_id,
+                                          const string& memo = "",
+                                          bool broadcast = false )const;
 
 
       /**
