@@ -70,9 +70,13 @@ struct hardfork_visitor {
    using credit_deal_update_op = fc::typelist::list< protocol::credit_deal_update_operation >;
 
    /// PQ operations gated by BTS-PQ-1 hardfork
+   /// BTS-KA-1 Fork 3 ops gated by pq_key_addressing_active (subset of pq_serialization_active)
    using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation,
                                       protocol::unblind_to_pq_account_operation,
-                                      protocol::recovery_commitment_operation >;
+                                      protocol::recovery_commitment_operation,
+                                      protocol::key_transfer_operation,
+                                      protocol::key_claim_operation,
+                                      protocol::key_account_create_operation >;
 
    fc::time_point_sec now;
    bool pq_serialization_active = false;
