@@ -24,6 +24,7 @@
 #pragma once
 
 #include <memory>
+#include <fc/time.hpp>
 #include <graphene/protocol/base.hpp>
 
 namespace graphene { namespace protocol {
@@ -52,6 +53,9 @@ namespace graphene { namespace protocol {
       static constexpr uint32_t PQ_DISABLE_CONFIDENTIAL_BIT   = 0x40u;
       static constexpr uint32_t PQ_VALID_DISABLED_MASK        =
          PQ_VALID_SCHEME_MASK | PQ_DISABLE_CONFIDENTIAL_BIT;
+
+      /// Fork 3: key-addressed transfers activation time (>= 90 days after Fork 1 placeholder Jan 1 2031).
+      static const fc::time_point_sec KA_HARDFORK_BTS_KA_1_TIME_SEC;
 
       /** using a shared_ptr breaks the circular dependency created between operations and the fee schedule */
       std::shared_ptr<const fee_schedule> current_fees;                  ///< current schedule of fees
@@ -109,6 +113,7 @@ namespace graphene { namespace protocol {
          // BSIP-149: ECDSA Canary parameters
          optional< std::string > pq_canary_public_key;  ///< Base58-encoded canary public key (BTS-PQ-1)
          optional< std::string > pq_canary_signature;   ///< Hex-encoded canary signature (65-byte compact)
+         optional< bool > pq_key_addressing_active;     ///< Fork 3: key-addressed transfers latched on (one-way, cannot be cleared)
       };
 
       extension<ext> extensions;
@@ -194,6 +199,10 @@ namespace graphene { namespace protocol {
       /// Returns the canary signature as a hex string, or empty if not set.
       std::string get_pq_canary_signature() const;
 
+      /// If @c pq_key_addressing_active in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_pq_key_addressing_active() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -231,6 +240,7 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_confidential_disabled_time)
       (pq_canary_public_key)
       (pq_canary_signature)
+      (pq_key_addressing_active)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

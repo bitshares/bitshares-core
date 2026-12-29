@@ -44,6 +44,7 @@
 #include <graphene/protocol/withdraw_permission.hpp>
 #include <graphene/protocol/witness.hpp>
 #include <graphene/protocol/worker.hpp>
+#include <graphene/protocol/key_transfer.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -133,7 +134,10 @@ namespace graphene { namespace protocol {
             /* 77 */ limit_order_update_operation,
             /* 78 */ unblind_to_pq_account_operation,
             /* 79 */ account_migrate_pq_operation,
-            /* 80 */ recovery_commitment_operation
+            /* 80 */ recovery_commitment_operation,
+            /* 81 */ key_transfer_operation,          // BTS-KA-1: transfer to PQ key hash
+            /* 82 */ key_claim_operation,             // BTS-KA-1: claim key balances
+            /* 83 */ key_account_create_operation     // BTS-KA-1: purchase name attribute
          >;
 
    /**

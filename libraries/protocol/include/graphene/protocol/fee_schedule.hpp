@@ -167,6 +167,55 @@ namespace graphene { namespace protocol {
          return htlc_extend_operation_fee_dummy;
       }
    };
+// BTS-KA-1 fee helpers (ops 81-83)
+template<>
+class fee_helper<key_transfer_operation> {
+  public:
+   const key_transfer_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<key_transfer_operation::fee_params_t>();
+   }
+   typename key_transfer_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<key_transfer_operation::fee_params_t>();
+   }
+};
+template<>
+class fee_helper<key_claim_operation> {
+  public:
+   const key_claim_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_claim_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<key_claim_operation::fee_params_t>();
+   }
+   typename key_claim_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_claim_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<key_claim_operation::fee_params_t>();
+   }
+};
+template<>
+class fee_helper<key_account_create_operation> {
+  public:
+   const key_account_create_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_account_create_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<key_account_create_operation::fee_params_t>();
+   }
+   typename key_account_create_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_account_create_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<key_account_create_operation::fee_params_t>();
+   }
+};
    /**
     *  @brief contains all of the parameters necessary to calculate the fee for any operation
     */

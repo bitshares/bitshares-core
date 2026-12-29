@@ -415,6 +415,7 @@ GRAPHENE_DEFINE_IDS(protocol, protocol_ids, /*protocol objects are not prefixed*
                     /* 1.20.x */ (samet_fund)
                     /* 1.21.x */ (credit_offer)
                     /* 1.22.x */ (credit_deal)
+                    /* 1.23.x */ (key_balance) // BTS-KA-1: key balance object (Fork 3)
                    )
 
 FC_REFLECT_TYPENAME(graphene::protocol::share_type)

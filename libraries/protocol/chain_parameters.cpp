@@ -5,6 +5,8 @@
 
 namespace graphene { namespace protocol {
 
+   const fc::time_point_sec chain_parameters::KA_HARDFORK_BTS_KA_1_TIME_SEC = fc::time_point_sec(1924992000 + 90*86400);
+
    chain_parameters::chain_parameters() {
        current_fees = std::make_shared<fee_schedule>();
    }
@@ -304,6 +306,12 @@ std::string chain_parameters::get_pq_canary_signature() const
 {
    return extensions.value.pq_canary_signature.valid() ?
              *extensions.value.pq_canary_signature : std::string();
+}
+
+bool chain_parameters::get_pq_key_addressing_active() const
+{
+   return extensions.value.pq_key_addressing_active.valid() ?
+             *extensions.value.pq_key_addressing_active : false;
 }
 }}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )
