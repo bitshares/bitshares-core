@@ -1,0 +1,9 @@
+// BSIP-154 (Key-Addressed Transfers / BTS-KA-1 Fork 3) hardfork check
+// Defines the gate time for Fork 3 activation.
+// This is a dummy date until a hardfork date is scheduled via governance.
+// Must be >= 90 days after Fork 1 (HARDFORK_BTS_PQ_1_TIME in CORE_PQ_1.hf).
+// Mirrors KA_HARDFORK_BTS_KA_1_TIME_SEC in libraries/protocol/chain_parameters.cpp.
+#ifndef HARDFORK_BTS_KA_1_TIME
+#define HARDFORK_BTS_KA_1_TIME (fc::time_point_sec( 1932768000 )) // Apr 1 2031, midnight (>= 90 days after Fork 1)
+#define HARDFORK_BTS_KA_1_PASSED(head_block_time) (head_block_time >= HARDFORK_BTS_KA_1_TIME)
+#endif

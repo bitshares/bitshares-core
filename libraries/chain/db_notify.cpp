@@ -410,6 +410,20 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.fee_payer() ); // account
    }
+   void operator()( const key_transfer_operation& op )
+   {
+      _impacted.insert( op.from ); // sender only; recipient has no account yet
+   }
+   void operator()( const key_claim_operation& op )
+   {
+      _impacted.insert( op.deposit_to_account ); // recipient account
+   }
+   void operator()( const key_account_create_operation& op )
+   {
+      if( op.fee_paying_account.valid() )
+         _impacted.insert( *op.fee_paying_account ); // registrar-style fee payer
+      // else: new account id not knowable client-side; object-creation notification emits history
+   }
 };
 
 } // namespace detail
