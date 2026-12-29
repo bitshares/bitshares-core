@@ -565,7 +565,7 @@ bool database_api_impl::is_public_key_registered(string public_key) const
 vector<key_balance_object> database_api_impl::get_key_balances( const protocol::pq_key_hash_type& key_hash )const
 {
    const auto& kbo_idx = _db.get_index_type<key_balance_index>();
-   const auto& by_owner = kbo_idx.indices().get<by_owner>();
+   const auto& by_owner = kbo_idx.indices().get<graphene::chain::by_owner>();
 
    vector<key_balance_object> result;
    auto itr = by_owner.lower_bound( boost::make_tuple( key_hash, asset_id_type() ) );
