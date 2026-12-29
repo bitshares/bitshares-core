@@ -346,19 +346,10 @@ namespace graphene { namespace net
     bool peer_connection::on_pq_key_confirmed( message_oriented_connection* originating_connection )
     {
       VERIFY_CORRECT_THREAD();
-      // Mark that peer has confirmed.
+      // Legacy callback path: mark peer confirmed and attempt to complete rekey.
       pq_peer_confirmed = true;
-      // Rekey if we are awaiting confirmation and peer has confirmed.
-      if( pq_hs_state == pq_handshake_state::awaiting_confirmation && pq_peer_confirmed )
-      {
-         pq_hs_state = pq_handshake_state::confirmed;
-         // Determine if we are initiator (outbound) or responder (inbound).
-         bool is_initiator = (direction == peer_connection_direction::outbound);
-         _message_connection.rekey_with_pq_secret( pq_session_secret, is_initiator );
-         ilog( "Mutual PQ confirmation received — rekeyed to GCM (initiator=${i})", ("i", is_initiator) );
-         return true;
-      }
-      return false;
+      maybe_complete_pq_rekey();
+      return pq_hs_state == pq_handshake_state::confirmed;
     }
 
     void peer_connection::on_pq_key_confirmation_received( message_oriented_connection* originating_connection,
@@ -434,13 +425,30 @@ namespace graphene { namespace net
       // Mark that peer has confirmed.
       pq_peer_confirmed = true;
 
-      // Rekey if we are awaiting confirmation and peer has confirmed.
-      if( pq_hs_state == pq_handshake_state::awaiting_confirmation && pq_peer_confirmed )
-      {
-         pq_hs_state = pq_handshake_state::confirmed;
-         _message_connection.rekey_with_pq_secret( pq_session_secret, is_initiator );
-         ilog( "Mutual PQ confirmation received — rekeyed to GCM (initiator=${i})", ("i", is_initiator) );
-      }
+      // Attempt to complete mutual confirmation and rekey to GCM.
+      maybe_complete_pq_rekey();
+    }
+
+    void peer_connection::maybe_complete_pq_rekey()
+    {
+      VERIFY_CORRECT_THREAD();
+      if( pq_hs_state != pq_handshake_state::awaiting_confirmation )
+         return;
+      if( !pq_local_confirmed || !pq_peer_confirmed )
+         return;
+
+      // Both peers have confirmed: rekey to GCM.
+      pq_hs_state = pq_handshake_state::confirmed;
+
+      // Determine if we are initiator (outbound) or responder (inbound).
+      bool is_initiator = (direction == peer_connection_direction::outbound);
+      _message_connection.rekey_with_pq_secret( pq_session_secret, is_initiator );
+      ilog( "Mutual PQ confirmation received — rekeyed to GCM (initiator=${i})", ("i", is_initiator) );
+
+      // Resume the send queue if it was paused waiting for peer confirmation.
+      pq_send_paused = false;
+      if( !_send_queued_messages_done.valid() || _send_queued_messages_done.ready() )
+         _send_queued_messages_done = fc::async( [this](){ send_queued_messages_task(); }, "send_queued_messages_task" );
     }
 
     void peer_connection::send_queued_messages_task()
@@ -465,6 +473,19 @@ namespace graphene { namespace net
           _message_connection.send_message(message_to_send);
           //dlog("peer_connection::send_queued_messages_task()'s call to message_oriented_connection::send_message() completed normally for peer ${endpoint}",
           //     ("endpoint", get_remote_endpoint()));
+
+          // R4-PT-05: Detect when PQ confirmation is sent (last legacy record).
+          if( message_to_send.msg_type.value() == static_cast<uint32_t>(pq_key_confirmation_message_type) )
+          {
+             pq_local_confirmed = true;
+             maybe_complete_pq_rekey();
+             // If peer confirmation not yet received, pause queue until mutual rekey.
+             if( pq_hs_state != pq_handshake_state::confirmed )
+             {
+                pq_send_paused = true;
+                return; // Exit without popping remaining queue; resume after mutual confirmation.
+             }
+          }
         }
         catch (const fc::canceled_exception&)
         {
@@ -521,6 +542,10 @@ namespace graphene { namespace net
 
       if( _send_queued_messages_done.valid() && _send_queued_messages_done.canceled() )
         FC_THROW_EXCEPTION(fc::exception, "Attempting to send a message on a connection that is being shut down");
+
+      // R4-PT-05: Do not start the send task if paused waiting for peer confirmation.
+      if( pq_send_paused )
+        return;
 
       if (!_send_queued_messages_done.valid() || _send_queued_messages_done.ready())
       {

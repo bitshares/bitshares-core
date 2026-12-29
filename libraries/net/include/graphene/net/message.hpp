@@ -22,6 +22,7 @@
  * THE SOFTWARE.
  */
 #pragma once
+#include <algorithm>
 #include <boost/endian/buffers.hpp>
 
 #include <graphene/protocol/types.hpp>
@@ -84,6 +85,20 @@ struct message_header
         msg_type = T::type;
         data     = fc::raw::pack(m);
         size     = (uint32_t)data.size();
+
+        // BTS-PQ-1 F1: legacy-compatible framing. When a PQ handshake message
+        // (connection_accepted_message=5007 or address_request_message=5009) packs
+        // to all zero bytes (every optional field absent), strip the payload so a
+        // legacy peer receives the exact upstream bytes (empty payload).
+        uint32_t mt = msg_type.value();
+        if( mt == 5007u || mt == 5009u )
+        {
+           if( !data.empty() && std::all_of( data.begin(), data.end(), []( char c ){ return c == 0; } ) )
+           {
+              data.clear();
+              size = 0;
+           }
+        }
      }
 
      message_hash_type id()const
@@ -106,12 +121,8 @@ struct message_header
              fc::datastream<const char*> ds( data.data(), data.size() );
              fc::raw::unpack( ds, tmp );
           }
-          else
-          {
-             // just to make sure that tmp shouldn't have any data
-             fc::datastream<const char*> ds( nullptr, 0 );
-             fc::raw::unpack( ds, tmp );
-          }
+          // When data is empty (legacy payload), tmp is already default-constructed
+          // with all optional fields absent.
           return tmp;
          } FC_RETHROW_EXCEPTIONS( warn,
               "error unpacking network message as a '${type}'  ${x} !=? ${msg_type}",

@@ -101,3 +101,25 @@ BOOST_AUTO_TEST_CASE( bsip138_account_index_changes_keys )
    BOOST_CHECK_NE( fc::to_hex( s0a ), fc::to_hex( s1a ) );
    BOOST_CHECK_NE( fc::to_hex( s0b ), fc::to_hex( s1b ) );
 }
+
+//------------------------------------------------------------------------------
+// EVID-4 / AX-R16: NFC normalization — NFC and NFD forms derive identical keys.
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( bsip138_nfc_normalized_brainkey_derives_same_seed )
+{
+   // NFC form: "CAFÉ" where É is precomposed U+00C9
+   std::vector<char> bk_nfc = { 'C', 'A', 'F', (char)0xC3, (char)0x89 };
+   // NFD form: "CAFE" + combining acute U+0301
+   std::vector<char> bk_nfd = { 'C', 'A', 'F', 'E', (char)0xCC, (char)0x81 };
+
+   std::vector<char> chain = from_hex_vec(
+      "4018d7844c78f6a6c41c6a552b898022310fc5dec06da467ee7905a8dad512c8" );
+
+   std::vector<char> s_nfc_a, s_nfc_b, s_nfd_a, s_nfd_b;
+   fc::derive_pq_keys_from_brainkey( bk_nfc, chain, 0, "owner", {}, s_nfc_a, s_nfc_b );
+   fc::derive_pq_keys_from_brainkey( bk_nfd, chain, 0, "owner", {}, s_nfd_a, s_nfd_b );
+
+   // NFC and NFD forms of the same phrase must produce identical seeds.
+   BOOST_CHECK_EQUAL( fc::to_hex( s_nfc_a ), fc::to_hex( s_nfd_a ) );
+   BOOST_CHECK_EQUAL( fc::to_hex( s_nfc_b ), fc::to_hex( s_nfd_b ) );
+}

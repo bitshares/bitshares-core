@@ -243,6 +243,25 @@ namespace graphene { namespace net {
                 // Delegate handles full HMAC verification with role and transcript binding.
                 // Pass the confirmation data for verification.
                 _delegate->on_pq_key_confirmation_received( _self, confirm_msg.confirmation );
+                // R4-PT-05 / F6: confirmation is the last legacy record. Wait for the
+                // send task to rekey to GCM before looping back into the read path so
+                // the peer's first GCM record is not consumed as AES-CBC ciphertext.
+                if( !_sock.has_pq_session_secret() )
+                {
+                  const fc::time_point deadline = fc::time_point::now() + fc::seconds(10);
+                  while( !_sock.has_pq_session_secret() &&
+                         !_sock.eof() &&
+                         fc::time_point::now() < deadline )
+                  {
+                    fc::usleep( fc::milliseconds(1) );
+                  }
+                  if( !_sock.has_pq_session_secret() )
+                  {
+                    wlog( "Timed out waiting for PQ rekey after key confirmation" );
+                    _self->close_connection();
+                    FC_THROW_EXCEPTION( fc::exception, "PQ rekey timeout after confirmation" );
+                  }
+                }
                }
                catch( const fc::exception& e )
                {

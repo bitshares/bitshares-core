@@ -27,6 +27,7 @@
 
 #include <fc/crypto/ripemd160.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/crypto/sha224.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/mlkem.hpp>
@@ -533,9 +534,100 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::current_connection_data )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_reply_message )
 
+//------------------------------------------------------------------------------
+// BTS-PQ-1 F1: legacy-compatible optional-field codecs for handshake messages.
+// Upstream (pre-PQ) connection_accepted_message and address_request_message had
+// empty payloads. Emit zero bytes when every PQ optional is absent so a legacy
+// peer receives the exact upstream bytes; otherwise emit the full optional
+// sequence. Unpack treats an empty payload as legacy with all fields absent.
+//------------------------------------------------------------------------------
+namespace fc { namespace raw {
+
+   inline bool has_pq_optional( const graphene::net::connection_accepted_message& v )
+   {
+      return v.pq_memo_key.valid() || v.pq_identity_key.valid() ||
+             v.kem_ct_to_initiator.valid() || v.pq_transcript_signature.valid() ||
+             v.pq_format.valid();
+   }
+
+   template<typename Stream>
+   inline void pack( Stream& s, const graphene::net::connection_accepted_message& v,
+                     uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( !has_pq_optional( v ) )
+         return;
+      fc::raw::pack( s, v.pq_memo_key, _max_depth );
+      fc::raw::pack( s, v.pq_identity_key, _max_depth );
+      fc::raw::pack( s, v.kem_ct_to_initiator, _max_depth );
+      fc::raw::pack( s, v.pq_transcript_signature, _max_depth );
+      fc::raw::pack( s, v.pq_format, _max_depth );
+   }
+
+   template<typename Stream>
+   inline void unpack( Stream& s, graphene::net::connection_accepted_message& v,
+                       uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( s.remaining() == 0 )
+      {
+         // Legacy empty payload: all PQ optionals absent.
+         v = graphene::net::connection_accepted_message();
+         return;
+      }
+      fc::raw::unpack( s, v.pq_memo_key, _max_depth );
+      fc::raw::unpack( s, v.pq_identity_key, _max_depth );
+      fc::raw::unpack( s, v.kem_ct_to_initiator, _max_depth );
+      fc::raw::unpack( s, v.pq_transcript_signature, _max_depth );
+      fc::raw::unpack( s, v.pq_format, _max_depth );
+   }
+
+   inline size_t pack_size( const graphene::net::connection_accepted_message& v )
+   {
+      if( !has_pq_optional( v ) )
+         return 0;
+      return fc::raw::pack_size( v.pq_memo_key ) +
+             fc::raw::pack_size( v.pq_identity_key ) +
+             fc::raw::pack_size( v.kem_ct_to_initiator ) +
+             fc::raw::pack_size( v.pq_transcript_signature ) +
+             fc::raw::pack_size( v.pq_format );
+   }
+
+   template<typename Stream>
+   inline void pack( Stream& s, const graphene::net::address_request_message& v,
+                     uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( !v.pq_kem_ct_to_responder.valid() )
+         return;
+      fc::raw::pack( s, v.pq_kem_ct_to_responder, _max_depth );
+   }
+
+   template<typename Stream>
+   inline void unpack( Stream& s, graphene::net::address_request_message& v,
+                       uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( s.remaining() == 0 )
+      {
+         // Legacy empty payload: PQ optional absent.
+         v = graphene::net::address_request_message();
+         return;
+      }
+      fc::raw::unpack( s, v.pq_kem_ct_to_responder, _max_depth );
+   }
+
+   inline size_t pack_size( const graphene::net::address_request_message& v )
+   {
+      if( !v.pq_kem_ct_to_responder.valid() )
+         return 0;
+      return fc::raw::pack_size( v.pq_kem_ct_to_responder );
+   }
+
+} } // fc::raw
+
 #include <unordered_map>
 #include <fc/crypto/city.hpp>
-#include <fc/crypto/sha224.hpp>
 namespace std
 {
     template<>

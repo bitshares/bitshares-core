@@ -1572,7 +1572,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       }
 
       // BTS-PQ-1 D12: handshake format version, consumed by the pq_format gate.
-      user_data["pq_version"] = "1";
+      // Emitted only by nodes that can sign the transcript; a node with PQ
+      // disabled must look like an upstream legacy peer.
+      if( _node_configuration.pq_signing_key.valid() )
+         user_data["pq_version"] = "1";
 
       return user_data;
     }
