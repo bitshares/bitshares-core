@@ -171,6 +171,7 @@ template<> struct js_name< std::vector<char> > { static std::string name(){ retu
 template<> struct js_name<fc::uint160>         { static std::string name(){ return "bytes(20)";   } };
 template<> struct js_name<uint16_t>              { static std::string name(){ return "uint16";    } };
 template<> struct js_name<graphene::protocol::pq_kem_key_type> { static std::string name(){ return "pq_kem_key_type"; } };
+template<> struct js_name<graphene::protocol::pq_key_hash_type>{ static std::string name(){ return "bytes(20)";   } };
 template<> struct js_name<fc::hash160>         { static std::string name(){ return "bytes(20)";   } };
 template<> struct js_name<fc::sha512>          { static std::string name(){ return "bytes(64)";   } };
 template<> struct js_name<fc::sha1>            { static std::string name(){ return "bytes(20)";   } };
