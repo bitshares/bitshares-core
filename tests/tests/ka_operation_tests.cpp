@@ -18,7 +18,6 @@
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/mldsa.hpp>
 
-using namespace graphene::chain;
 using namespace graphene::protocol;
 
 BOOST_AUTO_TEST_SUITE( ka_operation_tests )
