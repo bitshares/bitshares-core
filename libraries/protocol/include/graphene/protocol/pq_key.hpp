@@ -149,3 +149,98 @@ namespace fc { namespace raw {
       return 1 + v.data().size();
    }
 }} // namespace fc::raw
+
+//------------------------------------------------------------------------------
+// pq_key_hash_type: 20-byte truncated SHA-384 of canonical PQ key serialization
+//   [tag][data] (BSIP-137 / BTS-KA-1 §4.1, R4.1.1-R4.1.3).
+//   Core-local definition: the pinned fc submodule does not yet provide
+//   fc::pq_key_hash_type or fc::pq_key_hash_raw(), so graphene::protocol defines
+//   its own. Do not #include <fc/crypto/pq_key_hash.hpp> or call
+//   fc::pq_key_hash_raw().
+//------------------------------------------------------------------------------
+namespace graphene { namespace protocol {
+
+struct pq_key_hash_type
+{
+   std::array<unsigned char, 20> data{};
+
+   bool is_null() const;
+   bool operator==( const pq_key_hash_type& other ) const;
+   bool operator!=( const pq_key_hash_type& other ) const;
+   bool operator<( const pq_key_hash_type& other ) const;
+};
+
+} } // graphene::protocol
+
+namespace std {
+   template<>
+   struct hash<graphene::protocol::pq_key_hash_type>
+   {
+      size_t operator()( const graphene::protocol::pq_key_hash_type& h ) const noexcept
+      {
+         size_t result = 0;
+         for( unsigned char c : h.data )
+            result = result * 31u + static_cast<size_t>( c );
+         return result;
+      }
+   };
+}
+
+// pack/unpack/pack_size for pq_key_hash_type (exact-size 20 bytes, no length prefix)
+namespace fc { namespace raw {
+
+   template<typename Stream>
+   inline void pack( Stream& s, const graphene::protocol::pq_key_hash_type& v, uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      s.write( (const char*)v.data.data(), v.data.size() );
+   }
+
+   template<typename Stream>
+   inline void unpack( Stream& s, graphene::protocol::pq_key_hash_type& v, uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      FC_ASSERT( s.remaining() >= v.data.size(), "insufficient bytes for pq_key_hash_type" );
+      s.read( (char*)v.data.data(), v.data.size() );
+   }
+
+   // Route nested pack/unpack back to the exact-size codec above so a
+   // pq_key_hash_type inside a map, pair or static_variant serializes
+   // identically to a top-level value (BSIP-137).
+   namespace detail {
+      template<>
+      struct if_enum<graphene::protocol::pq_key_hash_type, void>
+      {
+         template<typename Stream>
+         static void pack( Stream& s, const graphene::protocol::pq_key_hash_type& v, uint32_t _max_depth )
+         {
+            fc::raw::pack( s, v, _max_depth );
+         }
+         template<typename Stream>
+         static void unpack( Stream& s, graphene::protocol::pq_key_hash_type& v, uint32_t _max_depth )
+         {
+            fc::raw::unpack( s, v, _max_depth );
+         }
+      };
+   }
+
+   inline size_t pack_size( const graphene::protocol::pq_key_hash_type& v )
+   {
+      return v.data.size();
+   }
+
+}} // namespace fc::raw
+
+namespace graphene { namespace protocol {
+
+// JSON form: hex string of the 20 bytes
+void to_variant( const pq_key_hash_type& var, fc::variant& vo, uint32_t max_depth = 1 );
+void from_variant( const fc::variant& var, pq_key_hash_type& vo, uint32_t max_depth = 1 );
+
+// Core-local hash: SHA-384([tag][data])[:20]. The pinned fc submodule does not
+// yet provide fc::pq_key_hash_raw(), so graphene::protocol defines its own.
+pq_key_hash_type pq_key_hash_raw( uint8_t tag, const std::vector<char>& data );
+
+} } // graphene::protocol
+
+FC_REFLECT_TYPENAME( graphene::protocol::pq_key_hash_type )

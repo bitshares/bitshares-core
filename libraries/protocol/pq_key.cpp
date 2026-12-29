@@ -1,5 +1,6 @@
 #include <graphene/protocol/pq_key.hpp>
 #include <fc/crypto/base58.hpp>
+#include <fc/crypto/hex.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/sha384.hpp>
 #include <fc/exception/exception.hpp>
@@ -177,6 +178,60 @@ pq_kem_key_type pq_kem_key_type::from_string( const std::string& s )
               ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", data.size()) );
 
    return pq_kem_key_type( data );
+}
+
+bool pq_key_hash_type::is_null() const
+{
+   for( unsigned char c : data )
+      if( c != 0 ) return false;
+   return true;
+}
+
+bool pq_key_hash_type::operator==( const pq_key_hash_type& other ) const
+{
+   return data == other.data;
+}
+
+bool pq_key_hash_type::operator!=( const pq_key_hash_type& other ) const
+{
+   return !(*this == other);
+}
+
+bool pq_key_hash_type::operator<( const pq_key_hash_type& other ) const
+{
+   return data < other.data;
+}
+
+// pq_key_hash_raw(): core-local SHA-384([tag][data])[:20]
+//   (BSIP-137 / BTS-KA-1 §4.1, R4.1.1-R4.1.3). The pinned fc submodule does not
+//   yet provide fc::pq_key_hash_raw(), so graphene::protocol defines its own,
+//   mirroring the fc convention: input is the canonical serialization [tag][data],
+//   output is the first 20 bytes of the SHA-384 digest. Empty input is rejected.
+pq_key_hash_type pq_key_hash_raw( uint8_t tag, const std::vector<char>& data )
+{
+   FC_ASSERT( !data.empty(), "pq_key_hash_raw: cannot hash empty key data" );
+
+   std::vector<char> buf;
+   buf.reserve( 1 + data.size() );
+   buf.push_back( static_cast<char>( tag ) );
+   buf.insert( buf.end(), data.begin(), data.end() );
+   fc::sha384 h = fc::sha384::hash( buf.data(), buf.size() );
+   pq_key_hash_type result;
+   for( size_t i = 0; i < result.data.size(); ++i )
+      result.data[i] = static_cast<unsigned char>( h.data()[i] );
+   return result;
+}
+
+void to_variant( const pq_key_hash_type& var, fc::variant& vo, uint32_t max_depth )
+{
+   vo = fc::to_hex( (const char*)var.data.data(), static_cast<uint32_t>( var.data.size() ) );
+}
+
+void from_variant( const fc::variant& var, pq_key_hash_type& vo, uint32_t max_depth )
+{
+   std::string hex = var.as_string();
+   size_t n = fc::from_hex( hex, (char*)vo.data.data(), vo.data.size() );
+   FC_ASSERT( n == vo.data.size(), "invalid pq_key_hash_type hex string" );
 }
 
 } } // graphene::protocol
