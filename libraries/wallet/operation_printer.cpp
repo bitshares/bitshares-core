@@ -416,7 +416,7 @@ std::string operation_printer::operator()(const graphene::protocol::key_transfer
    auto from = wallet.get_account( op.from );
    out << "Transfer " << format_asset( op.amount )
        << " from " << from.name
-       << " to PQ key hash " << op.to_key_hash;
+       << " to PQ key hash " << fc::to_hex( std::string( op.to_key_hash.data.data(), op.to_key_hash.data.size() ) );
    if( op.memo )
       out << " (PQ memo, classical fields zeroed)";
    print_fee( op.fee );
@@ -428,7 +428,7 @@ std::string operation_printer::operator()(const graphene::protocol::key_claim_op
 {
    auto to = wallet.get_account( op.deposit_to_account );
    out << "Claim key balances into " << to.name
-       << " via PQ key " << op.balance_owner_key;
+       << " via PQ key " << op.balance_owner_key.to_string();
    out << " (" << op.balances_to_claim.size() << " balance(s))";
    print_fee( op.fee );
    print_result();
@@ -437,7 +437,7 @@ std::string operation_printer::operator()(const graphene::protocol::key_claim_op
 
 std::string operation_printer::operator()(const graphene::protocol::key_account_create_operation& op) const
 {
-   out << "Create key account '" << op.name << "' bound to PQ key " << op.key;
+   out << "Create key account '" << op.name << "' bound to PQ key " << op.key.to_string();
    if( op.fee_paying_account )
       out << " fee paid by " << wallet.get_account(*op.fee_paying_account).name;
    print_fee( op.fee );

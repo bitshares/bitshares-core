@@ -27,6 +27,8 @@
 
 #include <graphene/app/api.hpp>
 
+#include <graphene/app/database_api.hpp>
+
 #include <graphene/wallet/api_documentation.hpp>
 #include <graphene/wallet/wallet_structs.hpp>
 #include <graphene/wallet/reflect_util.hpp>
