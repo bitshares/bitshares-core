@@ -64,13 +64,13 @@ BOOST_AUTO_TEST_CASE( key_transfer_roundtrip )
 
       auto unpacked = roundtrip_kt( op );
 
-      BOOST_CHECK_EQUAL( unpacked.fee.amount, 100 );
+      BOOST_CHECK_EQUAL( unpacked.fee.amount, share_type(100) );
       BOOST_CHECK_EQUAL( unpacked.from, account_id_type(1) );
       BOOST_CHECK( !unpacked.to_key_hash.is_null() );
       BOOST_CHECK_EQUAL_COLLECTIONS(
          unpacked.to_key_hash.data.begin(), unpacked.to_key_hash.data.end(),
          hash_data.begin(), hash_data.end() );
-      BOOST_CHECK_EQUAL( unpacked.amount.amount, 5000 );
+      BOOST_CHECK_EQUAL( unpacked.amount.amount, share_type(5000) );
       BOOST_CHECK( !op.memo.valid() ); // classical memo fields should be null
    }
    catch( const fc::exception& e )
@@ -221,7 +221,7 @@ BOOST_AUTO_TEST_CASE( key_account_create_roundtrip )
 
       auto unpacked = roundtrip_kac( op );
 
-      BOOST_CHECK_EQUAL( unpacked.fee.amount, 1000 );
+      BOOST_CHECK_EQUAL( unpacked.fee.amount, share_type(1000) );
       BOOST_CHECK_EQUAL( unpacked.name, "alice" );
       BOOST_CHECK_EQUAL_COLLECTIONS(
          unpacked.key.data().begin(), unpacked.key.data().end(),
@@ -276,7 +276,7 @@ BOOST_AUTO_TEST_CASE( key_claim_fee_is_zero )
       op.balances_to_claim.push_back( bid );
 
       share_type fee = op.calculate_fee( key_claim_operation::fee_params_t() );
-      BOOST_CHECK_EQUAL( fee, 0 );
+      BOOST_CHECK_EQUAL( fee, share_type(0) );
    }
    catch( const fc::exception& e )
    {
