@@ -24,6 +24,7 @@
 #include <graphene/protocol/key_transfer.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
 #include <fc/exception/exception.hpp>
+#include <fc/io/raw.hpp>
 
 #include <set>
 #include <algorithm>
@@ -83,3 +84,10 @@ share_type key_account_create_operation::calculate_fee(const fee_params_t& k) co
 }
 
 } } // graphene::protocol
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_transfer_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_claim_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_account_create_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_transfer_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_claim_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_account_create_operation )

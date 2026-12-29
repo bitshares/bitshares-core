@@ -41,6 +41,7 @@ add_library( graphene_chain
              samet_fund_evaluator.cpp
              credit_offer_evaluator.cpp
              balance_evaluator.cpp
+             key_transfer_evaluator.cpp
              account_evaluator.cpp
              assert_evaluator.cpp
              witness_evaluator.cpp
@@ -69,6 +70,7 @@ add_library( graphene_chain
              ticket_object.cpp
              small_objects.cpp
 
+             src/key_balance_object.cpp
              block_database.cpp
 
              is_authorized_asset.cpp

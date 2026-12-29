@@ -139,6 +139,10 @@ FC_REFLECT( graphene::protocol::key_transfer_operation::fee_params_t,
 FC_REFLECT( graphene::protocol::key_claim_operation::fee_params_t, )
 FC_REFLECT( graphene::protocol::key_account_create_operation::fee_params_t,
             (basic_fee)(premium_fee)(price_per_kbyte) )
+
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_transfer_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_claim_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_account_create_operation::fee_params_t )
 FC_REFLECT( graphene::protocol::key_transfer_operation,
             (fee)(from)(to_key_hash)(amount)(memo)(extensions) )
 FC_REFLECT( graphene::protocol::key_claim_operation,

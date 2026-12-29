@@ -229,6 +229,25 @@ namespace fc { namespace raw {
       return v.data.size();
    }
 
+   // Route nested pack/unpack for pq_key_hash_type through the exact-size
+   // codec (20 bytes, no length prefix) instead of reflection.
+   namespace detail {
+      template<>
+      struct if_class<graphene::protocol::pq_key_hash_type, void>
+      {
+         template<typename Stream>
+         static void pack( Stream& s, const graphene::protocol::pq_key_hash_type& v, uint32_t _max_depth )
+         {
+            fc::raw::pack( s, v, _max_depth );
+         }
+         template<typename Stream>
+         static void unpack( Stream& s, graphene::protocol::pq_key_hash_type& v, uint32_t _max_depth )
+         {
+            fc::raw::unpack( s, v, _max_depth );
+         }
+      };
+   }
+
 }} // namespace fc::raw
 
 namespace graphene { namespace protocol {
