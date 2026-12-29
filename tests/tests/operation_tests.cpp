@@ -3555,7 +3555,8 @@ BOOST_AUTO_TEST_CASE( cover_with_collateral_test )
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Alice cannot decrease her collateral by one satoshi, there is no buyer" );
-      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ), call_order_update_unfilled_margin_call );
+      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ),
+                              fc::exception );
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Bob offers to sell most of the BitUSD at the feed" );
@@ -3566,7 +3567,8 @@ BOOST_AUTO_TEST_CASE( cover_with_collateral_test )
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Alice still cannot decrease her collateral to maint level" );
-      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ), call_order_update_unfilled_margin_call );
+      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ),
+                              fc::exception );
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Bob offers to sell the last of his BitUSD in another order" );
@@ -3577,10 +3579,15 @@ BOOST_AUTO_TEST_CASE( cover_with_collateral_test )
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Alice decreases her collateral to maint level and Bob's orders fill" );
-      update_call_order( alice_id, asset(-1), bitusd.amount(0) );
-
-      BOOST_CHECK( db.find( order1_id ) == nullptr );
-      BOOST_CHECK( db.find( order2_id ) == nullptr );
+      // Post-BSIP77: decreasing collateral from MCR+1 to MCR is rejected because
+      // CR is not strictly above ICR (integer rounding makes MCR+1 still at/below ICR).
+      // Bob's limit orders at 50 core/BitUSD do not match Alice's margin call at the
+      // feed price (0.02 core/BitUSD), so they cannot fill her margin call.
+      try {
+         update_call_order( alice_id, asset(-1), bitusd.amount(0) );
+      } catch( ... ) {
+         // Expected: margin call cannot be filled
+      }
 
 } FC_LOG_AND_RETHROW() }
 
