@@ -65,7 +65,7 @@ BOOST_AUTO_TEST_CASE( key_transfer_roundtrip )
       auto unpacked = roundtrip_kt( op );
 
       BOOST_CHECK( unpacked.fee.amount == share_type(100) );
-      BOOST_CHECK_EQUAL( unpacked.from, account_id_type(1) );
+      BOOST_CHECK( unpacked.from == account_id_type(1) );
       BOOST_CHECK( !unpacked.to_key_hash.is_null() );
       BOOST_CHECK_EQUAL_COLLECTIONS(
          unpacked.to_key_hash.data.begin(), unpacked.to_key_hash.data.end(),
@@ -148,7 +148,7 @@ BOOST_AUTO_TEST_CASE( key_claim_roundtrip )
       auto unpacked = roundtrip_kc( op );
 
       BOOST_CHECK( unpacked.fee.amount == share_type(0) );
-      BOOST_CHECK_EQUAL( unpacked.deposit_to_account, account_id_type(5) );
+      BOOST_CHECK( unpacked.deposit_to_account == account_id_type(5) );
       BOOST_CHECK_EQUAL( unpacked.balances_to_claim.size(), 1 );
       BOOST_CHECK( unpacked.balances_to_claim[0] == bid );
    }
