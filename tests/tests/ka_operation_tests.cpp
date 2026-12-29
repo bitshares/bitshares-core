@@ -11,12 +11,20 @@
 
 #include <graphene/protocol/authority.hpp>
 #include <graphene/protocol/operations.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/transaction.hpp>
 #include <graphene/protocol/types.hpp>
 
 #include <fc/io/pq_format.hpp>
 #include <fc/crypto/mlkem.hpp>
 #include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/sha256.hpp>
+
+#include <array>
+#include <cstring>
+#include <functional>
+#include <vector>
 
 using namespace graphene::protocol;
 
@@ -282,6 +290,205 @@ BOOST_AUTO_TEST_CASE( key_claim_fee_is_zero )
       edump( ( e.to_detail_string() ) );
       throw;
    }
+}
+
+//------------------------------------------------------------------------------
+// RK-2: raw-PQ-key authority acceptance. key_claim_operation::get_required_authorities
+// produces an authority(1, balance_owner_key, 1) entry; verify_authority must
+// accept it with a valid ML-DSA-87 signature over the BSIP-147 per-key message
+// and reject the transaction without one.
+//------------------------------------------------------------------------------
+
+namespace {
+
+static const chain_id_type rk2_chain_id = fc::sha256::hash( std::string( "rk2-key-claim-authority" ) );
+
+fc::mldsa87_private_key rk2_make_private_key( const std::string& seed )
+{
+   fc::sha256 seed_hash = fc::sha256::hash( seed );
+   std::array<unsigned char, 32> seed_arr;
+   std::memcpy( seed_arr.data(), seed_hash.data(), 32 );
+   return fc::mldsa87_private_key::from_seed( seed_arr );
+}
+
+pq_public_key_type rk2_make_pq_key( const fc::mldsa87_private_key& sk )
+{
+   fc::mldsa87_public_key pk = sk.public_key();
+   std::vector<char> key_data = pk.data();
+   return pq_public_key_type( 0, key_data ); // tag 0 = ML-DSA-87
+}
+
+// BSIP-147 per-key message: SHA-256(pq_leg_digest(chain_id) || key_id),
+// mirroring the construction in transaction.cpp check_authority().
+fc::sha256 rk2_per_key_message( const signed_transaction& trx, const pq_public_key_type& key )
+{
+   fc::sha256::encoder enc;
+   fc::raw::pack( enc, trx.pq_leg_digest( rk2_chain_id ) );
+   fc::raw::pack( enc, key.key_id() );
+   return enc.result();
+}
+
+std::vector<char> rk2_sign_pq_leg( const fc::mldsa87_private_key& sk,
+                                    const signed_transaction& trx,
+                                    const pq_public_key_type& key )
+{
+   fc::sha256 digest = rk2_per_key_message( trx, key );
+   std::vector<char> msg( digest.data(), digest.data() + digest.data_size() );
+   return sk.sign( msg );
+}
+
+void rk2_verify_authority( const signed_transaction& trx,
+                           const std::function<const authority*(account_id_type)>& get_active,
+                           const std::function<const authority*(account_id_type)>& get_owner,
+                           const pq_signature_store* store )
+{
+   custom_authority_lookup get_custom =
+      []( account_id_type, const operation&, rejected_predicate_map* )
+      { return std::vector<authority>(); };
+   trx.verify_authority( rk2_chain_id, get_active, get_owner, get_custom,
+                         false, false, GRAPHENE_MAX_SIG_CHECK_DEPTH, store );
+}
+
+} // namespace
+
+BOOST_AUTO_TEST_CASE( key_claim_get_required_authorities_has_pq_key_auth )
+{
+   auto sk = rk2_make_private_key( "rk2-get-required-seed" );
+   auto pq_key = rk2_make_pq_key( sk );
+
+   key_claim_operation op;
+   op.fee = asset( 0 );
+   op.deposit_to_account = account_id_type( 5 );
+   op.balance_owner_key = pq_key;
+   key_balance_id_type bid( 1 );
+   op.balances_to_claim.push_back( bid );
+
+   vector<authority> other;
+   op.get_required_authorities( other );
+
+   BOOST_CHECK_EQUAL( other.size(), 1u );
+   BOOST_CHECK_EQUAL( other[0].weight_threshold, 1u );
+   BOOST_CHECK_EQUAL( other[0].pq_key_auths.value.size(), 1u );
+   BOOST_CHECK( other[0].pq_key_auths.value.find( pq_key ) != other[0].pq_key_auths.value.end() );
+   BOOST_CHECK_EQUAL( other[0].pq_key_auths.value[ pq_key ], 1 );
+}
+
+BOOST_AUTO_TEST_CASE( key_claim_raw_pq_key_authority_accepted )
+{
+   auto sk = rk2_make_private_key( "rk2-key-claim-pq-seed" );
+   auto pq_key = rk2_make_pq_key( sk );
+
+   // Classical key for the deposit_to_account's active authority.
+   fc::ecc::private_key class_sk = fc::ecc::private_key::generate();
+   public_key_type class_pk = class_sk.get_public_key();
+
+   authority deposit_auth;
+   deposit_auth.set_weight_threshold( 1 );
+   deposit_auth.key_auths[ class_pk ] = 1;
+
+   key_claim_operation op;
+   op.fee = asset( 0 );
+   op.deposit_to_account = account_id_type( 5 );
+   op.balance_owner_key = pq_key;
+   key_balance_id_type bid( 1 );
+   op.balances_to_claim.push_back( bid );
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+
+   // The operation must publish the raw PQ key authority via get_required_authorities.
+   vector<authority> other;
+   op.get_required_authorities( other );
+   BOOST_REQUIRE_EQUAL( other.size(), 1u );
+   BOOST_REQUIRE_EQUAL( other[0].pq_key_auths.value.size(), 1u );
+   BOOST_REQUIRE( other[0].pq_key_auths.value.find( pq_key ) != other[0].pq_key_auths.value.end() );
+
+   // Classical signature for deposit_to_account's active authority.
+   trx.sign( class_sk, rk2_chain_id );
+
+   // PQ signature over the per-key message for balance_owner_key.
+   pq_signature_store store;
+   store.add( pq_signature_type( 0, pq_key.key_id(), rk2_sign_pq_leg( sk, trx, pq_key ) ) );
+
+   auto get_active = [&deposit_auth]( account_id_type ) -> const authority* { return &deposit_auth; };
+   auto get_owner = get_active;
+
+   BOOST_CHECK_NO_THROW( rk2_verify_authority( trx, get_active, get_owner, &store ) );
+}
+
+BOOST_AUTO_TEST_CASE( key_claim_raw_pq_key_authority_rejected_without_pq_sig )
+{
+   auto sk = rk2_make_private_key( "rk2-key-claim-pq-seed-2" );
+   auto pq_key = rk2_make_pq_key( sk );
+
+   fc::ecc::private_key class_sk = fc::ecc::private_key::generate();
+   public_key_type class_pk = class_sk.get_public_key();
+
+   authority deposit_auth;
+   deposit_auth.set_weight_threshold( 1 );
+   deposit_auth.key_auths[ class_pk ] = 1;
+
+   key_claim_operation op;
+   op.fee = asset( 0 );
+   op.deposit_to_account = account_id_type( 5 );
+   op.balance_owner_key = pq_key;
+   key_balance_id_type bid( 1 );
+   op.balances_to_claim.push_back( bid );
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.sign( class_sk, rk2_chain_id );
+
+   // No PQ signature: the raw PQ key authority cannot be satisfied,
+   // so verify_authority must reject with tx_missing_other_auth.
+   pq_signature_store empty_store;
+
+   auto get_active = [&deposit_auth]( account_id_type ) -> const authority* { return &deposit_auth; };
+   auto get_owner = get_active;
+
+   BOOST_CHECK_THROW( rk2_verify_authority( trx, get_active, get_owner, &empty_store ), fc::exception );
+}
+
+BOOST_AUTO_TEST_CASE( key_claim_raw_pq_key_authority_rejected_with_wrong_pq_key )
+{
+   // PQ signature from a different key than the one the operation declares.
+   auto sk_declared = rk2_make_private_key( "rk2-declared-key-seed" );
+   auto pq_key_declared = rk2_make_pq_key( sk_declared );
+
+   auto sk_attacker = rk2_make_private_key( "rk2-attacker-key-seed" );
+   auto pq_key_attacker = rk2_make_pq_key( sk_attacker );
+
+   fc::ecc::private_key class_sk = fc::ecc::private_key::generate();
+   public_key_type class_pk = class_sk.get_public_key();
+
+   authority deposit_auth;
+   deposit_auth.set_weight_threshold( 1 );
+   deposit_auth.key_auths[ class_pk ] = 1;
+
+   key_claim_operation op;
+   op.fee = asset( 0 );
+   op.deposit_to_account = account_id_type( 5 );
+   op.balance_owner_key = pq_key_declared;
+   key_balance_id_type bid( 1 );
+   op.balances_to_claim.push_back( bid );
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.sign( class_sk, rk2_chain_id );
+
+   // The attacker signs the per-key message computed for the DECLARED key id,
+   // but with the attacker's private key; verification must fail because the
+   // signature does not verify under the declared key.
+   pq_signature_store store;
+   fc::sha256 declared_key_msg = rk2_per_key_message( trx, pq_key_declared );
+   std::vector<char> msg( declared_key_msg.data(), declared_key_msg.data() + declared_key_msg.data_size() );
+   std::vector<char> attacker_sig = sk_attacker.sign( msg );
+   store.add( pq_signature_type( 0, pq_key_declared.key_id(), attacker_sig ) );
+
+   auto get_active = [&deposit_auth]( account_id_type ) -> const authority* { return &deposit_auth; };
+   auto get_owner = get_active;
+
+   BOOST_CHECK_THROW( rk2_verify_authority( trx, get_active, get_owner, &store ), fc::exception );
 }
 
 BOOST_AUTO_TEST_SUITE_END()
