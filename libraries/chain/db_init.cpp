@@ -73,6 +73,8 @@
 #include <graphene/chain/worker_evaluator.hpp>
 #include <graphene/chain/key_balance_object.hpp>
 #include <graphene/chain/key_transfer_evaluator.hpp>
+#include <graphene/chain/key_claim_evaluator.hpp>
+#include <graphene/chain/key_account_create_evaluator.hpp>
 #include <graphene/chain/htlc_evaluator.hpp>
 #include <graphene/chain/custom_authority_evaluator.hpp>
 
@@ -134,6 +136,8 @@ void database::initialize_evaluators()
    register_evaluator<htlc_redeem_evaluator>();
    register_evaluator<htlc_extend_evaluator>();
    register_evaluator<key_transfer_evaluator>();
+   register_evaluator<key_claim_evaluator>();
+   register_evaluator<key_account_create_evaluator>();
    register_evaluator<custom_authority_create_evaluator>();
    register_evaluator<custom_authority_update_evaluator>();
    register_evaluator<custom_authority_delete_evaluator>();

@@ -42,6 +42,8 @@ add_library( graphene_chain
              credit_offer_evaluator.cpp
              balance_evaluator.cpp
              key_transfer_evaluator.cpp
+             key_claim_evaluator.cpp
+             key_account_create_evaluator.cpp
              account_evaluator.cpp
              assert_evaluator.cpp
              witness_evaluator.cpp
