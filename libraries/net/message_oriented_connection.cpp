@@ -28,6 +28,7 @@
 #include <fc/log/logger.hpp>
 #include <fc/io/enum_type.hpp>
 #include <fc/crypto/hmac.hpp>
+#include <algorithm>
 
 #include <graphene/net/message_oriented_connection.hpp>
 #include <graphene/net/stcp_socket.hpp>
@@ -182,45 +183,62 @@ namespace graphene { namespace net {
       try
       {
         message m;
-        char header_buffer[LEGACY_HEADER_SIZE];
         while( true )
         {
           try {
-            // Read the legacy 8-byte header (size + msg_type)
-            _sock.read(header_buffer, LEGACY_HEADER_SIZE);
-          } catch ( const fc::canceled_exception& ) {
-            io_error = true;
-            throw;
-          }
-          _bytes_received += LEGACY_HEADER_SIZE;
+            if( !_sock.has_pq_session_secret() )
+            {
+               // Legacy raw CBC path (upstream 88a152d7): stcp_socket::readsome
+               // asserts len > 0 && len % 16 == 0 and reads a raw CBC stream
+               // with no per-frame header. Sender pads TOTAL (header + payload)
+               // to 16-byte boundary. Read first 16-byte block (header + up to
+               // 8 bytes of payload), parse header, then read remaining padded
+               // bytes. Total wire bytes = 16 * ceil((8 + payload_size)/16).
+               char first_block[16];
+               _sock.read( first_block, 16 );
+               _bytes_received += 16;
 
-          // Copy legacy header fields
-          memcpy((char*)&m, header_buffer, LEGACY_HEADER_SIZE);
+               memcpy( (char*)&m, first_block, LEGACY_HEADER_SIZE );
+               uint32_t payload_size = m.size.value();
+               FC_ASSERT( payload_size <= MAX_MESSAGE_SIZE, "", ("payload_size",payload_size)("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
 
-          FC_ASSERT( m.size.value() <= MAX_MESSAGE_SIZE, "", ("m.size",m.size.value())("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
+               uint32_t padded_total = 16 * ( ( 8 + payload_size + 15 ) / 16 );
+               m.data.resize( payload_size );
 
-          // Read exactly the payload size. In GCM mode, records are exact-length
-          // (no padding); in legacy CBC mode, the sender pads to 16-byte boundary.
-          uint32_t payload_size = m.size.value();
-          uint32_t bytes_to_read = payload_size;
-          if( !_sock.has_pq_session_secret() )
-          {
-             // Legacy path: sender pads to 16-byte boundary
-             bytes_to_read = 16 * ((payload_size + 15) / 16);
-          }
-          m.data.resize( bytes_to_read );
+               // Copy payload bytes already in first block (bytes 8-15)
+               uint32_t payload_in_first = std::min<uint32_t>( 8u, payload_size );
+               memcpy( m.data.data(), first_block + LEGACY_HEADER_SIZE, payload_in_first );
 
-          if( bytes_to_read > 0 )
-          {
-            try {
-              _sock.read( m.data.data(), bytes_to_read );
-            } catch ( const fc::canceled_exception& ) {
-              io_error = true;
-              throw;
+               // Read remaining padded bytes (always 16-byte aligned)
+               uint32_t remaining = padded_total > 16 ? padded_total - 16 : 0;
+               if( remaining > 0 )
+               {
+                  _sock.read( m.data.data() + payload_in_first, remaining );
+                  _bytes_received += remaining;
+               }
             }
-            _bytes_received += bytes_to_read;
+            else
+            {
+               // GCM mode: read 8-byte header then exact payload
+               char header_buffer[LEGACY_HEADER_SIZE];
+               _sock.read( header_buffer, LEGACY_HEADER_SIZE );
+               _bytes_received += LEGACY_HEADER_SIZE;
+
+               memcpy( (char*)&m, header_buffer, LEGACY_HEADER_SIZE );
+               uint32_t payload_size = m.size.value();
+               FC_ASSERT( payload_size <= MAX_MESSAGE_SIZE, "", ("payload_size",payload_size)("MAX_MESSAGE_SIZE",MAX_MESSAGE_SIZE) );
+
+               uint32_t bytes_to_read = payload_size;
+               m.data.resize( bytes_to_read );
+               if( bytes_to_read > 0 )
+               {
+                  _sock.read( m.data.data(), bytes_to_read );
+                  _bytes_received += bytes_to_read;
+               }
+            }
           }
-          m.data.resize( payload_size ); // truncate off padding bytes (legacy only)
+          catch( const fc::canceled_exception& ) { throw; }
+          catch( const fc::eof_exception& ) { throw; }
 
           _last_message_received_time = fc::time_point::now();
 

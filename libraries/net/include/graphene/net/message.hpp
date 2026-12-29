@@ -86,9 +86,9 @@ struct message_header
         data     = fc::raw::pack(m);
         size     = (uint32_t)data.size();
 
-        // BTS-PQ-1 F1: legacy-compatible framing. When a PQ handshake message
-        // (connection_accepted_message=5007 or address_request_message=5009) packs
-        // to all zero bytes (every optional field absent), strip the payload so a
+        // BTS-PQ-1 F1: legacy-compatible framing. connection_accepted_message
+        // (type=5007) and address_request_message (type=5009) pack to all-zero
+        // bytes when every PQ optional field is absent. Strip the payload so a
         // legacy peer receives the exact upstream bytes (empty payload).
         uint32_t mt = msg_type.value();
         if( mt == 5007u || mt == 5009u )

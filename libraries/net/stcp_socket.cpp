@@ -173,57 +173,21 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
       return to_copy;
     }
 
-    // Legacy AES-CBC path (P2P-11-004 fix):
-    // The legacy framing is: 8-byte header (4-byte length + 4-byte padding/marker),
-    // followed by ciphertext padded to 16-byte boundary.
-    // We must read the full frame including padding, decrypt, then return plaintext.
-    // The caller's len may be smaller than a full frame; we read a full frame and buffer leftovers.
+    // Legacy AES-CBC path (upstream raw CBC stream, no per-frame header):
+    //   - caller's len must be > 0 and a multiple of 16
+    //   - reads len bytes from TCP, decrypts, returns plaintext
+    //   - no frame header; message_oriented_connection reads message_header
+    //     (8 bytes) followed by payload_size bytes through this stream
+    FC_ASSERT( len > 0 && len % 16 == 0, "", ("len", len) );
 
-    // Check if we have leftover decrypted plaintext from a previous read.
-    if( !_legacy_read_plaintext_buffer.empty() )
-    {
-       size_t to_copy = std::min( len, _legacy_read_plaintext_buffer.size() );
-       memcpy( buffer, _legacy_read_plaintext_buffer.data(), to_copy );
-       _legacy_read_plaintext_buffer.erase( _legacy_read_plaintext_buffer.begin(),
-                                            _legacy_read_plaintext_buffer.begin() + to_copy );
-       return to_copy;
-    }
+    std::vector<char> ciphertext( len );
+    _sock.read( ciphertext.data(), len );
 
-    // Read the 8-byte header (4-byte length + 4-byte reserved).
-    char header[8];
-    _sock.read( header, 8 );
-    uint32_t frame_len = (uint8_t)header[0]
-                         | ((uint8_t)header[1] << 8)
-                         | ((uint8_t)header[2] << 16)
-                         | ((uint8_t)header[3] << 24);
-    // header[4..7] are reserved/padding, ignore.
+    std::vector<char> plaintext( len );
+    _recv_aes.decode( ciphertext.data(), len, plaintext.data() );
 
-    // Enforce maximum frame size.
-    constexpr uint32_t MAX_LEGACY_FRAME_PLAINTEXT = 2 * 1024 * 1024; // 2 MiB
-    if( frame_len > MAX_LEGACY_FRAME_PLAINTEXT )
-    {
-       wlog( "Legacy frame length ${l} exceeds maximum ${n}", ("l", frame_len)("n", MAX_LEGACY_FRAME_PLAINTEXT) );
-       _sock.close();
-       FC_THROW_EXCEPTION( fc::exception, "legacy_frame_overflow" );
-    }
-
-    // Frame ciphertext is padded to 16-byte boundary.
-    uint32_t padded_len = 16 * ((frame_len + 15) / 16);
-    std::vector<char> ciphertext( padded_len );
-    _sock.read( ciphertext.data(), padded_len );
-
-    // Decrypt the full frame.
-    std::vector<char> plaintext( frame_len );
-    _recv_aes.decode( ciphertext.data(), padded_len, plaintext.data() );
-
-    // Return up to len bytes, buffer the rest.
-    size_t to_copy = std::min( len, plaintext.size() );
-    memcpy( buffer, plaintext.data(), to_copy );
-    if( plaintext.size() > to_copy )
-    {
-       _legacy_read_plaintext_buffer.assign( plaintext.begin() + to_copy, plaintext.end() );
-    }
-    return to_copy;
+    memcpy( buffer, plaintext.data(), len );
+    return len;
 } FC_RETHROW_EXCEPTIONS( warn, "", ("len",len) ) }
 
 
@@ -317,36 +281,15 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
       return len; // return plaintext length, not wire length
     }
 
-    // Legacy AES-CBC path (P2P-11-004 fix):
-    // The legacy framing is: 8-byte header (4-byte length + 4-byte padding/marker),
-    // followed by ciphertext padded to 16-byte boundary.
-    // We must write the full frame including padding.
+    // Legacy AES-CBC path (upstream raw CBC stream, no per-frame header):
+    //   - caller's len must be > 0 and a multiple of 16
+    //   - encrypts len bytes, writes ciphertext directly (no header)
+    FC_ASSERT( len > 0 && len % 16 == 0, "", ("len", len) );
 
-    // Enforce maximum frame size.
-    constexpr uint32_t MAX_LEGACY_FRAME_PLAINTEXT = 2 * 1024 * 1024; // 2 MiB
-    if( len > MAX_LEGACY_FRAME_PLAINTEXT )
-    {
-       wlog( "Legacy write length ${l} exceeds maximum ${n}", ("l", len)("n", MAX_LEGACY_FRAME_PLAINTEXT) );
-       FC_THROW_EXCEPTION( fc::exception, "legacy_frame_overflow" );
-    }
-
-    // Frame ciphertext is padded to 16-byte boundary.
     uint32_t padded_len = 16 * ((len + 15) / 16);
     std::vector<char> ciphertext( padded_len );
     _send_aes.encode( buffer, len, ciphertext.data() );
 
-    // Write 8-byte header (4-byte length + 4-byte reserved).
-    char header[8];
-    header[0] = (char)( len & 0xFF );
-    header[1] = (char)(( len >> 8 ) & 0xFF );
-    header[2] = (char)(( len >> 16 ) & 0xFF );
-    header[3] = (char)(( len >> 24 ) & 0xFF );
-    header[4] = 0;
-    header[5] = 0;
-    header[6] = 0;
-    header[7] = 0;
-
-    _sock.write( header, 8 );
     _sock.write( ciphertext.data(), padded_len );
     return len;
 } FC_RETHROW_EXCEPTIONS( warn, "", ("len",len) ) }

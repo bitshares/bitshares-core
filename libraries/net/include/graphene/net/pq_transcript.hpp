@@ -37,36 +37,42 @@ namespace graphene { namespace net { namespace detail {
    // Arrays preserve order.
    static fc::variant_object canonicalize_p2p_variant( const fc::variant_object& in )
    {
-      fc::mutable_variant_object out;
+      // Collect entries into a vector for sorting
+      typedef std::pair<fc::variant, fc::variant> entry_t;
+      std::vector<entry_t> entries;
+      entries.reserve( in.size() );
       for( auto it = in.begin(); it != in.end(); ++it )
+         entries.emplace_back( it->key(), it->value() );
+
+      // Recursively canonicalize values
+      for( auto& e : entries )
       {
-         const fc::variant& key = it->key();
-         const fc::variant& value = it->value();
-         if( value.is_object() )
-            out( key.as_string(), canonicalize_p2p_variant( value.get_object() ) );
-         else if( value.is_array() )
+         if( e.second.is_object() )
+            e.second = fc::variant( canonicalize_p2p_variant( e.second.get_object() ) );
+         else if( e.second.is_array() )
          {
             fc::variants array;
-            for( const fc::variant& v : value.get_array() )
+            for( const fc::variant& v : e.second.get_array() )
                if( v.is_object() )
                   array.push_back( canonicalize_p2p_variant( v.get_object() ) );
                else
                   array.push_back( v );
-            out( key.as_string(), array );
+            e.second = fc::variant( array );
          }
-         else
-            out( key.as_string(), value );
       }
-      // Sort keys lexicographically for canonical order
-      std::vector<std::string> keys;
-      keys.reserve( out.size() );
-      for( auto it = out.begin(); it != out.end(); ++it )
-         keys.push_back( it->key() );
-      std::sort( keys.begin(), keys.end() );
-      fc::mutable_variant_object sorted;
-      for( const std::string& k : keys )
-         sorted( k, out[k] );
-      return sorted;
+
+      // Sort keys lexicographically
+      std::sort( entries.begin(), entries.end(),
+         []( const entry_t& a, const entry_t& b )
+         {
+            return a.first.as_string() < b.first.as_string();
+         } );
+
+      // Build sorted output
+      fc::mutable_variant_object out;
+      for( const auto& e : entries )
+         out( e.first.as_string(), e.second );
+      return out;
    }
 
    // Compute canonical hello transcript (excludes pq_transcript_sig).
@@ -83,7 +89,7 @@ namespace graphene { namespace net { namespace detail {
       fc::raw::pack( enc, hello.chain_id );
       fc::mutable_variant_object user_data( hello.user_data );
       user_data.erase( "pq_transcript_sig" );
-      fc::raw::pack( enc, fc::variant_object( user_data ) );
+      fc::raw::pack( enc, canonicalize_p2p_variant( user_data ) );
       return enc.result();
    }
 
@@ -104,7 +110,7 @@ namespace graphene { namespace net { namespace detail {
       fc::raw::pack( enc, hello.chain_id );
       fc::mutable_variant_object user_data( hello.user_data );
       user_data.erase( "pq_transcript_sig" );
-      fc::raw::pack( enc, fc::variant_object( user_data ) );
+      fc::raw::pack( enc, canonicalize_p2p_variant( user_data ) );
       fc::raw::pack( enc, accepted.pq_memo_key );
       fc::raw::pack( enc, accepted.kem_ct_to_initiator );
       fc::raw::pack( enc, accepted.pq_identity_key );
@@ -136,7 +142,7 @@ namespace graphene { namespace net { namespace detail {
       fc::raw::pack( enc, hello.chain_id );
       fc::mutable_variant_object user_data( hello.user_data );
       user_data.erase( "pq_transcript_sig" );
-      fc::raw::pack( enc, fc::variant_object( user_data ) );
+      fc::raw::pack( enc, canonicalize_p2p_variant( user_data ) );
       fc::raw::pack( enc, pq_memo_key );
       fc::raw::pack( enc, kem_ct_to_initiator );
       fc::raw::pack( enc, pq_identity_key );
