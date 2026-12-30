@@ -62,10 +62,12 @@ void_result key_account_create_evaluator::do_evaluate(const key_account_create_o
                                  : kac_params.premium_fee;
 
    // Apply account_fee_scale_bitshifts scaling (mirrors account_evaluator.cpp):
-   // basic_fee <<= account_fee_scale_bitshifts
+   // basic_fee <<= account_fee_scale_bitshifts  (share_type is fc::safe<long>,
+   // which lacks operator<<=, so shift via raw uint64 arithmetic)
    const auto& global_properties = d.get_global_properties();
    if ( global_properties.parameters.account_fee_scale_bitshifts != 0 )
-      required_fee <<= global_properties.parameters.account_fee_scale_bitshifts;
+      required_fee = share_type( uint64_t( required_fee.value )
+                                 << global_properties.parameters.account_fee_scale_bitshifts );
 
    // Add per-kbyte data fee
    auto size = fc::raw::pack_size( op );
