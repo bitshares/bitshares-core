@@ -1628,6 +1628,11 @@ FC_API(graphene::app::database_api,
    (get_key_references)
    (is_public_key_registered)
 
+   // Key-addressed transfers (BTS-KA-1 / Fork 3)
+   (get_key_balances)
+   (get_key_account)
+   (list_key_accounts)
+
    // Accounts
    (get_account_id_from_string)
    (get_accounts)
