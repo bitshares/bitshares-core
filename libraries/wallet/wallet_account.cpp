@@ -29,6 +29,7 @@
 #include <graphene/wallet/wallet.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/chain/key_balance_object.hpp>
+#include <graphene/app/database_api.hpp>
 
 #include <fc/crypto/base58.hpp>
 #include <fc/crypto/pq_types.hpp>
@@ -479,7 +480,7 @@ namespace graphene { namespace wallet { namespace detail {
       op.deposit_to_account = deposit_to;
       op.balance_owner_key = pq_key;
       for( const auto& kbo : balances )
-         op.balances_to_claim.push_back(kbo.id);
+         op.balances_to_claim.push_back( key_balance_id_type( kbo.id ) );
 
       signed_transaction tx;
       tx.operations.push_back(op);

@@ -416,7 +416,7 @@ std::string operation_printer::operator()(const graphene::protocol::key_transfer
    auto from = wallet.get_account( op.from );
    out << "Transfer " << format_asset( op.amount )
        << " from " << from.name
-       << " to PQ key hash " << fc::to_hex( std::string( op.to_key_hash.data.data(), op.to_key_hash.data.size() ) );
+       << " to PQ key hash " << fc::to_hex( reinterpret_cast<const char*>( op.to_key_hash.data.data() ), op.to_key_hash.data.size() );
    if( op.memo )
       out << " (PQ memo, classical fields zeroed)";
    print_fee( op.fee );
