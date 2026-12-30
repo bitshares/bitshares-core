@@ -48,21 +48,24 @@ void_result key_account_create_evaluator::do_evaluate(const key_account_create_o
    // Name must be valid
    FC_ASSERT( is_valid_name( op.name ), "key_account_create name '${n}' is not valid", ("n", op.name) );
 
-   // fee_paying_account must be set (the swept-balance-pays path is not yet implemented)
-   FC_ASSERT( op.fee_paying_account.valid(),
-              "key_account_create requires a fee_paying_account" );
-
    // Account name must not already exist
    auto& acnt_idx = d.get_index_type<account_index>().indices().get<by_name>();
    FC_ASSERT( acnt_idx.find( op.name ) == acnt_idx.end(),
               "Account '${a}' already exists.", ("a", op.name) );
 
-   // Fee tier: basic for cheap names, premium otherwise
+   // Fee tier: basic for cheap names, premium otherwise (§4.5: is_cheap_name
+   // selects basic vs premium, including account_fee_scale_bitshifts scaling)
    const auto& current_fees = d.current_fee_schedule();
    const auto& kac_params = current_fees.get<key_account_create_operation>();
    share_type required_fee = is_cheap_name( op.name )
                                  ? kac_params.basic_fee
                                  : kac_params.premium_fee;
+
+   // Apply account_fee_scale_bitshifts scaling (mirrors account_evaluator.cpp):
+   // basic_fee <<= account_fee_scale_bitshifts
+   const auto& global_properties = d.get_global_properties();
+   if ( global_properties.parameters.account_fee_scale_bitshifts != 0 )
+      required_fee <<= global_properties.parameters.account_fee_scale_bitshifts;
 
    // Add per-kbyte data fee
    auto size = fc::raw::pack_size( op );
@@ -71,6 +74,23 @@ void_result key_account_create_evaluator::do_evaluate(const key_account_create_o
    FC_ASSERT( op.fee.amount >= required_fee,
               "Insufficient fee for key_account_create: paid ${p}, required ${r}",
               ("p", op.fee.amount)("r", required_fee) );
+
+   // When fee_paying_account is unset, the swept core balance must cover the fee
+   if ( !op.fee_paying_account.valid() )
+   {
+      const pq_key_hash_type key_hash = pq_key_hash_raw( op.key.which(), op.key.data() );
+      auto& kbo_idx = d.get_index_type<key_balance_index>().indices().get<by_owner>();
+      share_type swept_core = 0;
+      auto lower = kbo_idx.lower_bound( boost::make_tuple( key_hash, asset_id_type() ) );
+      for ( auto itr = lower; itr != kbo_idx.end() && itr->owner_hash == key_hash; ++itr )
+      {
+         if ( itr->balance.asset_id == asset_id_type() )
+            swept_core += itr->balance.amount;
+      }
+      FC_ASSERT( swept_core >= required_fee,
+                 "Swept core balance insufficient for key_account_create fee: swept ${s}, required ${r}",
+                 ("s", swept_core)("r", required_fee) );
+   }
 
    return {};
 }
@@ -82,15 +102,30 @@ object_id_type key_account_create_evaluator::do_apply(const key_account_create_o
    // Compute the PQ key hash for sweeping
    const pq_key_hash_type key_hash = pq_key_hash_raw( op.key.which(), op.key.data() );
 
+   // Determine registrar/referrer and fee payment mode
+   const bool has_fee_payer = op.fee_paying_account.valid();
+   const account_id_type registrar = has_fee_payer ? *op.fee_paying_account : GRAPHENE_NULL_ACCOUNT;
+   const account_id_type referrer  = has_fee_payer ? *op.fee_paying_account : GRAPHENE_NULL_ACCOUNT;
+   const account_id_type lifetime  = has_fee_payer ? *op.fee_paying_account : GRAPHENE_NULL_ACCOUNT;
+
    // Create the new account object
    const auto& new_acnt_object = d.create<account_object>( [&]( account_object& obj ) {
-      obj.registrar = *op.fee_paying_account;
-      obj.referrer = *op.fee_paying_account;
-      obj.lifetime_referrer = *op.fee_paying_account;
+      obj.registrar = registrar;
+      obj.referrer = referrer;
+      obj.lifetime_referrer = lifetime;
 
       const auto& global_properties = d.get_global_properties();
-      obj.network_fee_percentage = global_properties.parameters.network_percent_of_fee;
-      obj.lifetime_referrer_fee_percentage = global_properties.parameters.lifetime_referrer_percent_of_fee;
+      if ( has_fee_payer )
+      {
+         obj.network_fee_percentage = global_properties.parameters.network_percent_of_fee;
+         obj.lifetime_referrer_fee_percentage = global_properties.parameters.lifetime_referrer_percent_of_fee;
+      }
+      else
+      {
+         // No fee_paying_account: referral economy disabled for this account
+         obj.network_fee_percentage = 0;
+         obj.lifetime_referrer_fee_percentage = 0;
+      }
       obj.referrer_rewards_percentage = 0;
 
       obj.name = op.name;
@@ -128,6 +163,9 @@ object_id_type key_account_create_evaluator::do_apply(const key_account_create_o
       balances_to_sweep.push_back( key_balance_id_type( itr->id ) );
    }
 
+   const account_id_type new_acct_id = account_id_type( new_acnt_object.id );
+   share_type swept_core_balance = 0;
+
    for ( const auto& bid : balances_to_sweep )
    {
       const key_balance_object& kbo = bid(d);
@@ -135,11 +173,26 @@ object_id_type key_account_create_evaluator::do_apply(const key_account_create_o
                  "key_account_create balance owner hash mismatch: balance ${id} is owned by a different PQ key",
                  ("id", bid) );
 
+      // Track swept core balance for fee payment when no fee_paying_account
+      if ( kbo.balance.asset_id == asset_id_type() )
+         swept_core_balance += kbo.balance.amount;
+
       // Credit the new account with the full balance
-      d.adjust_balance( account_id_type( new_acnt_object.id ), kbo.balance );
+      d.adjust_balance( new_acct_id, kbo.balance );
 
       // Remove the key_balance_object (full-claim semantics)
       d.remove( kbo );
+   }
+
+   // Pay fee from swept core balance if no fee_paying_account
+   if ( !has_fee_payer )
+   {
+      FC_ASSERT( swept_core_balance >= op.fee.amount,
+                 "Swept core balance insufficient for key_account_create fee: swept ${s}, required ${r}",
+                 ("s", swept_core_balance)("r", op.fee.amount) );
+
+      // Debit the fee from the new account's core balance (swept balance pays)
+      d.adjust_balance( new_acct_id, -op.fee );
    }
 
    return new_acnt_object.id;

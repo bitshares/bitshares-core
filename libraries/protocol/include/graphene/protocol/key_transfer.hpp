@@ -89,9 +89,19 @@ struct key_claim_operation : public base_operation
    pq_public_key_type          balance_owner_key;    // raw PQ key revealed at claim
    vector<key_balance_id_type> balances_to_claim;   // explicit, non-empty
 
-   account_id_type fee_payer() const { return account_id_type(); } // no fee payer; PQ key authorizes
+   account_id_type fee_payer() const { return deposit_to_account; }
    share_type calculate_fee(const fee_params_t&) const { return 0; }
    void validate() const;
+   // BTS-KA-1 spec4.4: key_claim authorization is the PQ signature itself
+   // (balance_owner_key); deposit_to_account is the destination of the swept
+   // balance, not an authorizer. The generic operation visitor inserts
+   // fee_payer() into the required-active set; remove it here so the deposit
+   // account is not required to sign. Per-op scope, so multi-op transactions
+   // that genuinely need deposit_to_account still require it from that op.
+   void get_required_active_authorities( flat_set<account_id_type>& active ) const
+   {
+      active.erase( deposit_to_account );
+   }
    void get_required_authorities(vector<authority>& a) const
    {
       a.push_back( authority(1, balance_owner_key, 1) );  // PQ authority entry
@@ -127,6 +137,21 @@ struct key_account_create_operation : public base_operation
    account_id_type fee_payer() const
    {
       return fee_paying_account.valid() ? *fee_paying_account : account_id_type();
+   }
+   // BTS-KA-1 spec §4.5: signature authority is the PQ key itself, plus the
+   // active authority of fee_paying_account when set. fee_payer() already
+   // inserts fee_paying_account into required_active via the generic visitor;
+   // we add the PQ key authority here.
+   void get_required_authorities( vector<authority>& a ) const
+   {
+      a.push_back( authority( 1, key, 1 ) );  // PQ key authority
+   }
+   // BTS-KA-1 spec §4.5: impacted accounts = fee_paying_account when set;
+   // empty otherwise (new account id not knowable client-side pre-apply).
+   void get_impacted_accounts( flat_set<account_id_type>& a ) const
+   {
+      if ( fee_paying_account.valid() )
+         a.insert( *fee_paying_account );
    }
    share_type calculate_fee(const fee_params_t& k) const;
    void validate() const;

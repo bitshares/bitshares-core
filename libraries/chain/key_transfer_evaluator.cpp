@@ -68,6 +68,7 @@ void_result key_transfer_evaluator::do_apply(const key_transfer_operation& op)
    auto& idx = d.get_index_type<key_balance_index>().indices().get<by_owner>();
    auto itr = idx.find( boost::make_tuple( op.to_key_hash, op.amount.asset_id ) );
 
+   bool created_new = false;
    if ( itr != idx.end() )
    {
       // Merge-on-credit: credit existing object, never create a second
@@ -79,11 +80,22 @@ void_result key_transfer_evaluator::do_apply(const key_transfer_operation& op)
    else
    {
       // Create new key_balance_object
+      created_new = true;
       d.create<key_balance_object>( [&]( key_balance_object& kbo ) {
          kbo.owner_hash = op.to_key_hash;
          kbo.balance = op.amount;
          kbo.last_update = d.head_block_time();
       } );
+   }
+
+   // key_balance_create_fee is contextual: charged only when a new object is
+   // created (calculate_fee returns base fee without it; the evaluator adds it
+   // here, mirroring how transfer reports memo bytes for contextual fees).
+   if ( created_new )
+   {
+      const auto& current_fees = d.current_fee_schedule();
+      const auto& kt_params = current_fees.get<key_transfer_operation>();
+      d.adjust_balance( op.from, -asset( kt_params.key_balance_create_fee ) );
    }
 
    return {};
