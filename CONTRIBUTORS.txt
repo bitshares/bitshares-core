@@ -30,6 +30,7 @@ Michael Vandeberg <mvandeberg@users.noreply.github.com>
 James Calfee <james@jcalfee.info>
 ioBanker <37595908+ioBanker@users.noreply.github.com>
 Alexey Frolov <alexey.frolov@aetsoft.by>
+froooze <alex@shilfe.de>
 syalon <hanomirin@foxmail.com>
 takaaki7 <nakama67006700@gmail.com>
 Nicolas Wack <wackou@gmail.com>
@@ -42,6 +43,7 @@ Zapata <marco.tessari@gmail.com>
 btcinshares <btcinshares@protonmail.com>
 crazybits <crazybit.github@gmail.com>
 Anzhy Cherrnyavski <a.chernyavski@pixelplex.io>
+Cursor Agent <cursoragent@cursor.com>
 Tengfei Niu <spartucus@users.noreply.github.com>
 Tiago Peralta <tperalta82@gmail.com>
 xiao93 <42384581+xiao93@users.noreply.github.com>
@@ -56,7 +58,10 @@ d.yakovitsky <d.yakovitsky@aetsoft.by>
 ddylko <ddylko@ddylkoPC>
 iHashFury <iPerky@users.noreply.github.com>
 necklace <necklace@163.com>
+nullcoset <nullcoset@onet.pl>
+pi314x <feth@gmx.at>
 xuquan316 <xuquan316@vip.qq.com>
+Adwitiya Mourya <95630928+dotSlash-Adwitiya@users.noreply.github.com>
 Bartek Wrona <wrona@syncad.com>
 BhuzOr <giaquinta.adriano@gmail.com>
 Blockchain Projects BV <info@blockchainprojectsbv.com>

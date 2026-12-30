@@ -28,6 +28,8 @@
 #include <fc/io/json.hpp>
 #include <fc/exception/exception.hpp>
 
+#include <curl/curl.h>
+
 static size_t curl_write_function(void *contents, size_t size, size_t nmemb, void *userp)
 {
    ((std::string*)userp)->append((char*)contents, size * nmemb);
@@ -35,6 +37,68 @@ static size_t curl_write_function(void *contents, size_t size, size_t nmemb, voi
 }
 
 namespace graphene { namespace utilities {
+
+namespace detail {
+
+class curl_wrapper
+{
+public:
+   curl_wrapper();
+
+   // Note: the numbers are used in the request() function. If we need to update or add, please check the function
+   enum class http_request_method
+   {
+      HTTP_GET     = 0,
+      HTTP_POST    = 1,
+      HTTP_HEAD    = 2,
+      HTTP_PUT     = 3,
+      HTTP_DELETE  = 4,
+      HTTP_PATCH   = 5,
+      HTTP_OPTIONS = 6
+   };
+
+   struct http_response_code
+   {
+      static constexpr uint16_t HTTP_200 = 200;
+      static constexpr uint16_t HTTP_401 = 401;
+      static constexpr uint16_t HTTP_413 = 413;
+   };
+
+   struct http_response
+   {
+      uint16_t    code;
+      std::string content;
+      bool is_200() const; ///< @return if @ref code is 200
+   };
+
+   http_response request( http_request_method method,
+                          const std::string& url,
+                          const std::string& auth,
+                          const std::string& query ) const;
+
+   http_response get( const std::string& url, const std::string& auth ) const;
+   http_response del( const std::string& url, const std::string& auth ) const;
+   http_response post( const std::string& url, const std::string& auth, const std::string& query ) const;
+   http_response put( const std::string& url, const std::string& auth, const std::string& query ) const;
+
+private:
+
+   static CURL* init_curl();
+   static curl_slist* init_request_headers();
+
+   struct curl_deleter
+   {
+      void operator()( CURL* p_curl ) const;
+   };
+
+   struct curl_slist_deleter
+   {
+      void operator()( curl_slist* slist ) const;
+   };
+
+   std::unique_ptr<CURL, curl_deleter> curl { init_curl() };
+   std::unique_ptr<curl_slist, curl_slist_deleter> request_headers { init_request_headers() };
+};
 
 static bool handle_bulk_response( uint16_t http_code, const std::string& curl_read_buffer )
 {
@@ -64,17 +128,6 @@ static bool handle_bulk_response( uint16_t http_code, const std::string& curl_re
       elog( "${code} error: ${e}", ("code", std::to_string(http_code)) ("e", curl_read_buffer) );
    }
    return false;
-}
-
-std::vector<std::string> createBulk(const fc::mutable_variant_object& bulk_header, std::string&& data)
-{
-   std::vector<std::string> bulk;
-   fc::mutable_variant_object final_bulk_header;
-   final_bulk_header["index"] = bulk_header;
-   bulk.push_back(fc::json::to_string(final_bulk_header));
-   bulk.emplace_back(std::move(data));
-
-   return bulk;
 }
 
 bool curl_wrapper::http_response::is_200() const
@@ -194,9 +247,32 @@ curl_wrapper::http_response curl_wrapper::put( const std::string& url, const std
    return request( http_request_method::HTTP_PUT, url, auth, query );
 }
 
+class es_client_impl
+{
+public:
+   curl_wrapper curl;
+};
+
+} // namespace detail
+
+std::vector<std::string> createBulk(const fc::mutable_variant_object& bulk_header, std::string&& data)
+{
+   std::vector<std::string> bulk;
+   fc::mutable_variant_object final_bulk_header;
+   final_bulk_header["index"] = bulk_header;
+   bulk.push_back(fc::json::to_string(final_bulk_header));
+   bulk.emplace_back(std::move(data));
+
+   return bulk;
+}
+
+es_client::es_client( const std::string& p_base_url, const std::string& p_auth )
+: base_url(p_base_url), auth(p_auth), my( std::make_shared<detail::es_client_impl>() )
+{}
+
 bool es_client::check_status() const
 {
-   const auto response = curl.get( base_url + "_nodes", auth );
+   const auto response = my->curl.get( base_url + "_nodes", auth );
 
    // Note: response.code is ignored here
    return !response.content.empty();
@@ -204,7 +280,7 @@ bool es_client::check_status() const
 
 std::string es_client::get_version() const
 { try {
-   const auto response = curl.get( base_url, auth );
+   const auto response = my->curl.get( base_url, auth );
    if( !response.is_200() )
       FC_THROW( "Error on es_client::get_version(): code = ${code}, message = ${message} ",
                 ("code", response.code) ("message", response.content) );
@@ -232,14 +308,14 @@ void es_client::check_version_7_or_above( bool& result ) const noexcept
 bool es_client::send_bulk( const std::vector<std::string>& bulk_lines ) const
 {
    auto bulk_str = boost::algorithm::join( bulk_lines, "\n" ) + "\n";
-   const auto response = curl.post( base_url + "_bulk", auth, bulk_str );
+   const auto response = my->curl.post( base_url + "_bulk", auth, bulk_str );
 
-   return handle_bulk_response( response.code, response.content );
+   return detail::handle_bulk_response( response.code, response.content );
 }
 
 bool es_client::del( const std::string& path ) const
 {
-   const auto response = curl.del( base_url + path, auth );
+   const auto response = my->curl.del( base_url + path, auth );
 
    // Note: response.code is ignored here
    return !response.content.empty();
@@ -247,7 +323,7 @@ bool es_client::del( const std::string& path ) const
 
 std::string es_client::get( const std::string& path ) const
 {
-   const auto response = curl.get( base_url + path, auth );
+   const auto response = my->curl.get( base_url + path, auth );
 
    // Note: response.code is ignored here
    return response.content;
@@ -255,7 +331,7 @@ std::string es_client::get( const std::string& path ) const
 
 std::string es_client::query( const std::string& path, const std::string& query ) const
 {
-   const auto response = curl.post( base_url + path, auth, query );
+   const auto response = my->curl.post( base_url + path, auth, query );
 
    // Note: response.code is ignored here
    return response.content;

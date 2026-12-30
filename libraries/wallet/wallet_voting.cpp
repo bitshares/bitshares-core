@@ -55,6 +55,7 @@ namespace graphene { namespace wallet { namespace detail {
       }
       return chain::pq_public_key_type::from_string( key );
    }
+using graphene::utilities::key_to_wif;
 
    template<typename WorkerInit>
    static WorkerInit _create_worker_initializer( const variant& worker_settings )

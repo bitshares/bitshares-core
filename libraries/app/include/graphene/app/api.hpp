@@ -38,9 +38,12 @@
 #include <graphene/net/node.hpp>
 
 #include <fc/api.hpp>
+#include <fc/exception/exception.hpp>
 #include <fc/optional.hpp>
 #include <fc/crypto/elliptic.hpp>
 #include <fc/network/ip.hpp>
+#include <fc/thread/future.hpp>
+#include <fc/thread/mutex.hpp>
 
 #include <boost/container/flat_set.hpp>
 
@@ -60,6 +63,15 @@ namespace graphene { namespace app {
    using std::map;
 
    class application;
+
+   /**
+    * @brief Failure while waiting on a broadcast that was not included in a block.
+    *
+    * Thrown by @ref network_broadcast_api::broadcast_transaction_synchronous when chain time
+    * passes the transaction expiration. Not a consensus error and not part of the success payload.
+    */
+   FC_DECLARE_EXCEPTION( network_broadcast_exception, 3110000 )
+   FC_DECLARE_DERIVED_EXCEPTION( tx_expired, network_broadcast_exception, 3110001 )
 
    /**
     * @brief The history_api class implements the RPC API for account history
@@ -354,6 +366,12 @@ namespace graphene { namespace app {
          /** This version of broadcast transaction registers a callback method that will be called when the
           * transaction is included into a block.  The callback method includes the transaction id, block number,
           * and transaction number in the block.
+          *
+          * The callback is invoked at most once, and the registration is removed before it runs. If chain time
+          * passes the transaction expiration first, the registration is removed and the callback is not invoked,
+          * so a success notice is never delivered with a different payload.
+          * A later registration for the same transaction id is kept alongside any registration already waiting;
+          * it does not replace the earlier callback.
           * @param cb the callback method
           * @param trx the transaction
           */
@@ -361,6 +379,9 @@ namespace graphene { namespace app {
 
          /** This version of broadcast transaction waits until the transaction is included into a block,
           *  then the transaction id, block number, and transaction number in the block will be returned.
+          *
+          *  If the transaction is not included before chain time passes its expiration, this throws
+          *  @ref tx_expired. The returned confirmation object is unchanged when the transaction is included.
           * @param trx the transaction
           * @return info about the block including the transaction
           */
@@ -381,10 +402,42 @@ namespace graphene { namespace app {
           * to be notified when a particular txid is included in a block.
           */
          void on_applied_block( const signed_block& b );
+
+         /**
+          * @brief Not reflected, thus not accessible to API clients.
+          *
+          * Number of confirmation callbacks still waiting for inclusion or expiration.
+          */
+         size_t pending_callback_count() const;
       private:
-         boost::signals2::scoped_connection             _applied_block_connection;
-         map<transaction_id_type,confirmation_callback> _callbacks;
-         application&                                   _app;
+         /// One waiter for a broadcast transaction. Several may share one transaction id.
+         struct callback_entry
+         {
+            uint64_t                          ticket = 0;
+            confirmation_callback             on_confirm;
+            /// Set by broadcast_transaction_synchronous so expiration can reject the waiter.
+            fc::promise<variant>::ptr         result;
+         };
+
+         /// Every registration for one transaction id, dropped together once the id is resolved.
+         struct callback_subscription
+         {
+            time_point_sec           expiration;
+            vector<callback_entry>   entries;
+         };
+
+         /// @pre _callback_mutex is locked by the caller
+         void remove_callback_locked( const transaction_id_type& id, uint64_t ticket );
+
+         void broadcast_transaction_with_callback_impl( confirmation_callback cb,
+                                                        const precomputable_transaction& trx,
+                                                        fc::promise<variant>::ptr result );
+
+         boost::signals2::scoped_connection                  _applied_block_connection;
+         mutable fc::mutex                                   _callback_mutex;
+         map<transaction_id_type, callback_subscription>     _callbacks;
+         uint64_t                                            _next_callback_ticket = 1;
+         application&                                        _app;
    };
 
    /**

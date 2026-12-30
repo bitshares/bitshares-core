@@ -58,6 +58,8 @@ namespace graphene { namespace wallet { namespace detail {
       fc::variant v( stored );
       return v.as<fc::mldsa87_private_key>( 1 );
    }
+using graphene::utilities::wif_to_key;
+using graphene::utilities::key_to_wif;
 
    signed_transaction wallet_api_impl::register_account(string name, public_key_type owner,
          public_key_type active, string  registrar_account, string  referrer_account,

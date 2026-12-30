@@ -1,7 +1,3 @@
 "bts-seed1.abit-more.com:62015",     // abit           (Germany)
-"seed.roelandp.nl:1776",             // roelandp       (Canada)
-"seed1.xbts.io:1776",                // xbts.io        (Germany)
-"seed2.xbts.io:1776",                // xbts.io        (Germany)
-"seed4.xbts.io:1776",                // xbts.io        (Germany)
-"seeds.btsnodes.com:1776",           // Community
 "207.148.107.98:1776",               // clone          (Japan)
+"seeds.btsnodes.com:1776",           // Community
