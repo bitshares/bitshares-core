@@ -403,9 +403,8 @@ BOOST_AUTO_TEST_CASE( key_claim_raw_pq_key_authority_accepted )
    BOOST_REQUIRE_EQUAL( other[0].pq_key_auths.value.size(), 1u );
    BOOST_REQUIRE( other[0].pq_key_auths.value.find( pq_key ) != other[0].pq_key_auths.value.end() );
 
-   // Classical signature for deposit_to_account's active authority.
-   trx.sign( class_sk, rk2_chain_id );
-
+   // PQ signature alone authorizes — deposit_to_account not required to sign
+   // (fee_payer() returns deposit_to_account but get_required_active_authorities erases it).
    // PQ signature over the per-key message for balance_owner_key.
    pq_signature_store store;
    store.add( pq_signature_type( 0, pq_key.key_id(), rk2_sign_pq_leg( sk, trx, pq_key ) ) );
@@ -437,10 +436,11 @@ BOOST_AUTO_TEST_CASE( key_claim_raw_pq_key_authority_rejected_without_pq_sig )
 
    signed_transaction trx;
    trx.operations.push_back( op );
-   trx.sign( class_sk, rk2_chain_id );
 
-   // No PQ signature: the raw PQ key authority cannot be satisfied,
-   // so verify_authority must reject with tx_missing_other_auth.
+   // No PQ signature and no classical signature for deposit_to_account
+   // (fee_payer() returns deposit_to_account but get_required_active_authorities erases it).
+   // The raw PQ key authority cannot be satisfied without a PQ signature,
+   // so verify_authority must reject.
    pq_signature_store empty_store;
 
    auto get_active = [&deposit_auth]( account_id_type ) -> const authority* { return &deposit_auth; };
@@ -474,11 +474,10 @@ BOOST_AUTO_TEST_CASE( key_claim_raw_pq_key_authority_rejected_with_wrong_pq_key 
 
    signed_transaction trx;
    trx.operations.push_back( op );
-   trx.sign( class_sk, rk2_chain_id );
 
-   // The attacker signs the per-key message computed for the DECLARED key id,
-   // but with the attacker's private key; verification must fail because the
-   // signature does not verify under the declared key.
+   // No classical signature for deposit_to_account (fee_payer() returns it but
+   // get_required_active_authorities erases it). The attacker's PQ signature
+   // does not verify under the declared key, so verify_authority must reject.
    pq_signature_store store;
    fc::sha256 declared_key_msg = rk2_per_key_message( trx, pq_key_declared );
    std::vector<char> msg( declared_key_msg.data(), declared_key_msg.data() + declared_key_msg.data_size() );
