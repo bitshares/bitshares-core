@@ -265,7 +265,6 @@ BOOST_AUTO_TEST_CASE( key_claim_sweeps_balance_and_removes_object )
    // Sender account with a classical key
    fc::ecc::private_key sender_sk = fc::ecc::private_key::generate();
    auto from = create_and_fund_account( *this, "from-acct", sender_sk );
-   generate_block();
 
    // Recipient account
    fc::ecc::private_key to_sk = fc::ecc::private_key::generate();

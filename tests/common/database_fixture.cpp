@@ -41,6 +41,7 @@
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/htlc_object.hpp>
+#include <graphene/chain/key_balance_object.hpp>
 #include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/hardfork_visitor.hpp>
 
@@ -675,6 +676,12 @@ void database_fixture_base::verify_asset_supplies( const database& db )
    for( auto itr = htlc_idx.begin(); itr != htlc_idx.end(); ++itr )
    {
       total_balances[itr->transfer.asset_id] += itr->transfer.amount;
+   }
+
+   // key_balance_object (BTS-KA-1 WP-K3)
+   for( const key_balance_object& kbo : db.get_index_type<key_balance_index>().indices() )
+   {
+      total_balances[kbo.balance.asset_id] += kbo.balance.amount;
    }
 
    for( const asset_object& asset_obj : db.get_index_type<asset_index>().indices() )

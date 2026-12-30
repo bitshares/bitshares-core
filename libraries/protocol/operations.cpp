@@ -79,7 +79,8 @@ struct operation_get_required_auth
 
    template<typename T>
    void operator()( const T& v ) const {
-      active.insert( v.fee_payer() );
+      if( v.fee_payer() != account_id_type() )
+         active.insert( v.fee_payer() );
       v.get_required_active_authorities( active );
       v.get_required_owner_authorities( owner );
       v.get_required_authorities( other );

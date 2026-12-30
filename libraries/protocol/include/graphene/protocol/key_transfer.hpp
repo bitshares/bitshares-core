@@ -89,7 +89,7 @@ struct key_claim_operation : public base_operation
    pq_public_key_type          balance_owner_key;    // raw PQ key revealed at claim
    vector<key_balance_id_type> balances_to_claim;   // explicit, non-empty
 
-   account_id_type fee_payer() const { return deposit_to_account; }
+   account_id_type fee_payer() const { return account_id_type(); } // no fee payer; PQ key authorizes
    share_type calculate_fee(const fee_params_t&) const { return 0; }
    void validate() const;
    void get_required_authorities(vector<authority>& a) const
