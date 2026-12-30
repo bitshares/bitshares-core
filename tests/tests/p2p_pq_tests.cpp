@@ -773,4 +773,96 @@ BOOST_AUTO_TEST_CASE( f6_gcm_record_roundtrip_odd_and_large_payloads )
    server.close();
 }
 
+//------------------------------------------------------------------------------
+// F7: GCM replay / nonce mismatch protection
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( f7_gcm_replay_nonce_mismatch )
+{
+   fc::thread net_thread( "f7_gcm_net" );
+   fc::tcp_server server;
+   server.set_reuse_address();
+   server.listen( 0 );
+   const fc::ip::endpoint listen_ep(
+      fc::ip::address( "127.0.0.1" ), server.get_local_endpoint().port() );
+
+   stcp_socket server_sock;
+   stcp_socket client_sock;
+
+   fc::future<void> accept_done = net_thread.async( [&]() {
+      server.accept( server_sock.get_socket() );
+      server_sock.accept();
+   }, "f7_gcm_accept" );
+   net_thread.async( [&]() {
+      client_sock.connect_to( listen_ep );
+   }, "f7_gcm_connect" ).wait();
+   accept_done.wait();
+
+   std::array<unsigned char, 32> session_secret{};
+   for( size_t i = 0; i < session_secret.size(); ++i )
+      session_secret[i] = static_cast<unsigned char>( 0xA0 + i );
+   net_thread.async( [&]() {
+      client_sock.rekey_with_pq_secret( session_secret, true );
+      server_sock.rekey_with_pq_secret( session_secret, false );
+   }, "f7_gcm_rekey" ).wait();
+
+   // 1. Send a valid record: client -> server, nonce=0
+   std::vector<char> payload = { 'h', 'e', 'l', 'l', 'o' };
+   net_thread.async( [&]() {
+      client_sock.write( payload.data(), payload.size() );
+      client_sock.flush();
+   }, "f7_gcm_send_valid" ).wait();
+
+   std::vector<char> received( payload.size() );
+   net_thread.async( [&]() {
+      server_sock.read( received.data(), received.size() );
+   }, "f7_gcm_recv_valid" ).wait();
+   BOOST_CHECK_EQUAL_COLLECTIONS( received.begin(), received.end(),
+                                  payload.begin(), payload.end() );
+   // Server's recv nonce counter is now 1
+
+   // 2. Send a replay record with a stale nonce (nonce=0) directly on the wire.
+   //    The server expects nonce=1, so this must be rejected.
+   //    Wire format: uint32_t length (LE) + 12-byte nonce + ciphertext + 16-byte tag.
+   std::vector<char> wire_record;
+   uint32_t plaintext_len = 0;
+   wire_record.insert( wire_record.end(),
+       reinterpret_cast<const char*>(&plaintext_len),
+       reinterpret_cast<const char*>(&plaintext_len) + 4 );
+   std::array<unsigned char, 12> stale_nonce{}; // all zeros = counter 0 (stale)
+   wire_record.insert( wire_record.end(),
+       reinterpret_cast<const char*>(stale_nonce.data()),
+       reinterpret_cast<const char*>(stale_nonce.data()) + 12 );
+   // 0 bytes ciphertext + 16 bytes dummy tag (nonce check fails first, tag not validated)
+   std::array<unsigned char, 16> dummy_tag{};
+   wire_record.insert( wire_record.end(),
+       reinterpret_cast<const char*>(dummy_tag.data()),
+       reinterpret_cast<const char*>(dummy_tag.data()) + 16 );
+
+   net_thread.async( [&]() {
+      client_sock.get_socket().write( wire_record.data(), wire_record.size() );
+   }, "f7_gcm_send_replay" ).wait();
+
+   // 3. Server reads: expects nonce=1, gets nonce=0 -> pq_gcm_nonce_mismatch
+   std::vector<char> dummy( 1 );
+   bool threw = false;
+   try
+   {
+      net_thread.async( [&]() {
+         server_sock.read( dummy.data(), dummy.size() );
+      }, "f7_gcm_recv_replay" ).wait();
+   }
+   catch( const fc::exception& )
+   {
+      threw = true;
+   }
+   BOOST_CHECK( threw );
+
+   // Cleanup
+   net_thread.async( [&]() {
+      client_sock.close();
+      server_sock.close();
+   }, "f7_gcm_close" ).wait();
+   server.close();
+}
+
 BOOST_AUTO_TEST_SUITE_END()
