@@ -796,6 +796,42 @@ void market_history_plugin::plugin_initialize(const boost::program_options::vari
       my->_max_order_his_records_per_market = options["max-order-his-records-per-market"].as<uint32_t>();
    if( options.count( "max-order-his-seconds-per-market" ) > 0 )
       my->_max_order_his_seconds_per_market = options["max-order-his-seconds-per-market"].as<uint32_t>();
+
+   // Register a history pruner so chain pruning can trim market history
+   // below the oldest trusted pin (§7). The plugin owns these object types,
+   // so the pruning lives here and the chain calls it back.
+   // Order history is left to the plugin's own retention limits: the market
+   // ticker meta object references its oldest record (rolling_min_order_his_id)
+   // and would dangle if the chain pruner removed it out from under it.
+   database().register_history_pruner( "market_history",
+      [this]( uint32_t horizon_block, fc::time_point_sec horizon_time ) -> uint64_t
+      {
+         (void)horizon_block;
+         if( horizon_time == fc::time_point_sec() )
+            return 0;
+         uint64_t removed = 0;
+         auto& db = database();
+
+         // Trade buckets
+         {
+            const auto& idx = db.get_index_type<bucket_index>().indices().get<by_key>();
+            std::vector<object_id_type> doomed;
+            for( const auto& b : idx )
+               if( b.key.open < horizon_time )
+                  doomed.push_back( b.id );
+            for( const auto& id : doomed ) { db.remove( db.get_object( id ) ); ++removed; }
+         }
+         // Liquidity pool history
+         {
+            const auto& idx = db.get_index_type<liquidity_pool_history_index>().indices().get<by_id>();
+            std::vector<object_id_type> doomed;
+            for( const auto& h : idx )
+               if( h.time < horizon_time )
+                  doomed.push_back( h.id );
+            for( const auto& id : doomed ) { db.remove( db.get_object( id ) ); ++removed; }
+         }
+         return removed;
+      } );
 } FC_CAPTURE_AND_RETHROW() }
 
 void market_history_plugin::plugin_startup()

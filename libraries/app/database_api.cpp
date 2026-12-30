@@ -23,12 +23,18 @@
  */
 
 #include <graphene/app/database_api.hpp>
+#include <graphene/app/archive_tier.hpp>
 
 #include "database_api_impl.hxx"
 
 #include <graphene/app/util.hpp>
+
+#include <memory>
+#include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/get_config.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pruning_policy.hpp>
+#include <graphene/chain/state_snapshot.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
 #include <graphene/protocol/pq_key.hpp>
@@ -43,6 +49,17 @@
 #include <cctype>
 
 using namespace graphene::chain;
+namespace {
+
+uint64_t load_u64_le( const char* p )
+{
+   uint64_t v = 0;
+   for( int i = 7; i >= 0; --i )
+      v = (v << 8) | uint8_t(p[i]);
+   return v;
+}
+
+} // namespace
 
 template class fc::api<graphene::app::database_api>;
 
@@ -145,7 +162,6 @@ fc::variants database_api::get_objects( const vector<object_id_type>& ids, optio
 fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, optional<bool> subscribe )const
 {
    bool to_subscribe = get_whether_to_subscribe( subscribe );
-
    fc::variants result;
    result.reserve(ids.size());
 
@@ -163,6 +179,15 @@ fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, 
          if( to_subscribe && !id.is<operation_history_id_type>() && !id.is<account_history_id_type>() )
             this->subscribe_to_item( id );
          return obj->to_variant();
+      }
+      // P-6: if pruning is enabled and the object type is prunable, a missing
+      // object means it was pruned below the horizon — throw a distinguishable
+      // error instead of silently returning null (§4 of PUBLIC_SPEC.md).
+      if( _db.pruning_enabled() && cse::pruning_policy::may_prune(id.space(), id.type()) )
+      {
+         FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                             "object ${id} pruned below oldest trusted pin ${p}",
+                             ("id", id)("p", _db.oldest_trusted_pin()) );
       }
       return {};
    });
@@ -263,6 +288,18 @@ optional<maybe_signed_block_header> database_api_impl::get_block_header(
    auto result = _db.fetch_block_by_number(block_num);
    if(result)
       return maybe_signed_block_header( *result, with_witness_signature );
+
+   if(block_num < _db.oldest_retained_block_num())
+   {
+      if(!_db.archive_tier_url().empty())
+      {
+         auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+         auto fetch_result = client->fetch_block_by_number(block_num);
+         if(fetch_result.found)
+            return maybe_signed_block_header( fetch_result.value, with_witness_signature );
+      }
+      check_pruned(block_num);
+   }
    return {};
 }
 
@@ -291,7 +328,22 @@ optional<signed_block> database_api::get_block(uint32_t block_num)const
 
 optional<signed_block> database_api_impl::get_block(uint32_t block_num)const
 {
-   return _db.fetch_block_by_number(block_num);
+   auto result = _db.fetch_block_by_number(block_num);
+   if(result)
+      return result;
+
+   if(block_num < _db.oldest_retained_block_num())
+   {
+      if(!_db.archive_tier_url().empty())
+      {
+         auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+         auto fetch_result = client->fetch_block_by_number(block_num);
+         if(fetch_result.found)
+            return fetch_result.value;
+      }
+      check_pruned(block_num);
+   }
+   return {};
 }
 
 processed_transaction database_api::get_transaction( uint32_t block_num, uint32_t trx_in_block )const
@@ -311,9 +363,34 @@ optional<signed_transaction> database_api::get_recent_transaction_by_id( const t
 processed_transaction database_api_impl::get_transaction(uint32_t block_num, uint32_t trx_num)const
 {
    auto opt_block = _db.fetch_block_by_number(block_num);
+   if(!opt_block && block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   {
+      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+      auto fetch_result = client->fetch_block_by_number(block_num);
+      if(fetch_result.found)
+         opt_block = fetch_result.value;
+   }
+   if(!opt_block)
+      check_pruned(block_num);
    FC_ASSERT( opt_block );
    FC_ASSERT( opt_block->transactions.size() > trx_num );
    return opt_block->transactions[trx_num];
+}
+
+void database_api_impl::check_pruned( uint32_t block_num ) const
+{
+   if( block_num < _db.oldest_retained_block_num() )
+   {
+      if( !_db.archive_tier_url().empty() )
+      {
+         FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                             "block ${n} pruned below oldest trusted pin ${p}; try archive tier at ${url}",
+                             ("n", block_num)("p", _db.oldest_trusted_pin())("url", _db.archive_tier_url()) );
+      }
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "block ${n} pruned below oldest trusted pin ${p}",
+                          ("n", block_num)("p", _db.oldest_trusted_pin()) );
+   }
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1704,6 +1781,17 @@ vector<market_trade> database_api_impl::get_trade_history( const string& base,
               "limit can not be greater than ${configured_limit}",
               ("configured_limit", configured_limit) );
 
+   // P-6: refuse to serve market history below the pruning horizon
+   if( _db.pruning_enabled() )
+   {
+      uint32_t horizon = _db.oldest_retained_block_num();
+      if( auto blk = _db.fetch_block_by_number( horizon ) )
+         if( stop < blk->timestamp )
+            FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                "market history below oldest trusted pin ${p} (requested time ${t}, horizon time ${ht})",
+                                ("p", horizon)("t", stop)("ht", blk->timestamp) );
+   }
+
    auto assets = lookup_asset_symbols( {base, quote} );
    FC_ASSERT( assets[0], "Invalid base asset symbol: ${s}", ("s",base) );
    FC_ASSERT( assets[1], "Invalid quote asset symbol: ${s}", ("s",quote) );
@@ -1806,6 +1894,17 @@ vector<market_trade> database_api_impl::get_trade_history_by_sequence(
    FC_ASSERT( limit <= configured_limit,
               "limit can not be greater than ${configured_limit}",
               ("configured_limit", configured_limit) );
+
+   // P-6: refuse to serve market history below the pruning horizon
+   if( _db.pruning_enabled() )
+   {
+      uint32_t horizon = _db.oldest_retained_block_num();
+      if( auto blk = _db.fetch_block_by_number( horizon ) )
+         if( stop < blk->timestamp )
+            FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                "market history below oldest trusted pin ${p} (requested time ${t}, horizon time ${ht})",
+                                ("p", horizon)("t", stop)("ht", blk->timestamp) );
+   }
 
    FC_ASSERT( start >= 0 );
    int64_t start_seq = -start;
@@ -3473,6 +3572,70 @@ vector<ticket_object> database_api::get_tickets_by_account(
                                 ticket_id_type
                                >( &application_options::api_limit_get_tickets,
                                   idx, limit, start_id, account );
+}
+
+//////////////////////////////////////////////////////////////////////
+//                                                                  //
+// State sync API (Phase M8)                                        //
+//                                                                  //
+//////////////////////////////////////////////////////////////////////
+
+cse::state_anchor_info database_api::get_state_anchor( uint32_t anchor_height )const
+{
+   return cse::get_state_anchor_info( &my->_db, anchor_height );
+}
+
+cse::snapshot_manifest database_api::get_state_manifest( object_id_type anchor_id )const
+{
+   // Look up the anchor object to get its height
+   const auto& anchor = my->_db.get< state_anchor_object >( anchor_id );
+   uint32_t anchor_height = anchor.anchor_record.anchor_height;
+
+   // Generate segments from current DB state
+   auto segments = cse::generate_state_segments( &my->_db, anchor_height );
+
+   // Build manifest
+   cse::snapshot_manifest manifest;
+   manifest.object_count = 0;
+   for (const auto& seg : segments) {
+      // Each segment starts with type(4 LE) + length(8 LE)
+      if (seg.size() >= 12) {
+         uint64_t length = load_u64_le(seg.data() + 4);
+         manifest.object_count += 1; // approximate - count segments
+      }
+      fc::sha256::encoder enc;
+      enc.write(seg.data(), seg.size());
+      manifest.segment_hashes.push_back(enc.result());
+   }
+
+   // Get the anchor record for digests
+   manifest.state_muhash = anchor.anchor_record.state_muhash;
+   manifest.state_mmr_root = anchor.anchor_record.state_mmr_root;
+   manifest.object_count = anchor.anchor_record.object_count;
+
+   // Anchor hash = H(anchor_block_id)
+   {
+      fc::sha256::encoder enc;
+      enc.write((const char*)&anchor.anchor_record.anchor_block_id, sizeof(fc::ripemd160));
+      manifest.anchor_hash = enc.result();
+   }
+
+   return manifest;
+}
+
+std::vector<char> database_api::get_state_segment( object_id_type anchor_id, uint32_t segment_index )const
+{
+   // Look up the anchor object to get its height
+   const auto& anchor = my->_db.get< state_anchor_object >( anchor_id );
+   uint32_t anchor_height = anchor.anchor_record.anchor_height;
+
+   // Generate segments from current DB state
+   auto segments = cse::generate_state_segments( &my->_db, anchor_height );
+
+   if (segment_index >= segments.size())
+      return {}; // empty vector for out of range
+
+   return segments[segment_index];
 }
 
 //////////////////////////////////////////////////////////////////////

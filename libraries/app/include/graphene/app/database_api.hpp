@@ -28,6 +28,7 @@
 #include <graphene/protocol/types.hpp>
 
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/state_snapshot.hpp>
 
 #include <graphene/chain/balance_object.hpp>
 #include <graphene/chain/chain_property_object.hpp>
@@ -1589,6 +1590,33 @@ class database_api
             const optional<uint32_t>& limit = optional<uint32_t>(),
             const optional<ticket_id_type>& start_id = optional<ticket_id_type>() )const;
 
+      //////////////////////////////
+      // State sync (Phase M8) ////
+      //////////////////////////////
+
+      /**
+       * @brief Get state anchor information at a given height (§8).
+       * @param anchor_height Height of the anchor to look up
+       * @return Anchor record, attesting witnesses, active witnesses, and
+       *         pinning/finality state. Empty if no anchor at that height.
+       */
+      cse::state_anchor_info get_state_anchor( uint32_t anchor_height )const;
+
+      /**
+       * @brief Get state snapshot manifest for an anchor (§8).
+       * @param anchor_id ID of the state_anchor_object
+       * @return Segment hashes, object count, state digests (muhash, mmr_root)
+       */
+      cse::snapshot_manifest get_state_manifest( object_id_type anchor_id )const;
+
+      /**
+       * @brief Get a state snapshot segment by index (§8).
+       * @param anchor_id ID of the state_anchor_object
+       * @param segment_index Index of the segment to retrieve
+       * @return Raw segment bytes, or empty vector if index out of range
+       */
+      std::vector<char> get_state_segment( object_id_type anchor_id, uint32_t segment_index )const;
+
 private:
       std::shared_ptr< database_api_impl > my;
 };
@@ -1761,4 +1789,9 @@ FC_API(graphene::app::database_api,
    // Tickets
    (list_tickets)
    (get_tickets_by_account)
+
+   // State sync (Phase M8)
+   (get_state_anchor)
+   (get_state_manifest)
+   (get_state_segment)
 )

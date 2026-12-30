@@ -79,7 +79,7 @@ if(FC_PQ_FUZZ_TESTS)
   target_link_options(pq_codec_fuzz PRIVATE
     -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
 
-  # HF visitor fuzz test (HF-05): validates operation round-trip for all 80 tags
+  # HF visitor fuzz test (HF-05): validates operation round-trip for all 86 tags
   add_executable(hf_visitor_fuzz fuzz/hf_visitor_fuzz.cpp)
   target_link_libraries(hf_visitor_fuzz PRIVATE graphene_protocol fc)
   target_compile_options(hf_visitor_fuzz PRIVATE
@@ -88,5 +88,60 @@ if(FC_PQ_FUZZ_TESTS)
     -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
 
 endif()
+
+# Prunable Witness Nodes conformance tests (standalone executables)
+add_executable( cse_vectors_test cse_vectors/cpp_vectors.cpp )
+target_link_libraries( cse_vectors_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( state_mmr_test cse_vectors/mmr_vectors.cpp )
+target_link_libraries( state_mmr_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( snapshot_format_test cse_vectors/snapshot_vectors.cpp )
+target_link_libraries( snapshot_format_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( anchor_test cse_vectors/anchor_tests.cpp )
+target_link_libraries( anchor_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( stark_backend_test cse_vectors/stark_backend_test.cpp )
+target_link_libraries( stark_backend_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( sync_protocol_test cse_vectors/sync_protocol_test.cpp )
+target_link_libraries( sync_protocol_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( seed_pruning_test cse_vectors/seed_pruning_test.cpp )
+target_link_libraries( seed_pruning_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( api_pruning_test cse_vectors/api_pruning_test.cpp )
+target_link_libraries( api_pruning_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( rolling_pruning_test cse_vectors/rolling_pruning_test.cpp )
+target_link_libraries( rolling_pruning_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+# P2P history transport conformance tests
+add_executable( p2p_history_packaging_test cse_vectors/p2p_history_packaging_test.cpp )
+target_link_libraries( p2p_history_packaging_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( p2p_history_manifest_test cse_vectors/p2p_history_manifest_test.cpp )
+target_link_libraries( p2p_history_manifest_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( p2p_history_compression_test cse_vectors/p2p_history_compression_test.cpp )
+target_link_libraries( p2p_history_compression_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_executable( p2p_history_p2p_test cse_vectors/p2p_history_p2p_test.cpp )
+target_link_libraries( p2p_history_p2p_test graphene_chain ${PLATFORM_SPECIFIC_LIBS} )
+
+add_test( NAME cse_vectors COMMAND cse_vectors_test )
+add_test( NAME state_mmr COMMAND state_mmr_test )
+add_test( NAME snapshot_format COMMAND snapshot_format_test )
+add_test( NAME anchor COMMAND anchor_test )
+add_test( NAME stark_backend COMMAND stark_backend_test )
+add_test( NAME sync_protocol COMMAND sync_protocol_test )
+add_test( NAME seed_pruning COMMAND seed_pruning_test )
+add_test( NAME api_pruning COMMAND api_pruning_test )
+add_test( NAME rolling_pruning COMMAND rolling_pruning_test )
+add_test( NAME p2p_history_packaging COMMAND p2p_history_packaging_test )
+add_test( NAME p2p_history_manifest COMMAND p2p_history_manifest_test )
+add_test( NAME p2p_history_compression COMMAND p2p_history_compression_test )
+add_test( NAME p2p_history_p2p COMMAND p2p_history_p2p_test )
 
 add_subdirectory( generate_empty_blocks )

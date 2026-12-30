@@ -104,6 +104,27 @@ int main(int argc, char** argv) {
       node->set_program_options(cli, cfg);
       cfg_options.add(cfg);
 
+      // Add state-snapshot and enable-pruning options to app_options
+      app_options.add_options()
+            ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)")
+            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)")
+            ("oldest-trusted-pin", bpo::value<uint32_t>(), "Oldest trusted anchor pin height below which pruning is allowed (required when --enable-pruning=true)")
+            ("pruning-reorg-margin", bpo::value<uint32_t>()->default_value(GRAPHENE_MAX_UNDO_HISTORY), "Number of blocks to retain above the oldest trusted pin for reorg safety")
+            ("rolling-window-days", bpo::value<uint32_t>()->default_value(0), "Retain roughly N days of block/history below head, snapped to pinned anchors (rolling window, mutually exclusive with --oldest-trusted-pin)")
+            ("archive-tier-url", bpo::value<std::string>(), "Base URL of archive tier serving pruned history (optional)")
+            ("p2p-history-enable-serving", bpo::value<bool>()->default_value(false), "Enable serving retained historical blocks to peers doing full replay (P2P history transport, opt-in)")
+            ("p2p-history-chunk-size", bpo::value<uint32_t>()->default_value(10), "Number of maintenance-boundary anchors per state-history chunk served over P2P");
+
+      cli.add_options()
+            ("state-snapshot", bpo::value<std::string>(), "Path to state snapshot artifact for boot (§2 Phase 2)")
+            ("enable-pruning", bpo::value<bool>()->default_value(false), "Enable pruning of block_log and history below pinned anchors (Phase 3, opt-in)")
+            ("oldest-trusted-pin", bpo::value<uint32_t>(), "Oldest trusted anchor pin height below which pruning is allowed (required when --enable-pruning=true)")
+            ("pruning-reorg-margin", bpo::value<uint32_t>()->default_value(GRAPHENE_MAX_UNDO_HISTORY), "Number of blocks to retain above the oldest trusted pin for reorg safety")
+            ("rolling-window-days", bpo::value<uint32_t>()->default_value(0), "Retain roughly N days of block/history below head, snapped to pinned anchors (rolling window, mutually exclusive with --oldest-trusted-pin)")
+            ("archive-tier-url", bpo::value<std::string>(), "Base URL of archive tier serving pruned history (optional)")
+            ("p2p-history-enable-serving", bpo::value<bool>()->default_value(false), "Enable serving retained historical blocks to peers doing full replay (P2P history transport, opt-in)")
+            ("p2p-history-chunk-size", bpo::value<uint32_t>()->default_value(10), "Number of maintenance-boundary anchors per state-history chunk served over P2P");
+
       cfg_options.add_options()
             ("plugins", bpo::value<std::string>()->default_value(default_plugins),
                     "Space-separated list of plugins to activate")

@@ -26,6 +26,9 @@
 #include <iomanip>
 #include <deque>
 #include <unordered_set>
+#include <map>
+#include <memory>
+#include <future>
 #include <list>
 #include <forward_list>
 #include <iostream>
@@ -1500,6 +1503,22 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
         break;
       case core_message_type_enum::get_current_connections_reply_message_type:
         break;
+      case core_message_type_enum::chunk_manifest_request_message_type:
+        on_chunk_manifest_request_message( originating_peer,
+                                           received_message.as<chunk_manifest_request>() );
+        break;
+      case core_message_type_enum::chunk_manifest_response_message_type:
+        on_chunk_manifest_response_message( originating_peer,
+                                            received_message.as<chunk_manifest_response>() );
+        break;
+      case core_message_type_enum::segment_request_message_type:
+        on_segment_request_message( originating_peer,
+                                    received_message.as<segment_request>() );
+        break;
+      case core_message_type_enum::segment_response_message_type:
+        on_segment_response_message( originating_peer,
+                                     received_message.as<segment_response>() );
+        break;
 
       default:
         // ignore any message in between core_message_type_first and _last that we don't handle above
@@ -1541,6 +1560,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       user_data["last_known_block_hash"] = fc::variant( head_block_id, 1 );
       user_data["last_known_block_number"] = _delegate->get_block_number(head_block_id);
       user_data["last_known_block_time"] = _delegate->get_block_time(head_block_id);
+
+      // P2P block-history transport capability and retained range (P2P_HISTORY_SPEC.md)
+      user_data["p2p_history_serves_chunk"] = true;
+      user_data["oldest_retained_block_num"] = _delegate->get_oldest_retained_block_num();
 
       if (!_hard_fork_block_numbers.empty())
         user_data["last_known_fork_block_number"] = _hard_fork_block_numbers.back();
@@ -1601,6 +1624,10 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
         originating_peer->node_id = user_data["node_id"].as<node_id_t>(1);
       if (user_data.contains("last_known_fork_block_number"))
         originating_peer->last_known_fork_block_number = user_data["last_known_fork_block_number"].as<uint32_t>(1);
+      if (user_data.contains("p2p_history_serves_chunk"))
+        originating_peer->serves_p2p_history_chunk = user_data["p2p_history_serves_chunk"].as<bool>(false);
+      if (user_data.contains("oldest_retained_block_num"))
+        originating_peer->oldest_retained_block_num = user_data["oldest_retained_block_num"].as<uint32_t>(0);
     }
 
    void node_impl::on_hello_message( peer_connection* originating_peer, const hello_message& hello_message_received )
@@ -3333,6 +3360,129 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
       }
 
       dlog("Peer doesn't have an item we're looking for, which is fine because we weren't looking for it");
+    }
+
+    void node_impl::on_chunk_manifest_request_message( peer_connection* originating_peer,
+                                                       const chunk_manifest_request& request )
+    {
+      VERIFY_CORRECT_THREAD();
+      if( !_delegate )
+         return;
+      message response = _delegate->get_chunk_manifest( request.start_height, request.end_height );
+      originating_peer->send_message( response );
+    }
+
+    void node_impl::on_chunk_manifest_response_message( peer_connection* originating_peer,
+                                                        const chunk_manifest_response& response )
+    {
+      VERIFY_CORRECT_THREAD();
+      std::shared_ptr<std::promise<message>> p;
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         if( !_pending_history_requests.empty() )
+         {
+            p = _pending_history_requests.begin()->second;
+            _pending_history_requests.erase( _pending_history_requests.begin() );
+         }
+      }
+      if( p )
+         p->set_value( message( response ) );
+      dlog( "Received chunk manifest response for chunk ${s}-${e}, ${n} segments",
+            ("s", response.start_height)( "e", response.end_height )( "n", response.segments.size() ) );
+    }
+
+    void node_impl::on_segment_request_message( peer_connection* originating_peer,
+                                                const segment_request& request )
+    {
+      VERIFY_CORRECT_THREAD();
+      if( !_delegate )
+         return;
+      message response = _delegate->get_segment( request.start_height, request.end_height,
+                                                 request.segment_index );
+      originating_peer->send_message( response );
+    }
+
+    void node_impl::on_segment_response_message( peer_connection* originating_peer,
+                                                 const segment_response& response )
+    {
+      VERIFY_CORRECT_THREAD();
+      dlog( "Received segment response ${i} for chunk ${s}-${e} (${n} bytes)",
+            ("i", response.segment_index)( "s", response.start_height )( "e", response.end_height )
+            ( "n", response.data.size() ) );
+
+      std::shared_ptr<std::promise<message>> p;
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         if( !_pending_history_requests.empty() )
+         {
+            p = _pending_history_requests.begin()->second;
+            _pending_history_requests.erase( _pending_history_requests.begin() );
+         }
+      }
+      if( p )
+         p->set_value( message( response ) );
+    }
+
+    size_t node_impl::request_chunk_manifest( uint32_t start_height,
+                                                   uint32_t end_height )
+    {
+      VERIFY_CORRECT_THREAD();
+      auto peer = find_chunk_serving_peer( 0 ).get();
+      if( !peer )
+         FC_THROW_EXCEPTION( fc::key_not_found_exception, "no chunk-serving peer available" );
+      chunk_manifest_request request( start_height, end_height );
+      size_t request_id = _history_request_seq_counter++;
+      auto promise = std::make_shared<std::promise<message>>();
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         _pending_history_requests[request_id] = promise;
+      }
+      peer->send_message( message( request ) );
+      return request_id;
+    }
+
+    size_t node_impl::request_segment( uint32_t start_height,
+                                            uint32_t end_height, uint32_t segment_index )
+    {
+      VERIFY_CORRECT_THREAD();
+      auto peer = find_chunk_serving_peer( 0 ).get();
+      if( !peer )
+         FC_THROW_EXCEPTION( fc::key_not_found_exception, "no chunk-serving peer available" );
+      segment_request request( start_height, end_height, segment_index );
+      size_t request_id = _history_request_seq_counter++;
+      auto promise = std::make_shared<std::promise<message>>();
+      {
+         fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+         _pending_history_requests[request_id] = promise;
+      }
+      peer->send_message( message( request ) );
+      return request_id;
+    }
+
+    std::shared_ptr<std::promise<graphene::net::message>> node_impl::take_history_promise( size_t request_id )
+    {
+      fc::scoped_lock<fc::mutex> lock( _history_requests_mutex );
+      auto it = _pending_history_requests.find( request_id );
+      if( it == _pending_history_requests.end() )
+         return std::shared_ptr<std::promise<graphene::net::message>>();
+      auto p = it->second;
+      _pending_history_requests.erase( it );
+      return p;
+    }
+
+    peer_connection_ptr node_impl::find_chunk_serving_peer( uint32_t oldest_retained_block_num )
+    {
+      fc::scoped_lock<fc::mutex> lock( _active_connections.get_mutex() );
+      for( const peer_connection_ptr& peer : _active_connections )
+      {
+         if( peer->serves_p2p_history_chunk &&
+             peer->oldest_retained_block_num &&
+             *peer->oldest_retained_block_num <= oldest_retained_block_num )
+         {
+            return peer;
+         }
+      }
+      return peer_connection_ptr();
     }
 
     void node_impl::on_item_ids_inventory_message(peer_connection* originating_peer, const item_ids_inventory_message& item_ids_inventory_message_received)
@@ -5845,6 +5995,27 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
     INVOKE_IN_IMPL(get_call_statistics);
   }
 
+  size_t node::request_chunk_manifest( uint32_t start_height, uint32_t end_height ) const
+  {
+    INVOKE_IN_IMPL(request_chunk_manifest, start_height, end_height);
+  }
+
+  size_t node::request_segment( uint32_t start_height, uint32_t end_height,
+                                uint32_t segment_index ) const
+  {
+    INVOKE_IN_IMPL(request_segment, start_height, end_height, segment_index);
+  }
+
+  std::shared_ptr<std::promise<message>> node::take_history_promise( size_t request_id ) const
+  {
+    INVOKE_IN_IMPL(take_history_promise, request_id);
+  }
+
+  peer_connection_ptr node::find_chunk_serving_peer( uint32_t oldest_retained_block_num ) const
+  {
+    INVOKE_IN_IMPL(find_chunk_serving_peer, oldest_retained_block_num);
+  }
+
   fc::variant_object node::network_get_info() const
   {
     INVOKE_IN_IMPL(network_get_info);
@@ -6051,6 +6222,32 @@ static constexpr uint32_t PQ_HARDFORK_BTS_PQ_1_TIME_SEC = 1924992000u;
     uint32_t statistics_gathering_node_delegate_wrapper::get_pq_activation_height() const
     {
       INVOKE_AND_COLLECT_STATISTICS(get_pq_activation_height);
+    }
+    bool statistics_gathering_node_delegate_wrapper::has_chunk_manifest( uint32_t start_height, uint32_t end_height )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(has_chunk_manifest, start_height, end_height);
+    }
+
+    message statistics_gathering_node_delegate_wrapper::get_chunk_manifest( uint32_t start_height, uint32_t end_height )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(get_chunk_manifest, start_height, end_height);
+    }
+
+    bool statistics_gathering_node_delegate_wrapper::has_segment( uint32_t start_height, uint32_t end_height,
+                                                                  uint32_t segment_index )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(has_segment, start_height, end_height, segment_index);
+    }
+
+    message statistics_gathering_node_delegate_wrapper::get_segment( uint32_t start_height, uint32_t end_height,
+                                                                     uint32_t segment_index )
+    {
+      INVOKE_AND_COLLECT_STATISTICS(get_segment, start_height, end_height, segment_index);
+    }
+
+    uint32_t statistics_gathering_node_delegate_wrapper::get_oldest_retained_block_num() const
+    {
+      INVOKE_AND_COLLECT_STATISTICS(get_oldest_retained_block_num);
     }
 
 #undef INVOKE_AND_COLLECT_STATISTICS

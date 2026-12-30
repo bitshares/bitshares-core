@@ -110,6 +110,21 @@ void operation_get_required_authorities( const operation& op,
    op.visit( operation_get_required_auth( active, owner, other, ignore_custom_operation_required_auths ) );
 }
 
+void attest_anchor_operation::validate()const
+{
+   FC_ASSERT( witness != account_id_type(), "witness must not be null" );
+   FC_ASSERT( anchor_id != object_id_type(), "anchor_id must not be null" );
+   FC_ASSERT( !signature.empty(), "signature must not be empty" );
+}
+
+void dispute_anchor_operation::validate()const
+{
+   FC_ASSERT( disputing_account != account_id_type(), "disputing_account must not be null" );
+   FC_ASSERT( anchor_id != object_id_type(), "anchor_id must not be null" );
+   FC_ASSERT( object_id != object_id_type(), "object_id must not be null" );
+   FC_ASSERT( !canonical_bytes.empty(), "canonical_bytes must not be empty" );
+}
+
 } } // namespace graphene::protocol
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::generic_operation_result )
@@ -117,3 +132,9 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::generic_exchange_
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::extendable_operation_result_dtl )
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::op_wrapper )
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::attest_anchor_operation )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_anchor_operation )
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::attest_anchor_operation::fee_params_t )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::dispute_anchor_operation::fee_params_t )

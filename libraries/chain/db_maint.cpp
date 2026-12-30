@@ -25,10 +25,16 @@
 #include <fc/uint128.hpp>
 
 #include <graphene/protocol/market.hpp>
+#include <graphene/protocol/anchor.hpp>
 
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/anchor_object.hpp>
+#include <graphene/chain/cse_encoding.hpp>
+#include <graphene/chain/cse_field_table.hpp>
 #include <graphene/chain/fba_accumulator_id.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pruning_policy.hpp>
+#include <graphene/chain/state_mmr.hpp>
 
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
@@ -39,7 +45,9 @@
 #include <graphene/chain/committee_member_object.hpp>
 #include <graphene/chain/fba_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
+#include <graphene/chain/htlc_object.hpp>
 #include <graphene/chain/market_object.hpp>
+#include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/special_authority_object.hpp>
 #include <graphene/chain/ticket_object.hpp>
 #include <graphene/chain/vesting_balance_object.hpp>
@@ -47,6 +55,15 @@
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/custom_authority_object.hpp>
+#include <graphene/chain/liquidity_pool_object.hpp>
+#include <graphene/chain/samet_fund_object.hpp>
+#include <graphene/chain/credit_offer_object.hpp>
+#include <graphene/chain/block_summary_object.hpp>
+#include <graphene/chain/confidential_object.hpp>
+#include <graphene/chain/witness_schedule_object.hpp>
+#include <graphene/chain/withdraw_permission_object.hpp>
+
+#include <algorithm>
 
 namespace graphene { namespace chain {
 
@@ -1674,9 +1691,265 @@ void database::perform_chain_maintenance( const signed_block& next_block )
    process_bitassets();
    delete_expired_custom_auths(*this);
 
+   // Phase 1: emit state anchor at maintenance boundary (§4.1, §4.3)
+   if ( HARDFORK_ANCHOR_PASSED( head_block_time() ) )
+      emit_state_anchor();
+
+   // Phase 1/3: pin anchors whose challenge window elapsed without a valid
+   // dispute (§5.2). A pinned anchor is the prerequisite for pruning below it
+   // (invariant 4). A dispute clears is_final, so a disputed anchor never pins.
+   if ( HARDFORK_ANCHOR_PASSED( head_block_time() ) )
+   {
+      const auto& anchor_idx = get_index_type< anchor_index >();
+      std::vector< object_id_type > to_pin;
+      for ( const auto& a : anchor_idx.indices() )
+         if ( !a.is_pinned && a.is_final && head_block_num() > a.challenge_window_end )
+            to_pin.push_back( a.id );
+      for ( const auto& id : to_pin )
+         modify( get< state_anchor_object >( id ),
+                 []( state_anchor_object& a ) { a.is_pinned = true; } );
+   }
+
+   // Phase 3: prune below pinned anchors (opt-in, never mandatory)
+   if ( pruning_enabled() )
+   {
+      if ( _rolling_window_days > 0 )
+      {
+         // Rolling window: recompute the effective pin from pinned anchors
+         // at each maintenance boundary. Skip if no pinned anchor in window.
+         uint32_t effective_pin =
+            cse::compute_rolling_pin( *this, head_block_num(), _rolling_window_days );
+         if ( effective_pin > 0 )
+         {
+            set_oldest_trusted_pin( effective_pin );
+            prune_database();
+         }
+      }
+      else
+      {
+         prune_database();
+      }
+   }
+
    // process_budget needs to run at the bottom because
    //   it needs to know the next_maintenance_time
    process_budget();
 }
 
 } }
+
+namespace graphene { namespace chain {
+
+// ---------------------------------------------------------------------------
+// MMR root computation (§4.2).
+// Builds MMR from CSE-1 state objects at annual pins.
+// Returns zero hash if not at annual pin.
+// ---------------------------------------------------------------------------
+namespace {
+
+/// Add all objects from one index to the MMR leaf vector.
+/// Uses inspect_all_objects (available on both generic_index and simple_index).
+/// Each object is CSE-1 encoded via the registered encoder, then its leaf
+/// hash is computed as SHA256("BTS/CSE/1" || space || type || instance || body).
+template<typename IndexType>
+void add_index_mmr_leaves(database& db,
+                          std::vector<graphene::chain::cse::mmr_leaf>& leaves) {
+   const auto& idx = db.get_index_type<IndexType>();
+   const auto* codec = &graphene::chain::cse::cse_object_codec::instance();
+   idx.inspect_all_objects([&](const graphene::db::object& obj) {
+      const auto& typed_obj =
+         static_cast<const typename IndexType::object_type&>(obj);
+      const auto* encoder = codec->find_encoder(
+         typed_obj.id.space(), typed_obj.id.type());
+      if (!encoder) return;  // No encoder for this type; skip
+
+      graphene::chain::cse::cse_encoder enc;
+      (*encoder)(typed_obj, enc);
+      const auto& body = enc.buffer();
+
+      graphene::chain::cse::mmr_leaf leaf;
+      leaf.space = typed_obj.id.space();
+      leaf.type = typed_obj.id.type();
+      leaf.instance = typed_obj.id.instance();
+      leaf.hash = graphene::chain::cse::compute_leaf(
+         typed_obj.id.space(), typed_obj.id.type(), typed_obj.id.instance(),
+         body);
+      leaves.push_back(leaf);
+   });
+}
+
+} // anonymous namespace
+
+static fc::sha256 compute_state_mmr_root(database& db) {
+   // Check if annual pin using head_block_time()
+   const auto& dgpo = db.get_dynamic_global_properties();
+   fc::time_point_sec next_maint = dgpo.next_maintenance_time;
+   fc::time_point_sec head_time = db.head_block_time();
+
+   // Annual pin: check if the maintenance boundary crosses a year boundary
+   uint32_t head_year = head_time.sec_since_epoch() / (365 * 24 * 60 * 60);
+   uint32_t maint_year = next_maint.sec_since_epoch() / (365 * 24 * 60 * 60);
+   bool is_annual_pin = (maint_year > head_year);
+
+   if (!is_annual_pin) {
+      return fc::sha256();
+   }
+
+   // Collect all MMR leaves from include-set object types.
+   // Leaves are sorted by (space, type, instance) before pushing to the MMR
+   // so the root is deterministic regardless of index iteration order.
+   std::vector<graphene::chain::cse::mmr_leaf> leaves;
+
+   // Dispatch each include-set (space, type) to its database index.
+   // Since get_index_type is a template, we switch on (space << 8 | type)
+   // and call the appropriate instantiation of add_index_mmr_leaves.
+   auto dispatch = [&](uint8_t space, uint8_t type) {
+         uint32_t key = ((uint32_t)space << 8) | type;
+         switch (key) {
+            // Protocol space (1.x)
+            case (1 << 8) | 2:  add_index_mmr_leaves<account_index>(db, leaves); break;
+            case (1 << 8) | 3:  add_index_mmr_leaves<asset_index>(db, leaves); break;
+            case (1 << 8) | 4:  add_index_mmr_leaves<force_settlement_index>(db, leaves); break;
+            case (1 << 8) | 5:  add_index_mmr_leaves<committee_member_index>(db, leaves); break;
+            case (1 << 8) | 6:  add_index_mmr_leaves<witness_index>(db, leaves); break;
+            case (1 << 8) | 7:  add_index_mmr_leaves<limit_order_index>(db, leaves); break;
+            case (1 << 8) | 8:  add_index_mmr_leaves<call_order_index>(db, leaves); break;
+            case (1 << 8) | 10: add_index_mmr_leaves<proposal_index>(db, leaves); break;
+            case (1 << 8) | 12: add_index_mmr_leaves<withdraw_permission_index>(db, leaves); break;
+            case (1 << 8) | 13: add_index_mmr_leaves<vesting_balance_index>(db, leaves); break;
+            case (1 << 8) | 14: add_index_mmr_leaves<worker_index>(db, leaves); break;
+            case (1 << 8) | 15: add_index_mmr_leaves<balance_index>(db, leaves); break;
+            case (1 << 8) | 16: add_index_mmr_leaves<htlc_index>(db, leaves); break;
+            case (1 << 8) | 17: add_index_mmr_leaves<custom_authority_index>(db, leaves); break;
+            case (1 << 8) | 18: add_index_mmr_leaves<ticket_index>(db, leaves); break;
+            case (1 << 8) | 19: add_index_mmr_leaves<liquidity_pool_index>(db, leaves); break;
+            case (1 << 8) | 20: add_index_mmr_leaves<samet_fund_index>(db, leaves); break;
+            case (1 << 8) | 21: add_index_mmr_leaves<credit_offer_index>(db, leaves); break;
+            case (1 << 8) | 22: add_index_mmr_leaves<credit_deal_index>(db, leaves); break;
+
+            // Implementation space (2.x)
+            case (2 << 8) | 0:  add_index_mmr_leaves<simple_index<global_property_object>>(db, leaves); break;
+            case (2 << 8) | 1:  add_index_mmr_leaves<simple_index<dynamic_global_property_object>>(db, leaves); break;
+            case (2 << 8) | 3:  add_index_mmr_leaves<simple_index<asset_dynamic_data_object>>(db, leaves); break;
+            case (2 << 8) | 4:  add_index_mmr_leaves<asset_bitasset_data_index>(db, leaves); break;
+            case (2 << 8) | 5:  add_index_mmr_leaves<account_balance_index>(db, leaves); break;
+            case (2 << 8) | 6:  add_index_mmr_leaves<account_stats_index>(db, leaves); break;
+            case (2 << 8) | 8:  add_index_mmr_leaves<simple_index<block_summary_object>>(db, leaves); break;
+            case (2 << 8) | 10: add_index_mmr_leaves<blinded_balance_index>(db, leaves); break;
+            case (2 << 8) | 11: add_index_mmr_leaves<simple_index<chain_property_object>>(db, leaves); break;
+            case (2 << 8) | 12: add_index_mmr_leaves<simple_index<witness_schedule_object>>(db, leaves); break;
+            case (2 << 8) | 13: add_index_mmr_leaves<simple_index<budget_record_object>>(db, leaves); break;
+            case (2 << 8) | 14: add_index_mmr_leaves<special_authority_index>(db, leaves); break;
+            case (2 << 8) | 15: add_index_mmr_leaves<buyback_index>(db, leaves); break;
+            case (2 << 8) | 16: add_index_mmr_leaves<simple_index<fba_accumulator_object>>(db, leaves); break;
+            case (2 << 8) | 17: add_index_mmr_leaves<collateral_bid_index>(db, leaves); break;
+            case (2 << 8) | 18: add_index_mmr_leaves<credit_deal_summary_index>(db, leaves); break;
+            default:
+               // Type not in include set or no index mapping; skip
+               break;
+         }
+      };
+
+      // Iterate the CSE include set and dispatch each type to its index.
+      // The list mirrors cse_object_codec::include_set() (§2.1).
+      static const std::vector<std::pair<uint8_t, uint8_t>> include_set = {
+         // Protocol space (1.x): 1.2-1.22 excluding 1.0,1.1,1.9,1.11
+         {1,2},{1,3},{1,4},{1,5},{1,6},{1,7},{1,8},{1,10},
+         {1,12},{1,13},{1,14},{1,15},{1,16},{1,17},{1,18},{1,19},
+         {1,20},{1,21},{1,22},
+         // Implementation space (2.x): 2.0,2.1,2.3-2.6,2.8,2.10-2.18
+         {2,0},{2,1},{2,3},{2,4},{2,5},{2,6},{2,8},{2,10},
+         {2,11},{2,12},{2,13},{2,14},{2,15},{2,16},{2,17},{2,18}
+      };
+      for (const auto& st : include_set) {
+         dispatch(st.first, st.second);
+      }
+
+   // Sort leaves by (space, type, instance) for deterministic MMR root
+   std::sort(leaves.begin(), leaves.end());
+
+   // Build MMR from sorted leaves
+   graphene::chain::cse::state_mmr mmr;
+   for (const auto& leaf : leaves) {
+      mmr.push_leaf(leaf);
+   }
+
+   return mmr.root();
+}
+
+// Compute H(anchor_record_v1) for anchor chaining (§4.3, P1-8).
+// Domain-separated hash of the serialized anchor record.
+fc::sha256 anchor_record_hash(const protocol::anchor_record_v1& record) {
+   fc::sha256::encoder enc;
+   enc.write("BTS/ANCHOR/1", 12);
+   enc.write((const char*)&record.cse_version, 1);
+   enc.write((const char*)&record.anchor_version, 1);
+   enc.write((const char*)&record.anchor_height, 4);
+   enc.write((const char*)&record.anchor_block_id, sizeof(fc::ripemd160));
+   enc.write(record.state_muhash.data(), record.state_muhash.data_size());
+   enc.write(record.state_mmr_root.data(), record.state_mmr_root.data_size());
+   enc.write((const char*)&record.object_count, 8);
+   enc.write(record.prev_anchor_hash.data(), record.prev_anchor_hash.data_size());
+   enc.write((const char*)&record.attestation_height, 4);
+   return enc.result();
+}
+
+// Build a single authoritative anchor_record_v1 from chain state (§4.3).
+// Used by both block production (db_block.cpp) and maintenance (emit_state_anchor).
+protocol::anchor_record_v1 make_anchor_record(database& db) {
+   protocol::anchor_record_v1 record;
+   record.cse_version = 1;
+   record.anchor_version = 1;
+   record.anchor_height = db.head_block_num();
+   record.anchor_block_id = fc::ripemd160( db.head_block_id() );
+   record.state_muhash = fc::sha256(); // zero until CSE-1 object encoders produce a real digest
+   record.state_mmr_root = compute_state_mmr_root(db);
+   record.object_count = 0; // will be populated when object encoders are wired
+   record.attestation_height = 0; // set when 2/3 attestations collected
+
+   // Chain to the previous anchor (§4.3, P1-8).
+   const auto& anchor_idx = db.get_index_type< anchor_index >();
+   if ( !anchor_idx.indices().empty() ) {
+      auto itr = anchor_idx.indices().rbegin();
+      record.prev_anchor_hash = anchor_record_hash(itr->anchor_record);
+   } else {
+      record.prev_anchor_hash = fc::sha256();
+   }
+
+   return record;
+}
+
+void database::emit_state_anchor()
+{
+   // Only emit after Phase 1 hardfork
+   FC_ASSERT( HARDFORK_ANCHOR_PASSED( head_block_time() ),
+              "State anchor emission requires Phase 1 hardfork" );
+
+   // Build the anchor record using the shared builder (§4.3, P1-7).
+   // This ensures block production and maintenance produce identical records.
+   protocol::anchor_record_v1 record = make_anchor_record(*this);
+
+   // Snapshot the active witness schedule at anchor_height for the 2/3
+   // attestation threshold check (§5.1, P1-6).
+   const auto& wits = get_index_type< witness_index >().indices();
+   flat_set<witness_id_type> active_witnesses;
+   for ( const auto& w : wits )
+      active_witnesses.insert( w.get_id() );
+
+   // Challenge window: anchor is provisional for ANCHOR_CHALLENGE_WINDOW
+   // blocks after creation (§5.2, P1-3).
+   uint32_t challenge_end = head_block_num() + ANCHOR_CHALLENGE_WINDOW;
+
+   // Create the anchor object (§4.3)
+   create< state_anchor_object >( [&]( state_anchor_object& a ) {
+      a.anchor_record = record;
+      a.attesting_witnesses.clear();
+      a.active_witnesses = active_witnesses;
+      a.is_final = false;
+      a.is_pinned = false;
+      a.challenge_window_end = challenge_end;
+      a.creation_height = head_block_num();
+   });
+}
+
+} } // namespace graphene::chain

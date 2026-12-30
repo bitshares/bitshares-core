@@ -382,6 +382,8 @@ if(ENABLE_COVERAGE_TESTING)
     SET(CMAKE_CXX_FLAGS "--coverage ${CMAKE_CXX_FLAGS}")
 endif()
 
+enable_testing()
+
 add_subdirectory( libraries )
 add_subdirectory( programs )
 add_subdirectory( tests )

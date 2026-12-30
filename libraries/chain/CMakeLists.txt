@@ -30,6 +30,13 @@ add_library( graphene_chain
 
              # As database takes the longest to compile, start it first
              ${GRAPHENE_DB_FILES}
+             cse_encoding.cpp
+             cse_exclusion_registry.cpp
+             muhash_commitment.cpp
+             cse_object_codec.cpp
+             cse_object_decoder.cpp
+             cse_protocol_decoders.cpp
+             cse_protocol_encoders.cpp
              fork_database.cpp
 
              genesis_state.cpp
@@ -62,6 +69,19 @@ add_library( graphene_chain
              custom_authority_evaluator.cpp
              pq_authority_classification.cpp
              buyback.cpp
+             anchor_evaluator.cpp
+             state_snapshot.cpp
+             background_validate.cpp
+             pruning_policy.cpp
+             prune_database.cpp
+             state_mmr.cpp
+             interval_proof.cpp
+             stark_backend.cpp
+             snapshot_format.cpp
+             state_snapshot.cpp
+             background_validate.cpp
+             state_snapshot.cpp
+             background_validate.cpp
 
              account_object.cpp
              asset_object.cpp
@@ -74,6 +94,10 @@ add_library( graphene_chain
 
              src/key_balance_object.cpp
              block_database.cpp
+
+             p2p_history_packager.cpp
+             p2p_history_manifest.cpp
+             p2p_history_client.cpp
 
              is_authorized_asset.cpp
 

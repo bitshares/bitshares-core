@@ -50,6 +50,10 @@ namespace graphene { namespace net {
   const core_message_type_enum get_current_connections_request_message::type = core_message_type_enum::get_current_connections_request_message_type;
   const core_message_type_enum get_current_connections_reply_message::type   = core_message_type_enum::get_current_connections_reply_message_type;
   const core_message_type_enum pq_key_confirmation_message::type             = core_message_type_enum::pq_key_confirmation_message_type;
+  const core_message_type_enum chunk_manifest_request::type                  = core_message_type_enum::chunk_manifest_request_message_type;
+  const core_message_type_enum chunk_manifest_response::type                 = core_message_type_enum::chunk_manifest_response_message_type;
+  const core_message_type_enum segment_request::type                         = core_message_type_enum::segment_request_message_type;
+  const core_message_type_enum segment_response::type                        = core_message_type_enum::segment_response_message_type;
 
 } } // graphene::net
 
@@ -141,6 +145,34 @@ FC_REFLECT_DERIVED_NO_TYPENAME(graphene::net::get_current_connections_reply_mess
                                                             (download_rate_one_hour)
                                                             (current_connections))
 
+FC_REFLECT_DERIVED_NO_TYPENAME(graphene::net::segment_summary, BOOST_PP_SEQ_NIL,
+                                               (segment_index)
+                                               (start_height)
+                                               (end_height)
+                                               (block_count)
+                                               (stored_size)
+                                               (uncompressed_size)
+                                               (codec)
+                                               (segment_hash))
+FC_REFLECT_DERIVED_NO_TYPENAME(graphene::net::chunk_manifest_request, BOOST_PP_SEQ_NIL, (start_height)(end_height))
+FC_REFLECT_DERIVED_NO_TYPENAME(graphene::net::chunk_manifest_response, BOOST_PP_SEQ_NIL,
+                                               (start_height)
+                                               (end_height)
+                                               (start_block_id)
+                                               (end_block_id)
+                                               (block_count)
+                                               (chunk_hash)
+                                               (segments))
+FC_REFLECT_DERIVED_NO_TYPENAME(graphene::net::segment_request, BOOST_PP_SEQ_NIL,
+                                               (start_height)
+                                               (end_height)
+                                               (segment_index))
+FC_REFLECT_DERIVED_NO_TYPENAME(graphene::net::segment_response, BOOST_PP_SEQ_NIL,
+                                               (start_height)
+                                               (end_height)
+                                               (segment_index)
+                                               (data))
+
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::trx_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::block_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::item_id )
@@ -164,3 +196,8 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::check_firewall_reply_m
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_request_message )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::current_connection_data )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_reply_message )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::segment_summary )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::chunk_manifest_request )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::chunk_manifest_response )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::segment_request )
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::net::segment_response )

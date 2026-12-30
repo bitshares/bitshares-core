@@ -1,0 +1,7 @@
+// Phase 1 hardfork: Prunable Witness Nodes anchor mechanism (TESTNET)
+// Anchor record in block_header.extensions, attestations, challenge window
+// Testnet: activates 2 minutes after genesis (2019-02-14T20:35:00 UTC)
+#ifndef HARDFORK_ANCHOR_TIME
+#define HARDFORK_ANCHOR_TIME (fc::time_point_sec( 1550176500 )) // 2019-02-14T20:35:00 UTC
+#define HARDFORK_ANCHOR_PASSED(now) (now >= HARDFORK_ANCHOR_TIME)
+#endif

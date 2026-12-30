@@ -277,6 +277,11 @@ class statistics_gathering_node_delegate_wrapper : public node_delegate
                                (handle_transaction) \
                                (get_block_ids) \
                                (get_item) \
+                               (has_chunk_manifest) \
+                               (get_chunk_manifest) \
+                               (has_segment) \
+                               (get_segment) \
+                               (get_oldest_retained_block_num) \
                                (get_chain_id) \
                                (get_blockchain_synopsis) \
                                (sync_status) \
@@ -391,6 +396,13 @@ class statistics_gathering_node_delegate_wrapper : public node_delegate
       void error_encountered(const std::string& message, const fc::oexception& error) override;
       uint8_t get_current_block_interval_in_seconds() const override;
       uint32_t get_pq_activation_height() const override;
+
+      bool has_chunk_manifest( uint32_t start_height, uint32_t end_height ) override;
+      message get_chunk_manifest( uint32_t start_height, uint32_t end_height ) override;
+      bool has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index ) override;
+      message get_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index ) override;
+
+      uint32_t get_oldest_retained_block_num() const override;
 };
 
 /// This specifies configuration info for the local node.  It's stored as JSON
@@ -571,6 +583,13 @@ public:
       /// Stores connections we've closed (sent closing message, not actually closed),
       /// but are still waiting for the remote end to close before we delete them
       concurrent_unordered_set<graphene::net::peer_connection_ptr>               _closing_connections;
+      /// P2P block-history transport: pending request/response correlation
+      /// (see P2P_HISTORY_SPEC.md PH-8)
+      size_t             _history_request_seq_counter = 0;
+      std::map<size_t, std::shared_ptr<std::promise<graphene::net::message>>>
+                         _pending_history_requests;
+      fc::mutex          _history_requests_mutex;
+
       /// Stores connections we've closed, but are still waiting for the OS to notify us that the socket
       /// is really closed
       concurrent_unordered_set<graphene::net::peer_connection_ptr>               _terminating_connections;
@@ -736,6 +755,23 @@ public:
 
       void on_item_ids_inventory_message( peer_connection* originating_peer,
                                           const item_ids_inventory_message& item_ids_inventory_message_received );
+
+      // P2P block-history transport (see P2P_HISTORY_SPEC.md)
+      void on_chunk_manifest_request_message( peer_connection* originating_peer,
+                                              const chunk_manifest_request& request );
+      void on_chunk_manifest_response_message( peer_connection* originating_peer,
+                                               const chunk_manifest_response& response );
+      void on_segment_request_message( peer_connection* originating_peer,
+                                       const segment_request& request );
+      void on_segment_response_message( peer_connection* originating_peer,
+                                        const segment_response& response );
+
+      // P2P block-history transport: client-side request/response (PH-8)
+      size_t request_chunk_manifest( uint32_t start_height, uint32_t end_height );
+      size_t request_segment( uint32_t start_height, uint32_t end_height,
+                              uint32_t segment_index );
+      std::shared_ptr<std::promise<graphene::net::message>> take_history_promise( size_t request_id );
+      graphene::net::peer_connection_ptr find_chunk_serving_peer( uint32_t oldest_retained_block_num );
 
       void on_closing_connection_message( peer_connection* originating_peer,
                                           const closing_connection_message& closing_connection_message_received );

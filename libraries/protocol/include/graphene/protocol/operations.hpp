@@ -45,6 +45,7 @@
 #include <graphene/protocol/witness.hpp>
 #include <graphene/protocol/worker.hpp>
 #include <graphene/protocol/key_transfer.hpp>
+#include <graphene/protocol/anchor_ops.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -137,7 +138,9 @@ namespace graphene { namespace protocol {
             /* 80 */ recovery_commitment_operation,
             /* 81 */ key_transfer_operation,          // BTS-KA-1: transfer to PQ key hash
             /* 82 */ key_claim_operation,             // BTS-KA-1: claim key balances
-            /* 83 */ key_account_create_operation     // BTS-KA-1: purchase name attribute
+            /* 83 */ key_account_create_operation,    // BTS-KA-1: purchase name attribute
+            /* 84 */ attest_anchor_operation,
+            /* 85 */ dispute_anchor_operation         // PWND: anchor attestation / dispute
          >;
 
    /**

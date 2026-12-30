@@ -595,6 +595,20 @@ namespace graphene { namespace app {
        FC_ASSERT( _app.chain_database(), "database unavailable" );
        const auto& db = *_app.chain_database();
 
+       // P-6: refuse to serve account history below the pruning horizon
+       if( db.pruning_enabled() )
+       {
+          uint32_t horizon = db.oldest_retained_block_num();
+          if( stop != operation_history_id_type() )
+          {
+             if( auto op_obj = db.find< 1, 11 >( stop ) )
+                if( op_obj->block_num < horizon )
+                   FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                       "account history below oldest trusted pin ${p} (requested op block ${b})",
+                                       ("p", horizon)("b", op_obj->block_num) );
+          }
+       }
+
        const auto configured_limit = _app.get_options().api_limit_get_account_history;
        FC_ASSERT( limit <= configured_limit,
                   "limit can not be greater than ${configured_limit}",

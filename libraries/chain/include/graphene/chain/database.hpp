@@ -44,6 +44,8 @@
 #include <fc/log/logger.hpp>
 
 #include <map>
+#include <functional>
+#include <string>
 
 namespace graphene { namespace protocol { struct predicate_result; } }
 
@@ -116,6 +118,23 @@ namespace graphene { namespace chain {
           * replaying blockchain history. When this method exits successfully, the database will be open.
           */
          void reindex(fc::path data_dir);
+
+         /**
+          * @brief Load a state snapshot artifact and initialize database from it (Phase 2)
+          * @param data_dir Path to the database directory
+          * @param snapshot_path Path to the state snapshot artifact (manifest + state segments)
+          * @param genesis_loader Fallback genesis loader if snapshot verification fails
+          * @param db_version Database version string
+          *
+          * Loads a state snapshot artifact (manifest + state segments), verifies it against
+          * the anchor record, applies the state segments to the database, and opens the database
+          * ready for forward validation.
+          */
+         void open_from_snapshot(
+            const fc::path& data_dir,
+            const fc::path& snapshot_path,
+            std::function<genesis_state_type()> genesis_loader,
+            const std::string& db_version );
 
          /**
           * @brief wipe Delete database from disk, and potentially the raw chain as well.
@@ -581,6 +600,10 @@ namespace graphene { namespace chain {
          fc::sha256                 compute_state_hash()const;
          fc::sha256                 compute_state_hash_for_block( uint32_t block_num )const;
 
+         /// Return packed signed_block bytes from the durable block log with
+         /// no deserialization. boost::none when absent or pruned.
+         optional<vector<char>>     fetch_raw_block( uint32_t num )const;
+         optional<raw_block_info>   raw_block_pos_and_size( uint32_t num )const;
          const signed_transaction&  get_recent_transaction( const transaction_id_type& trx_id )const;
          std::vector<block_id_type> get_block_ids_on_fork(block_id_type head_of_fork) const;
 
@@ -813,7 +836,61 @@ namespace graphene { namespace chain {
          void process_bids( const asset_bitasset_data_object& bad );
          void process_bitassets();
 
-         template<class Type>
+         void emit_state_anchor();
+
+      public:
+         void enable_pruning();
+         bool pruning_enabled() const { return _enable_pruning; }
+         void prune_database();
+
+         /// Oldest anchor pin below which pruning is allowed (§7).
+         /// 0 means unset; pruning is refused while unset.
+         void set_oldest_trusted_pin( uint32_t pin ) { _oldest_trusted_pin = pin; }
+         uint32_t oldest_trusted_pin() const { return _oldest_trusted_pin; }
+
+         /// Blocks retained above the pin for reorg safety.
+         void set_pruning_reorg_margin( uint32_t margin ) { _pruning_reorg_margin = margin; }
+         uint32_t pruning_reorg_margin() const { return _pruning_reorg_margin; }
+
+         /// Base URL of the archive tier serving pruned history (optional).
+         void set_archive_tier_url( const std::string& url ) { _archive_tier_url = url; }
+         const std::string& archive_tier_url() const { return _archive_tier_url; }
+
+         /// Rolling window in days. 0 means disabled; pruning uses static
+         /// --oldest-trusted-pin instead. Mutually exclusive with pin.
+         void set_rolling_window_days( uint32_t days ) { _rolling_window_days = days; }
+         uint32_t rolling_window_days() const { return _rolling_window_days; }
+
+         /// Oldest block number this node can still serve. 1 when not pruning.
+         uint32_t oldest_retained_block_num() const;
+
+         /// Access to the durable block log (used by p2p history serving).
+         block_database& block_db() { return _block_id_to_block; }
+
+         /// Logically truncate the block log below below_block_num.
+         /// Returns the number of block entries removed.
+         uint64_t prune_block_log( uint32_t below_block_num );
+
+         /// Prune history objects of the core prunable types (1.11, 2.9, 2.7)
+         /// below the horizon block. Returns the number of objects removed.
+         uint64_t prune_core_history_objects( uint32_t horizon_block );
+
+         /// Register a plugin-owned history pruner (e.g. market history).
+         /// The pruner receives the horizon block number and the timestamp
+         /// of that block, and returns the number of objects removed.
+         using history_pruner_type =
+            std::function<uint64_t( uint32_t horizon_block, fc::time_point_sec horizon_time )>;
+         void register_history_pruner( const std::string& name, history_pruner_type pruner );
+
+      private:
+         bool _enable_pruning = false;
+         uint32_t _oldest_trusted_pin = 0;
+         uint32_t _pruning_reorg_margin = GRAPHENE_MAX_UNDO_HISTORY;
+         uint32_t _rolling_window_days = 0;
+         std::string _archive_tier_url;
+         std::map<std::string, history_pruner_type> _history_pruners;
+
+      template<class Type>
          void perform_account_maintenance( Type tally_helper );
          ///@}
          ///@}

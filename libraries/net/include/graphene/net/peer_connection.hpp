@@ -192,6 +192,10 @@ namespace graphene { namespace net
       fc::optional<std::string> platform;
       fc::optional<uint32_t> bitness;
 
+      // P2P block-history transport (see P2P_HISTORY_SPEC.md): advertised in hello
+      fc::optional<uint32_t> oldest_retained_block_num;
+      bool serves_p2p_history_chunk = false;
+
       // Initially, these fields record info about our local socket,
       // they are useless (except the remote_inbound_endpoint field for outbound connections).
       // After we receive a hello message, they are replaced with the info in the hello message.

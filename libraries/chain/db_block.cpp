@@ -38,9 +38,11 @@
 #include <graphene/chain/exceptions.hpp>
 #include <graphene/chain/evaluator.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
+#include <graphene/chain/anchor_object.hpp>
 
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/anchor.hpp>
 
 #include <fc/io/raw.hpp>
 #include <fc/crypto/sha256.hpp>
@@ -162,6 +164,16 @@ void set_pending_state_anchor( database& db, signed_block& pending_block )
 }
 
 } // namespace
+
+optional<vector<char>> database::fetch_raw_block( uint32_t num )const
+{
+   return _block_id_to_block.fetch_raw_block( num );
+}
+
+optional<raw_block_info> database::raw_block_pos_and_size( uint32_t num )const
+{
+   return _block_id_to_block.raw_block_pos_and_size( num );
+}
 
 const signed_transaction& database::get_recent_transaction(const transaction_id_type& trx_id) const
 {
@@ -632,6 +644,17 @@ signed_block database::_generate_block(
    pending_block.timestamp = when;
    pending_block.transaction_merkle_root = pending_block.calculate_merkle_root();
    pending_block.witness = witness_id;
+
+   // Phase 1: emit anchor_record_v1 in block_header.extensions at maintenance
+   // boundary (§4.3, issue 1136 review).
+   if ( HARDFORK_ANCHOR_PASSED( when ) &&
+        get_dynamic_global_properties().next_maintenance_time <= when )
+   {
+      protocol::extensions_type exts;
+      protocol::anchor_record_v1 record = make_anchor_record(*this);
+      exts.insert( record );
+      pending_block.extensions = exts;
+   }
 
    if( 0 == (skip & skip_witness_signature) )
       pending_block.sign( block_signing_private_key );

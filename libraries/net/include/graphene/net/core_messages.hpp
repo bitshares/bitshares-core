@@ -94,6 +94,10 @@ namespace graphene { namespace net {
     get_current_connections_request_message_type = 5016,
     get_current_connections_reply_message_type   = 5017,
     pq_key_confirmation_message_type             = 5098,
+    chunk_manifest_request_message_type          = 5050,
+    chunk_manifest_response_message_type         = 5051,
+    segment_request_message_type                 = 5052,
+    segment_response_message_type                = 5053,
     core_message_type_last                       = 5099
   };
 
@@ -193,6 +197,74 @@ namespace graphene { namespace net {
     item_not_available_message(const item_id& requested_item) :
       requested_item(requested_item)
     {}
+  };
+
+  // Summary of one segment within a chunk, carried in chunk manifest responses.
+  struct segment_summary
+  {
+    static const core_message_type_enum type;
+
+    uint32_t      segment_index = 0;
+    uint32_t      start_height = 0;
+    uint32_t      end_height = 0;
+    uint32_t      block_count = 0;
+    uint64_t      stored_size = 0;       // byte length of stored (codec) bytes on wire
+    uint64_t      uncompressed_size = 0; // byte length of canonical uncompressed bytes
+    uint8_t       codec = 0;             // segment_codec: 0=raw, 1=zlib, 2=zstd
+    fc::sha256    segment_hash;          // SHA256 over stored bytes
+
+    segment_summary() {}
+  };
+
+  struct chunk_manifest_request
+  {
+    static const core_message_type_enum type;
+
+    uint32_t start_height = 0; // anchor height at chunk start (exclusive)
+    uint32_t end_height = 0;   // anchor height at chunk end (inclusive)
+
+    chunk_manifest_request() {}
+    chunk_manifest_request( uint32_t s, uint32_t e ) : start_height( s ), end_height( e ) {}
+  };
+
+  struct chunk_manifest_response
+  {
+    static const core_message_type_enum type;
+
+    uint32_t        start_height = 0;
+    uint32_t        end_height = 0;
+    block_id_type   start_block_id;
+    block_id_type   end_block_id;
+    uint32_t        block_count = 0;
+    fc::sha256      chunk_hash; // SHA256 over canonical uncompressed bytes
+    std::vector<segment_summary> segments;
+
+    chunk_manifest_response() {}
+  };
+
+  struct segment_request
+  {
+    static const core_message_type_enum type;
+
+    uint32_t start_height = 0;
+    uint32_t end_height = 0;
+    uint32_t segment_index = 0;
+
+    segment_request() {}
+    segment_request( uint32_t s, uint32_t e, uint32_t i )
+      : start_height( s ), end_height( e ), segment_index( i ) {}
+  };
+
+  struct segment_response
+  {
+    static const core_message_type_enum type;
+
+    uint32_t       start_height = 0;
+    uint32_t       end_height = 0;
+    uint32_t       segment_index = 0;
+    std::vector<char> data; // stored (codec) segment bytes
+
+    segment_response() {}
   };
 
   struct hello_message
@@ -467,6 +539,10 @@ FC_REFLECT_ENUM( graphene::net::core_message_type_enum,
                  (get_current_connections_request_message_type)
                  (get_current_connections_reply_message_type)
                  (pq_key_confirmation_message_type)
+                 (chunk_manifest_request_message_type)
+                 (chunk_manifest_response_message_type)
+                 (segment_request_message_type)
+                 (segment_response_message_type)
                  (core_message_type_last) )
 FC_REFLECT_ENUM(graphene::net::rejection_reason_code, (unspecified)
                                                  (different_chain)
@@ -509,6 +585,11 @@ FC_REFLECT_TYPENAME( graphene::net::check_firewall_reply_message )
 FC_REFLECT_TYPENAME( graphene::net::get_current_connections_request_message )
 FC_REFLECT_TYPENAME( graphene::net::current_connection_data )
 FC_REFLECT_TYPENAME( graphene::net::get_current_connections_reply_message )
+FC_REFLECT_TYPENAME( graphene::net::segment_summary )
+FC_REFLECT_TYPENAME( graphene::net::chunk_manifest_request )
+FC_REFLECT_TYPENAME( graphene::net::chunk_manifest_response )
+FC_REFLECT_TYPENAME( graphene::net::segment_request )
+FC_REFLECT_TYPENAME( graphene::net::segment_response )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::trx_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::block_message )
@@ -533,6 +614,11 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::check_firewall_reply_mes
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_request_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::current_connection_data )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_reply_message )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::segment_summary )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::chunk_manifest_request )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::chunk_manifest_response )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::segment_request )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::segment_response )
 
 //------------------------------------------------------------------------------
 // BTS-PQ-1 F1: legacy-compatible optional-field codecs for handshake messages.

@@ -1,7 +1,7 @@
 /**
  * libFuzzer target for HF visitor operation round-trip (BTS-PQ-1, HF-05).
  *
- * Validates that all 80 operation tags (0–79) round-trip correctly under
+ * Validates that all 86 operation tags (0–85) round-trip correctly under
  * both pq_format::legacy and pq_format::current. Uses FC reflection to
  * enumerate tags and construct operations via default constructors.
  *

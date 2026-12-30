@@ -424,6 +424,14 @@ struct get_impacted_account_visitor
          _impacted.insert( *op.fee_paying_account ); // registrar-style fee payer
       // else: new account id not knowable client-side; object-creation notification emits history
    }
+   void operator()( const protocol::attest_anchor_operation& op )
+   {
+      _impacted.insert( op.witness );
+   }
+   void operator()( const protocol::dispute_anchor_operation& op )
+   {
+      _impacted.insert( op.disputing_account );
+   }
 };
 
 } // namespace detail
@@ -602,7 +610,11 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
               accounts.insert( aobj->offer_owner );
               accounts.insert( aobj->borrower );
               break;
-           } case impl_registry_object_object_type:
+            } case impl_registry_object_object_type:
+               break;
+            case impl_anchor_object_type:
+               // The anchor chain is not owned by an account; attestations
+               // carry witness account IDs in their operations instead.
                break;
            // Do not have a default fallback so that there will be a compiler warning when a new type is added
       }
