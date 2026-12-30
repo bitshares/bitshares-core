@@ -146,6 +146,15 @@ struct key_account_create_operation : public base_operation
    {
       a.push_back( authority( 1, key, 1 ) );  // PQ key authority
    }
+   // BTS-KA-1 spec §4.5: signature authority is the PQ key itself, plus the
+   // active authority of fee_paying_account when set. When fee_paying_account
+   // is unset, fee_payer() returns the committee account — erase it here so
+   // the committee is not required to sign (the swept core balance pays).
+   void get_required_active_authorities( flat_set<account_id_type>& active ) const
+   {
+      if ( !fee_paying_account.valid() )
+         active.erase( fee_payer() );
+   }
    // BTS-KA-1 spec §4.5: impacted accounts = fee_paying_account when set;
    // empty otherwise (new account id not knowable client-side pre-apply).
    void get_impacted_accounts( flat_set<account_id_type>& a ) const

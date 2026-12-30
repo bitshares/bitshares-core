@@ -77,7 +77,10 @@ void_result key_account_create_evaluator::do_evaluate(const key_account_create_o
               "Insufficient fee for key_account_create: paid ${p}, required ${r}",
               ("p", op.fee.amount)("r", required_fee) );
 
-   // When fee_paying_account is unset, the swept core balance must cover the fee
+   // When fee_paying_account is unset, the swept core balance must cover the fee.
+   // Also zero out fee_from_account and core_fee_paid to prevent the framework from
+   // debiting the fee_payer (committee account) via db_adjust_balance in apply().
+   // The fee is instead paid from swept balance in do_apply() instead.
    if ( !op.fee_paying_account.valid() )
    {
       const pq_key_hash_type key_hash = pq_key_hash_raw( op.key.which(), op.key.data() );
@@ -92,6 +95,11 @@ void_result key_account_create_evaluator::do_evaluate(const key_account_create_o
       FC_ASSERT( swept_core >= required_fee,
                  "Swept core balance insufficient for key_account_create fee: swept ${s}, required ${r}",
                  ("s", swept_core)("r", required_fee) );
+
+      // Prevent framework from debiting fee_payer (committee) when no fee_paying_account.
+      // The fee is paid from swept core balance in do_apply() instead.
+      fee_from_account = asset(0);
+      core_fee_paid = 0;
    }
 
    return {};
