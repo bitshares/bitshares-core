@@ -117,7 +117,7 @@ transfer_to_blind_operation vk_degraded_op39( const database& db,
                                               bool corrupt_memo_commitment )
 {
    const asset_object& core = db.get_core_asset();
-   fc::ecc::public_key view_ecc = view_pub;   // copy-init: the proven conversion
+   fc::ecc::public_key view_ecc = fc::ecc::public_key( view_pub );   // copy-init: the proven conversion
    auto otk    = fc::ecc::private_key::generate();
    auto secret = otk.get_shared_secret( view_ecc );
    auto child  = fc::sha256::hash( secret );
@@ -283,7 +283,7 @@ BOOST_AUTO_TEST_CASE( vk_spend_key_wallet_can_build_and_push_spend )
 
    // The receipt the hot wallet recorded must carry the SPEND-derived opening
    // (recomputed from the spend key), not a view-derived one.
-   auto spend_opening = vk_opening( keys.spend_priv, bob_receipt->conf.one_time_key );
+   auto spend_opening = vk_opening( keys.spend_priv, fc::ecc::public_key( bob_receipt->conf.one_time_key ) );
    BOOST_CHECK( bob_receipt->data.blinding_factor == spend_opening );
    BOOST_CHECK( vk_opens( bob_receipt->data.blinding_factor,
                           bob_receipt->amount.amount.value, bob_receipt->data.commitment ) );
@@ -350,11 +350,11 @@ BOOST_AUTO_TEST_CASE( vk_new_output_memo_carries_no_usable_opening )
    BOOST_CHECK( graphene::wallet::memo_is_openingless( memo ) );
 
    // The opening the VIEW-key holder can derive does not open the output.
-   auto view_opening = vk_opening( keys.view_priv, fresh[0].conf.one_time_key );
+   auto view_opening = vk_opening( keys.view_priv, fc::ecc::public_key( fresh[0].conf.one_time_key ) );
    BOOST_CHECK( !vk_opens( view_opening, memo.amount.amount.value, memo.commitment ) );
 
    // The SPEND-derived opening does open it — the holder of the spend key can.
-   auto spend_opening = vk_opening( keys.spend_priv, fresh[0].conf.one_time_key );
+   auto spend_opening = vk_opening( keys.spend_priv, fc::ecc::public_key( fresh[0].conf.one_time_key ) );
    BOOST_CHECK( vk_opens( spend_opening, memo.amount.amount.value, memo.commitment ) );
 
    // The marker dispatch: an openingless memo's opening is recomputed from
@@ -363,12 +363,12 @@ BOOST_AUTO_TEST_CASE( vk_new_output_memo_carries_no_usable_opening )
    {
       auto sel = graphene::wallet::select_opening( memo,
                                                    fc::optional<fc::ecc::private_key>( keys.spend_priv ),
-                                                   fresh[0].conf.one_time_key );
+                                                   fc::ecc::public_key( fresh[0].conf.one_time_key ) );
       BOOST_REQUIRE( sel.valid() );
       BOOST_CHECK( *sel == spend_opening );
       auto wo_sel = graphene::wallet::select_opening( memo,
                                                        fc::optional<fc::ecc::private_key>(),
-                                                       fresh[0].conf.one_time_key );
+                                                       fc::ecc::public_key( fresh[0].conf.one_time_key ) );
       BOOST_CHECK( !wo_sel.valid() );
    }
 } FC_CAPTURE_AND_RETHROW() }
@@ -414,7 +414,7 @@ BOOST_AUTO_TEST_CASE( vk_legacy_output_still_opens_from_its_memo )
    // nonzero) and it is the legacy view-derived one.
    const auto& out = confirm.outputs[0];
    BOOST_CHECK( !vk_is_zero_marker( out.decrypted_memo.blinding_factor ) );
-   auto legacy_opening = vk_opening( bob, out.confirmation.one_time_key );
+   auto legacy_opening = vk_opening( bob, fc::ecc::public_key( out.confirmation.one_time_key ) );
    BOOST_CHECK( out.decrypted_memo.blinding_factor == legacy_opening );
 
    // The recipient opens it from the memo.
@@ -438,7 +438,7 @@ BOOST_AUTO_TEST_CASE( vk_legacy_output_still_opens_from_its_memo )
    {
       auto sel = graphene::wallet::select_opening( receipt.data,
                                                    fc::optional<fc::ecc::private_key>( bob ),
-                                                   out.confirmation.one_time_key,
+                                                   fc::ecc::public_key( out.confirmation.one_time_key ),
                                                    graphene::wallet::opening_shape::legacy );
       BOOST_REQUIRE( sel.valid() );
       BOOST_CHECK( *sel == receipt.data.blinding_factor );
@@ -489,13 +489,13 @@ BOOST_AUTO_TEST_CASE( vk_new_and_legacy_derivations_differ )
    BOOST_REQUIRE( dave_receipt != nullptr );
 
    // The two derivations differ for the same one-time key.
-   auto spend_opening = vk_opening( keys.spend_priv, dave_receipt->conf.one_time_key );
-   auto view_opening  = vk_opening( keys.view_priv,  dave_receipt->conf.one_time_key );
+   auto spend_opening = vk_opening( keys.spend_priv, fc::ecc::public_key( dave_receipt->conf.one_time_key ) );
+   auto view_opening  = vk_opening( keys.view_priv, fc::ecc::public_key(  dave_receipt->conf.one_time_key ) );
    BOOST_CHECK( spend_opening != view_opening );
 
    // The shipped helper computes exactly those two values.
-   BOOST_CHECK( graphene::wallet::derive_opening( keys.spend_priv, dave_receipt->conf.one_time_key ) == spend_opening );
-   BOOST_CHECK( graphene::wallet::derive_opening( keys.view_priv,  dave_receipt->conf.one_time_key ) == view_opening );
+   BOOST_CHECK( graphene::wallet::derive_opening( keys.spend_priv, fc::ecc::public_key( dave_receipt->conf.one_time_key ) ) == spend_opening );
+   BOOST_CHECK( graphene::wallet::derive_opening( keys.view_priv,  fc::ecc::public_key( dave_receipt->conf.one_time_key ) ) == view_opening );
 
    // And the output's actual opening is the spend-derived one, so the
    // view-derived opening does not open it.
@@ -598,8 +598,8 @@ BOOST_AUTO_TEST_CASE( vk_op39_to_own_view_label_is_spend_derived )
 
    // The output's opening IS the spend-derived one, and the view-derived
    // value does not open it.
-   auto spend_opening = vk_opening( keys.spend_priv, out.confirmation.one_time_key );
-   auto view_opening  = vk_opening( keys.view_priv,  out.confirmation.one_time_key );
+   auto spend_opening = vk_opening( keys.spend_priv, fc::ecc::public_key( out.confirmation.one_time_key ) );
+   auto view_opening  = vk_opening( keys.view_priv, fc::ecc::public_key(  out.confirmation.one_time_key ) );
    BOOST_CHECK( vk_opens( spend_opening, out.decrypted_memo.amount.amount.value,
                           out.decrypted_memo.commitment ) );
    BOOST_CHECK( !vk_opens( view_opening, out.decrypted_memo.amount.amount.value,
@@ -660,7 +660,7 @@ BOOST_AUTO_TEST_CASE( vk_op39_to_unclassifiable_recipient_is_refused )
                                        {{"grace-remote","200"},{"grace-remote","100"}}, false );
    BOOST_REQUIRE_EQUAL( confirm.outputs.size(), 2u );
    BOOST_CHECK( vk_is_zero_marker( confirm.outputs[0].decrypted_memo.blinding_factor ) );
-   auto spend_opening = vk_opening( remote.spend_priv, confirm.outputs[0].confirmation.one_time_key );
+   auto spend_opening = vk_opening( remote.spend_priv, fc::ecc::public_key( confirm.outputs[0].confirmation.one_time_key ) );
    BOOST_CHECK( vk_opens( spend_opening, confirm.outputs[0].decrypted_memo.amount.amount.value,
                           confirm.outputs[0].decrypted_memo.commitment ) );
 } FC_CAPTURE_AND_RETHROW() }
@@ -772,7 +772,7 @@ BOOST_AUTO_TEST_CASE( vk_op40_change_memo_does_not_reveal_the_recipient_opening 
 
    // The RECIPIENT's output is spend-derived: its memo ships no opening.
    BOOST_CHECK( vk_is_zero_marker( to_out.decrypted_memo.blinding_factor ) );
-   auto recipient_opening = vk_opening( keys.spend_priv, to_out.confirmation.one_time_key );
+   auto recipient_opening = vk_opening( keys.spend_priv, fc::ecc::public_key( to_out.confirmation.one_time_key ) );
    BOOST_CHECK( vk_opens( recipient_opening, to_out.decrypted_memo.amount.amount.value,
                           to_out.decrypted_memo.commitment ) );
 
@@ -784,14 +784,14 @@ BOOST_AUTO_TEST_CASE( vk_op40_change_memo_does_not_reveal_the_recipient_opening 
    // view_priv against the one-time key the confirmation carries.
    auto sender_view_priv = fc::ecc::private_key::regenerate(
          fc::sha256::hash( sender_bk.c_str(), sender_bk.size() ) );
-   auto memo_secret = sender_view_priv.get_shared_secret( change_out.confirmation.one_time_key );
+   auto memo_secret = sender_view_priv.get_shared_secret( fc::ecc::public_key( change_out.confirmation.one_time_key ) );
    auto on_chain_memo = fc::raw::unpack<graphene::protocol::stealth_confirmation::memo_data>(
          fc::aes_decrypt( memo_secret, change_out.confirmation.encrypted_memo ) );
    auto change_opening = on_chain_memo.blinding_factor;
    BOOST_CHECK( vk_is_zero_marker( change_opening ) );
    // The strong form: with the change opening published, the holder of the
    // sender's view key recovers the recipient's opening as a difference.
-   auto recovered = fc::ecc::blind_sum( { input_opening, change_opening }, 1 );
+    auto recovered = fc::ecc::blind_sum( std::vector<fc::sha256>{ input_opening, change_opening }, 1 );
    BOOST_CHECK( recovered != recipient_opening );
    // The wallet's own copy of the memo still carries the opening (the local
    // knowledge: a caller that builds without broadcasting needs it to create
@@ -1014,7 +1014,7 @@ BOOST_AUTO_TEST_CASE( vk_post_activation_deposit_is_spend_derived_and_chain_boun
       BOOST_CHECK( !r.tally_only );
       // The receipt's opening is the spend-derived one.
       auto spend_priv = ( r.address_key == public_key_type( keys.view_pub ) ) ? keys.spend_priv : keys1.spend_priv;
-      auto spend_opening = vk_opening( spend_priv, r.conf.one_time_key );
+      auto spend_opening = vk_opening( spend_priv, fc::ecc::public_key( r.conf.one_time_key ) );
       BOOST_CHECK( r.data.blinding_factor == spend_opening );
       BOOST_CHECK( vk_opens( r.data.blinding_factor, r.amount.amount.value, r.data.commitment ) );
    }
@@ -1507,17 +1507,17 @@ BOOST_AUTO_TEST_CASE( vk_legacy_sender_change_memo_ships_no_opening )
    // ECDH secret is symmetric) and must find NO opening in it.
    auto sender_view_priv = fc::ecc::private_key::regenerate(
          fc::sha256::hash( sender_bk.c_str(), sender_bk.size() ) );
-   auto memo_secret = sender_view_priv.get_shared_secret( change_out.confirmation.one_time_key );
+   auto memo_secret = sender_view_priv.get_shared_secret( fc::ecc::public_key( change_out.confirmation.one_time_key ) );
    auto on_chain_memo = fc::raw::unpack<graphene::protocol::stealth_confirmation::memo_data>(
          fc::aes_decrypt( memo_secret, change_out.confirmation.encrypted_memo ) );
    BOOST_CHECK( vk_is_zero_marker( on_chain_memo.blinding_factor ) );
 
    // The strong form: with the change opening published, the holder of the
    // sender's key recovers the recipient's opening as the difference.
-   auto recipient_opening = vk_opening( rcpt_priv, to_out.confirmation.one_time_key );
+   auto recipient_opening = vk_opening( rcpt_priv, fc::ecc::public_key( to_out.confirmation.one_time_key ) );
    BOOST_CHECK( vk_opens( recipient_opening, to_out.decrypted_memo.amount.amount.value,
                           to_out.decrypted_memo.commitment ) );
-   auto recovered = fc::ecc::blind_sum( { input_opening, on_chain_memo.blinding_factor }, 1 );
+    auto recovered = fc::ecc::blind_sum( std::vector<fc::sha256>{ input_opening, on_chain_memo.blinding_factor }, 1 );
    BOOST_CHECK( recovered != recipient_opening );
 
    // The wallet's own copy still carries the opening (the local knowledge: a

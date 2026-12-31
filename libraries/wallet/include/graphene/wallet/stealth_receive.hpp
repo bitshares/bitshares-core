@@ -218,7 +218,7 @@ inline fc::optional<stealth_match_result> try_recognition(
       opening_shape shape = opening_shape::post_activation )
 {
    try {
-      auto secret = view_priv.get_shared_secret( rec.one_time_key );
+      auto secret = view_priv.get_shared_secret( static_cast<fc::ecc::public_key>( rec.one_time_key ) );
       auto child  = fc::sha256::hash( secret );
       auto auth_pub = spend_pub.child( child );
       if( graphene::protocol::public_key_type( auth_pub ) != rec.to )
@@ -230,7 +230,7 @@ inline fc::optional<stealth_match_result> try_recognition(
       // recomputed from the SPEND key (a watch-only holder gets nothing —
       // the output stays closed to it). After the activation the memo's
       // value is ignored: the sender does not choose the interpretation.
-      out.opening = select_opening( out.memo, spend_priv, rec.one_time_key, shape );
+      out.opening = select_opening( out.memo, spend_priv, static_cast<fc::ecc::public_key>( rec.one_time_key ), shape );
       if( spend_priv.valid() )
       {
          out.auth_priv = spend_priv->child( child );

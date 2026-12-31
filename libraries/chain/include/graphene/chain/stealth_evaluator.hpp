@@ -551,5 +551,10 @@ uint64_t stealth_effective_depositor_count( const database& db, asset_id_type as
  */
 void stealth_require_sound_range_proofs( const database& db,
       const vector<protocol::blind_output>& outputs );
+/// S1: Stealth activation predicate. Returns true only when ALL of:
+///  (1) compile-time floor HARDFORK_STEALTH_TIME passed;
+///  (2) one-way committee latch stealth_active set;
+///  (3) prerequisite: PQ serialization active.
+bool stealth_passed( const database& db );
 
 } } // graphene::chain

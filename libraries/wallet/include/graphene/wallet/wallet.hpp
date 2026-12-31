@@ -1601,8 +1601,8 @@ class wallet_api
        * @returns the signed transaction
        */
       signed_transaction update_oracle( const string& owner, const string& name_or_id,
-                                        const optional<string>& new_description,
-                                        const optional<oracle_options>& new_options,
+                                        const fc::optional<string>& new_description,
+                                        const fc::optional<oracle_options>& new_options,
                                         bool broadcast );
 
        /** Removes an oracle.

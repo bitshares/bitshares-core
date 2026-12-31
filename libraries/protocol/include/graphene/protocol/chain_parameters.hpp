@@ -150,7 +150,6 @@ namespace graphene { namespace protocol {
       /// otherwise return 0
       uint16_t get_maker_fee_discount_percent() const;
 
-<<<<<<< HEAD
       /// If @c pq_signature_data_fee in @ref extensions is valid, return the value it contains,
       /// otherwise return 0 (no additional PQ signature data fee)
       uint32_t get_pq_signature_data_fee() const;

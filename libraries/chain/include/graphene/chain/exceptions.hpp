@@ -114,6 +114,10 @@ namespace graphene { namespace chain {
    FC_DECLARE_DERIVED_EXCEPTION( pq_ecdsa_reenable_prohibited, chain_exception, 3031003 )
    FC_DECLARE_DERIVED_EXCEPTION( pq_scheme_disable_would_strand_funds, chain_exception, 3031004 )
 
+   // S1: Stealth activation latch — thrown when a proposal tries to clear
+   // the one-way stealth_active latch or when preconditions are not met.
+   FC_DECLARE_DERIVED_EXCEPTION( stealth_activation_latch, chain_exception, 3031005 )
+
    FC_DECLARE_DERIVED_EXCEPTION( database_query_exception,     chain_exception, 3010000 )
    FC_DECLARE_DERIVED_EXCEPTION( block_validate_exception,     chain_exception, 3020000 )
    FC_DECLARE_DERIVED_EXCEPTION( transaction_process_exception,chain_exception, 3030000 )

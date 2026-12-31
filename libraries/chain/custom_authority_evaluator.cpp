@@ -47,6 +47,7 @@ void_result custom_authority_create_evaluator::do_evaluate(const custom_authorit
 
    hardfork_visitor hfv( now );
    hfv.set_pq_serialization_active( d.is_pq_serialization_active() );
+   hfv.set_stealth_active( d.is_stealth_active() );
    bool operation_forked_in = hfv.visit((operation::tag_type)op.operation_type.value);
    FC_ASSERT(operation_forked_in, "Cannot create custom authority for operation which is not valid yet");
 

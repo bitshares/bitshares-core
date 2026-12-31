@@ -104,7 +104,7 @@ authority read_authority(const std::vector<char>& body, size_t& offset) {
    uint64_t num_keys = read_u64(body, offset);
    for (uint64_t i = 0; i < num_keys; ++i) {
       public_key_type key;
-      std::memcpy(key.key_data.data(), body.data() + offset, 33);
+      std::memcpy(key._key.data(), body.data() + offset, 33);
       offset += 33;
       uint16_t weight = read_u16(body, offset);
       auth.key_auths.insert(std::make_pair(key, weight));
@@ -248,7 +248,7 @@ std::unique_ptr<graphene::db::object> decode_account(
          size_t opt_end = off + opt_len;
          switch (opt_tag) {
             case 1: { // memo_key
-               std::memcpy(a.options.memo_key.key_data.data(), body.data() + off, 33);
+               std::memcpy(a.options.memo_key._key.data(), body.data() + off, 33);
                off += 33;
                break;
             }

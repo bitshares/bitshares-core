@@ -1344,7 +1344,7 @@ bool stealth_prove_spend_auth( uint8_t version,
    for( size_t i = 0; i < n; ++i )
    {
       K[i].reset( open_point( g,
-         (const unsigned char*)owner_keys[i].key_data.data(), 33 ) );
+         (const unsigned char*)owner_keys[i]._key.data(), 33 ) );
       if( !K[i] )
       { err = "owner key is not a valid point"; return false; }
       if( EC_POINT_is_at_infinity( g, K[i].get() ) )

@@ -130,6 +130,21 @@ bool database::is_pq_serialization_active()const
    return false;
 }
 
+bool database::is_stealth_active()const
+{
+   // S1: Stealth activation requires ALL of:
+   //  (1) compile-time release floor HARDFORK_STEALTH_TIME passed;
+   //  (2) one-way committee latch stealth_active set;
+   //  (3) prerequisite: PQ serialization active.
+   if( !HARDFORK_STEALTH_PASSED(head_block_time()) )
+      return false;
+   if( !get_global_properties().parameters.get_pq_serialization_active() )
+      return false;
+   if( !get_global_properties().parameters.get_stealth_active() )
+      return false;
+   return true;
+}
+
 fc::raw::scoped_pq_format database::format_scope_for_block( uint32_t block_num )const
 {
    // GOV-13: pack/unpack the item in the same wire format it was produced in,

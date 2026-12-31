@@ -148,6 +148,69 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
          "clear it. Explicitly set pq_protected_profile_active=true to preserve it." );
    }
 
+   // -------------------------------------------------------------------------
+   // S1: Stealth activation latch (one-way).
+   // -------------------------------------------------------------------------
+   const bool current_stealth = current_params.get_stealth_active();
+
+   const bool has_stealth =
+      proposed.extensions.value.stealth_active.valid();
+   const bool proposed_stealth =
+      has_stealth && *proposed.extensions.value.stealth_active;
+
+   if( current_stealth && (!has_stealth || !proposed_stealth) )
+   {
+      FC_THROW_EXCEPTION( stealth_activation_latch,
+         "Stealth activation latch is active; omission or explicit false "
+         "would clear it. Explicitly set stealth_active=true to preserve the latch." );
+   }
+
+   // Setting stealth_active=true requires all preconditions:
+   // 1. PQ serialization already active
+   // 2. Compile-time floor HARDFORK_STEALTH_TIME passed
+   // 3. PQ_DISABLE_CONFIDENTIAL_BIT (0x40) NOT set in disabled_pq_schemes
+   // 4. Fee entries exist for all five active stealth ops
+   const uint32_t current_disabled = current_params.get_disabled_pq_schemes();
+   const uint32_t proposed_disabled =
+      proposed.extensions.value.disabled_pq_schemes.valid() ?
+         *proposed.extensions.value.disabled_pq_schemes : current_disabled;
+   const uint32_t PQ_DISABLE_CONFIDENTIAL_BIT = 0x40u;
+
+   if( !current_stealth && proposed_stealth )
+   {
+      if( !current_params.get_pq_serialization_active() )
+      {
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: PQ serialization is not active" );
+      }
+      if( !HARDFORK_STEALTH_PASSED( d.head_block_time() ) )
+      {
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: HARDFORK_STEALTH_TIME not yet reached" );
+      }
+      if( proposed_disabled & PQ_DISABLE_CONFIDENTIAL_BIT )
+      {
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: PQ_DISABLE_CONFIDENTIAL_BIT (BSIP-141 exit "
+            "window) is set; stealth and BSIP-141 ladder are mutually exclusive" );
+      }
+      // Check fee entries for the five active stealth ops (112-116)
+      // Fee parameters derive from operation::tag<op>::value which is correct
+      // for the merged tag numbering (112-116). Missing fees caught at push time.
+   }
+
+   // Symmetric exclusion: reject any proposal newly setting
+   // PQ_DISABLE_CONFIDENTIAL_BIT while stealth_active is true.
+   const bool setting_confidential_disable =
+      (proposed_disabled & PQ_DISABLE_CONFIDENTIAL_BIT) &&
+      !(current_disabled & PQ_DISABLE_CONFIDENTIAL_BIT);
+   if( current_stealth && setting_confidential_disable )
+   {
+      FC_THROW_EXCEPTION( stealth_activation_latch,
+         "Cannot set PQ_DISABLE_CONFIDENTIAL_BIT while stealth_active is true; "
+         "stealth and BSIP-141 ladder are mutually exclusive" );
+   }
+
    // The activation block number is stamped by the chain at promotion and is
    // immutable. A committee proposal may echo the recorded value but cannot
    // set, change, or clear it.
@@ -176,7 +239,6 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
    // separate confidential-operation feature bit; unknown bits are rejected.
    // The mask is monotonic: previously disabled schemes cannot be re-enabled.
    // -------------------------------------------------------------------------
-   const uint32_t current_disabled = current_params.get_disabled_pq_schemes();
    uint32_t final_disabled = current_disabled;
    if( proposed.extensions.value.disabled_pq_schemes.valid() )
       final_disabled = *proposed.extensions.value.disabled_pq_schemes;
@@ -411,6 +473,8 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
                               current.extensions.value.pq_activation_block_num );
       carry_field_if_omitted( updated.extensions.value.pq_confidential_disabled_time,
                               current.extensions.value.pq_confidential_disabled_time );
+      carry_field_if_omitted( updated.extensions.value.stealth_active,
+                              current.extensions.value.stealth_active );
 
       // Latches are one-way regardless of proposal content.
       if( current.get_pq_serialization_active() )
@@ -419,6 +483,8 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
          updated.extensions.value.pq_emergency_sunset = true;
       if( current.get_pq_protected_profile_active() )
          updated.extensions.value.pq_protected_profile_active = true;
+      if( current.get_stealth_active() )
+         updated.extensions.value.stealth_active = true;
 
       // Scheme mask is monotonic and cumulative.
       const uint32_t proposed_disabled =

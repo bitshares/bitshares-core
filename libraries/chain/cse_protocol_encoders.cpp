@@ -11,6 +11,7 @@
 
 #include <graphene/chain/cse_field_table.hpp>
 #include <graphene/chain/cse_encoding.hpp>
+#include <fc/crypto/sha384.hpp>
 
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
@@ -83,7 +84,7 @@ std::vector<char> encode_authority(const authority& auth) {
    // tag 3: key_auths (map of public_key -> weight)
    e.write_map_size(auth.key_auths.size());
    for (const auto& kv : auth.key_auths) {
-      e.write_bytes(reinterpret_cast<const char*>(kv.first.key_data.data()), kv.first.key_data.size());
+      e.write_bytes(reinterpret_cast<const char*>(kv.first._key.data()), kv.first._key.size());
       e.write_u16(kv.second);
    }
    // tag 4: address_auths (map of address -> weight)
@@ -293,7 +294,7 @@ void encode_account(const graphene::db::object& obj, cse_encoder& e) {
       //   tag 1: memo_key (public_key_type)
       {
          cse_encoder ke;
-         ke.write_bytes(reinterpret_cast<const char*>(a.options.memo_key.key_data.data()), a.options.memo_key.key_data.size());
+         ke.write_bytes(reinterpret_cast<const char*>(a.options.memo_key._key.data()), a.options.memo_key._key.size());
          write_extension(oe, 1, ke.buffer());
       }
       //   tag 2: voting_account
@@ -556,8 +557,8 @@ void encode_witness(const graphene::db::object& obj, cse_encoder& e) {
 
    // tag 3: signing_key (public_key_type, extension)
    write_extension(e, 3, std::vector<char>(
-      reinterpret_cast<const char*>(w.signing_key.key_data.data()),
-      reinterpret_cast<const char*>(w.signing_key.key_data.data()) + w.signing_key.key_data.size()));
+      reinterpret_cast<const char*>(w.signing_key._key.data()),
+      reinterpret_cast<const char*>(w.signing_key._key.data()) + w.signing_key._key.size()));
 
    // tag 4: pay_vb (optional)
    if (w.pay_vb.valid()) {
@@ -717,7 +718,7 @@ void encode_proposal(const graphene::db::object& obj, cse_encoder& e) {
    e.write_tag(8);
    e.write_set_size(p.available_key_approvals.size());
    for (const auto& key : p.available_key_approvals) {
-      e.write_bytes(reinterpret_cast<const char*>(key.key_data.data()), key.key_data.size());
+      e.write_bytes(reinterpret_cast<const char*>(key._key.data()), key._key.size());
    }
 
    // tag 9: proposer
@@ -908,6 +909,7 @@ void encode_htlc(const graphene::db::object& obj, cse_encoder& e) {
          void operator()(const fc::ripemd160& h) { e.write_bytes(h.data(), h.data_size()); }
          void operator()(const fc::sha1& h) { e.write_bytes(h.data(), h.data_size()); }
          void operator()(const fc::sha256& h) { e.write_bytes(h.data(), h.data_size()); }
+         void operator()(const fc::sha384& h) { e.write_bytes(h.data(), h.data_size()); }
          void operator()(const fc::hash160& h) { e.write_bytes(h.data(), h.data_size()); }
       } visitor{he};
       h.conditions.hash_lock.preimage_hash.visit(visitor);
@@ -929,9 +931,9 @@ void encode_htlc(const graphene::db::object& obj, cse_encoder& e) {
       {
          cse_encoder me;
          me.write_tag(1);
-         me.write_bytes(reinterpret_cast<const char*>(h.memo->from.key_data.data()), h.memo->from.key_data.size());
+         me.write_bytes(reinterpret_cast<const char*>(h.memo->from._key.data()), h.memo->from._key.size());
          me.write_tag(2);
-         me.write_bytes(reinterpret_cast<const char*>(h.memo->to.key_data.data()), h.memo->to.key_data.size());
+         me.write_bytes(reinterpret_cast<const char*>(h.memo->to._key.data()), h.memo->to._key.size());
          me.write_tag(3);
          me.write_u32(static_cast<uint32_t>(h.memo->message.size()));
          me.write_bytes(h.memo->message.data(), h.memo->message.size());

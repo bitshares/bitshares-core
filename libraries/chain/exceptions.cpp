@@ -69,6 +69,8 @@ namespace graphene { namespace chain {
                                    "Cannot re-enable ECDSA-only authorities after PQ sunset" )
    FC_IMPLEMENT_DERIVED_EXCEPTION( pq_scheme_disable_would_strand_funds, chain_exception, 3031004,
                                    "Disabling PQ scheme would strand funds for accounts with only PQ keys of that scheme" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( stealth_activation_latch, chain_exception, 3031005,
+                                   "Stealth activation latch — one-way, cannot be cleared" )
 
    FC_IMPLEMENT_DERIVED_EXCEPTION( duplicate_transaction,        transaction_process_exception, 3030001,
                                    "duplicate transaction" )

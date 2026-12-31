@@ -149,7 +149,7 @@ namespace graphene { namespace protocol {
             /* 82 */ key_claim_operation,             // BTS-KA-1: claim key balances
             /* 83 */ key_account_create_operation,    // BTS-KA-1: purchase name attribute
             /* 84 */ attest_anchor_operation,
-            /* 85 */ dispute_anchor_operation         // PWND: anchor attestation / dispute
+            /* 85 */ dispute_anchor_operation,        // PWND: anchor attestation / dispute
             /* 86 */ oracle_create_operation,         // Track-B (stealth 78, +8), fail-closed
             /* 87 */ oracle_update_operation,         // Track-B (stealth 79, +8), fail-closed
             /* 88 */ oracle_delete_operation,         // Track-B (stealth 80, +8), fail-closed

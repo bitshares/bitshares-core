@@ -597,6 +597,10 @@ namespace graphene { namespace chain {
          // BTS-PQ-1: Two-phase activation latch
          bool                       is_pq_serialization_active()const;
 
+         // S1: Stealth activation latch. Requires compile-time floor + PQ
+         // serialization active + committee one-way latch stealth_active.
+         bool                       is_stealth_active()const;
+
          // BTS-PQ-1 Task 3.3: Canonical state hash
          fc::sha256                 compute_state_hash()const;
          fc::sha256                 compute_state_hash_for_block( uint32_t block_num )const;

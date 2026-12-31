@@ -272,7 +272,6 @@ public:
    {
       return 0;
     }
-   }
 };
 
 class test_node : public graphene::net::node

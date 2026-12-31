@@ -82,11 +82,6 @@ const stealth_status_object& get_or_create_stealth_status( database& db )
    return *idx.begin();
 }
 
-bool stealth_passed( const database& db )
-{
-   return HARDFORK_STEALTH_PASSED( db.head_block_time() );
-}
-
 // legacy coexistence (BSIP-2 §2, GP-01/GP-02): the parity fee-share
 // routes ONLY for assets whose issuer opted in via
 // additional_asset_options.parity_fee_share_enabled (appended-last, absent ==
@@ -102,6 +97,15 @@ bool parity_fee_share_opted_in( const database& db, asset_id_type recv_asset )
 }
 
 } // anonymous namespace
+
+// S1: Stealth activation predicate. Returns true only when ALL of:
+//  (1) compile-time floor HARDFORK_STEALTH_TIME passed;
+//  (2) one-way committee latch stealth_active set;
+//  (3) prerequisite: PQ serialization active.
+bool stealth_passed( const database& db )
+{
+   return db.is_stealth_active();
+}
 
 // Exported to the test suite via stealth_evaluator.hpp (): the single
 // definition of the nullifier identity — tests must link this, never
@@ -246,11 +250,11 @@ void stealth_maybe_record_activation( database& db )
    const auto& s = get_or_create_stealth_status( db );
    if( s.stealth_activated_time != fc::time_point_sec() )
       return; // idempotent: first post-STEALTH maintenance wins
-   // Activation date is the scheduled hardfork time itself (deterministic on
-   // every node, independent of when maintenance first runs after the fork).
-   // The turnstile G2 date is therefore known from activation day one.
-   fc::time_point_sec activated = HARDFORK_STEALTH_TIME;
-   fc::time_point_sec sunset( activated.sec_since_epoch() + GRAPHENE_STEALTH_V1_LIFETIME_SEC );
+   // S1 (Phase E 4.4): Activation time is head_block_time at first maintenance
+   // after is_stealth_active() becomes true, so sunsets follow the vote, not
+   // the compile-time placeholder floor.
+   fc::time_point_sec activated = db.head_block_time();
+   fc::time_point_sec sunset = fc::time_point_sec( activated.sec_since_epoch() + GRAPHENE_STEALTH_V1_LIFETIME_SEC );
    // Seed the per-asset shadow from live counters so pre-fork history
    // reconciles by construction.
    flat_map<asset_id_type, share_type> seed;
@@ -269,7 +273,7 @@ void stealth_maybe_record_activation( database& db )
       o.stealth_activated_time = activated;
       o.v1_sunset_time = sunset;
       o.turnstile_g2_time = sunset;
-      o.v2_sunset_time = activated.sec_since_epoch() + GRAPHENE_STEALTH_V2_LIFETIME_SEC;
+      o.v2_sunset_time = fc::time_point_sec( activated.sec_since_epoch() + GRAPHENE_STEALTH_V2_LIFETIME_SEC );
       o.blinded_supply_shadow = seed;
       o.activation_k39_fee = k39.fee;
       o.activation_k39_ppo = k39.price_per_output;
@@ -566,7 +570,7 @@ void stealth_pool_count_add( database& db, asset_id_type asset, int32_t delta )
 void stealth_deposit_histogram_add( database& db, asset_id_type asset,
                                     account_id_type depositor, uint32_t n )
 {
-   if( !HARDFORK_STEALTH_PASSED( db.head_block_time() ) )
+   if( !stealth_passed( db ) )
       return; // grandfathered pre-fork creates never count
    FC_ASSERT( n >= 1, "Deposit window needs a positive output count" );
    const auto& s = get_or_create_stealth_status( db );
@@ -625,7 +629,7 @@ uint64_t stealth_effective_depositor_count( const database& db, asset_id_type as
 void_result stealth_transfer_evaluator::do_evaluate( const stealth_transfer_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( HARDFORK_STEALTH_PASSED( d.head_block_time() ),
+   FC_ASSERT( stealth_passed( d ),
                "Stealth transfers are not allowed until the stealth hardfork" );
    stealth_check_blind_gate( d );
    // F-01 (R9B): the count gate above reserves market space; this second
@@ -1003,7 +1007,7 @@ void stealth_transfer_evaluator::pay_fee()
 void_result freeze_blind_evaluator::do_evaluate( const freeze_blind_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( HARDFORK_STEALTH_PASSED( d.head_block_time() ),
+   FC_ASSERT( stealth_passed( d ),
               "Freeze-blind votes are not allowed until the stealth hardfork" );
    // Only elected committee members may vote.
    const auto& cidx = d.get_index_type<committee_member_index>().indices().get<by_account>();
@@ -1065,7 +1069,7 @@ void_result freeze_blind_evaluator::do_apply( const freeze_blind_operation& o )
 void_result turnstile_reproof_evaluator::do_evaluate( const turnstile_reproof_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( HARDFORK_STEALTH_PASSED( d.head_block_time() ),
+   FC_ASSERT( stealth_passed( d ),
               "Turnstile re-proofs are not allowed until the stealth hardfork" );
    stealth_check_blind_gate( d );
     // F-01 (R9B): one BP+ output plus the conservation kernel (same excess
@@ -1798,8 +1802,9 @@ void stealth_parity_maintenance( database& db )
    stealth_maybe_record_activation( db );
    const auto& s = get_or_create_stealth_status( db );
    fc::time_point_sec now = db.head_block_time();
-   fc::time_point_sec activated = ( s.stealth_activated_time == fc::time_point_sec() )
-      ? HARDFORK_STEALTH_TIME : s.stealth_activated_time;
+   FC_ASSERT( s.stealth_activated_time != fc::time_point_sec(),
+              "stealth_status_object must have activation time recorded" );
+   fc::time_point_sec activated = s.stealth_activated_time;
    db.modify( s, [&]( stealth_status_object& o ) {
       if( o.last_parity_review_time == fc::time_point_sec() )
          o.last_parity_review_time = activated;
@@ -2003,7 +2008,7 @@ stealth_alarm_snapshot stealth_current_alarms( const database& db )
 void_result parity_review_evaluator::do_evaluate( const parity_review_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( HARDFORK_STEALTH_PASSED( d.head_block_time() ),
+   FC_ASSERT( stealth_passed( d ),
               "Parity reviews are not allowed until the stealth hardfork" );
    // G4-02: kind gate in do_evaluate (mirrors do_apply below and the record
    // helper) so a bad kind fails fast at mempool/proposal-create instead of a
@@ -2045,7 +2050,7 @@ void_result parity_review_evaluator::do_apply( const parity_review_operation& o 
 void_result stealth_explicit_spend_evaluator::do_evaluate( const stealth_explicit_spend_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( HARDFORK_STEALTH_PASSED( d.head_block_time() ),
+   FC_ASSERT( stealth_passed( d ),
               "Explicit stealth spends are not allowed until the stealth hardfork" );
    stealth_check_blind_gate( d );
    // One kernel-class verification per input's recovery proof (163B, two
@@ -2313,63 +2318,8 @@ void stealth_explicit_spend_evaluator::pay_fee()
 
 namespace {
 
-/// G2 market-fee routing (design §5): the issuer market-fee share of one
-/// pool-swap leg lands in parity_pool[recv_asset] (transparent singleton
-/// map, never an account balance — fundable with zero linkage); the
-/// committee network_percent cut still vests to COMMITTEE when nonzero;
-/// registrar/referrer rewards are forfeited (no identifiable taker, so no
-/// referral to reward). Unlike stealth_parity_route_fee this is NOT a 5%
-/// share behind an opt-in gate: the G2 fee path is defined as 100% parity
-/// routing (MG-04: it does not count toward the parity+h2 joint cap).
-/// Totals preserved exactly: parity increment + network cut == fee_amount.
-///
-/// EE-3fix: the block below mirrors stealth_parity_route_fee's shape exactly,
-/// including the interval_routed upsert. Without it a G2-only-funded asset
-/// credits the pool but leaves the burn-rate DENOMINATOR at zero, so the first
-/// grant reads as 100% burn, arms burn_critical and halts every later subsidy
-/// (BSIP-2 §2's alarm must measure routed fee inflow, not funding method).
-/// Only what actually lands in the pool is registered — the network cut above
-/// vests to COMMITTEE and is not routed inflow, so it is not registered here.
-void g2_route_market_fee_to_parity( database& db, asset_id_type recv_asset,
-                                    share_type fee_amount )
-{
-   if( fee_amount.value <= 0 )
-      return;
-   share_type issuer_fee = fee_amount;
-   const uint16_t network_percent =
-      db.get_global_properties().parameters.get_market_fee_network_percent();
-   if( network_percent > 0 )
-   {
-      fc::uint128_t cut( (uint64_t)issuer_fee.value );
-      cut *= network_percent;
-      cut /= GRAPHENE_100_PERCENT;
-      FC_ASSERT( cut <= fc::uint128_t( (uint64_t)issuer_fee.value ),
-                 "Fee shared to the network shouldn't be greater than total market fee" );
-      const share_type net( static_cast<int64_t>( cut ) );
-      if( net.value > 0 )
-      {
-         db.deposit_market_fee_vesting_balance( GRAPHENE_COMMITTEE_ACCOUNT,
-                                                asset( net, recv_asset ) );
-         issuer_fee -= net;
-      }
-   }
-   if( issuer_fee.value <= 0 )
-      return;
-   const auto& st = get_or_create_stealth_status( db );
-   db.modify( st, [&]( stealth_status_object& o ) {
-      auto itr = o.parity_pool.find( recv_asset );
-      if( itr == o.parity_pool.end() )
-         o.parity_pool[ recv_asset ] = issuer_fee;
-      else
-         itr->second += issuer_fee;
-      auto ritr = o.interval_routed.find( recv_asset );
-      if( ritr == o.interval_routed.end() )
-         o.interval_routed[ recv_asset ] = issuer_fee;
-      else
-         ritr->second += issuer_fee;
-      o.g2_routed_interval += issuer_fee;
-   } );
-}
+// G2 market-fee routing (g2_route_market_fee_to_parity) removed — swap excised (D-10).
+// Parity funding survives via transparent-market path: stealth_parity_route_fee @ db_market.cpp:2696.
 
 } // namespace
 
@@ -2377,7 +2327,7 @@ void_result stealth_pool_exchange_evaluator::do_evaluate( const stealth_pool_exc
 { try {
    const database& d = db();
    // (1) Fork gate.
-   FC_ASSERT( HARDFORK_STEALTH_PASSED( d.head_block_time() ),
+   FC_ASSERT( stealth_passed( d ),
               "Stealth pool swaps are not allowed until the stealth hardfork" );
    // (2) Blind gate (count).
    stealth_check_blind_gate( d );
@@ -2704,11 +2654,8 @@ void_result stealth_pool_exchange_evaluator::do_apply( const stealth_pool_exchan
    FC_ASSERT( _pool->balance_a > 0 && _pool->balance_b > 0, "Internal error" );
    FC_ASSERT( _pool->virtual_value >= old_virtual_value, "Internal error" );
 
-   // Market-fee routing (design §5): issuer shares → parity_pool (never
-   // accumulated_fees); committee network_percent cut vests to COMMITTEE iff
-   // nonzero; registrar/referrer rewards forfeited (no identifiable taker).
-   g2_route_market_fee_to_parity( db(), o.amount_to_sell.asset_id, _amounts.maker_market_fee.amount );
-   g2_route_market_fee_to_parity( db(), o.min_to_receive.asset_id, _amounts.taker_market_fee.amount );
+// Market-fee routing removed — swap excised (D-10).
+// Parity funding via transparent-market path: stealth_parity_route_fee @ db_market.cpp:2696.
 
     // parity subsidy settlement (Rule R, F-02). Sits beside the market-fee
     // routing because that is where the pool's funds come from — op109 now

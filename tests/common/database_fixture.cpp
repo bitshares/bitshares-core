@@ -1107,6 +1107,27 @@ const committee_member_object& database_fixture_base::create_committee_member( c
    return db.get<committee_member_object>(ptx.operation_results[0].get<object_id_type>());
 }
 
+const committee_member_object& database_fixture_base::create_and_seat_committee_member( const account_object& owner )
+{ try {
+   const auto& cm = create_committee_member( owner );
+   
+   // Vote for this committee member to get it seated
+   account_update_operation op;
+   op.account = owner.id;
+   op.new_options = owner.options;
+   if( !op.new_options ) op.new_options = graphene::protocol::account_options();
+   op.new_options->votes.insert( cm.vote_id );
+   op.new_options->num_committee = 1;
+   op.fee = db.current_fee_schedule().calculate_fee( op );
+   trx.operations.clear();
+   trx.operations.push_back( op );
+   trx.validate();
+   PUSH_TX( db, trx, ~0 );
+   trx.operations.clear();
+   
+   return cm;
+} FC_CAPTURE_AND_RETHROW() }
+
 const witness_object& database_fixture_base::create_witness(account_id_type owner,
                                                         const fc::ecc::private_key& signing_private_key,
                                                         uint32_t skip_flags )

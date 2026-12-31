@@ -112,9 +112,10 @@ struct hardfork_visitor {
                                            protocol::freeze_blind_operation,
                                            protocol::turnstile_reproof_operation,
                                            protocol::parity_review_operation,
-                                           protocol::stealth_explicit_spend_operation,
-                                           protocol::stealth_pool_exchange_operation >;
-   // Reserved F-track ops (tags 110-117): disabled on G (G does not apply F).
+                                           protocol::stealth_explicit_spend_operation >;
+   // S1: Stealth swap (tag 117) is permanently fail-closed.
+   using stealth_swap_ops = fc::typelist::list< protocol::stealth_pool_exchange_operation >;
+   // Reserved F-track ops (tags 118-125): disabled on G (G does not apply F).
    using reserved_f_ops = fc::typelist::list< protocol::oracle_foreign_publish_operation,
                                              protocol::accs_declare_gateway_operation,
                                              protocol::accs_deactivate_gateway_operation,
@@ -126,11 +127,13 @@ struct hardfork_visitor {
 
    fc::time_point_sec now;
    bool pq_serialization_active = false;
+   bool stealth_active = false;
 
    /// @note using head block time for all operations
    explicit hardfork_visitor(const fc::time_point_sec& head_block_time) : now(head_block_time) {}
 
    void set_pq_serialization_active( bool active ) { pq_serialization_active = active; }
+   void set_stealth_active( bool active ) { stealth_active = active; }
 
    /// The real visitor implementations. Future operation types get added in here.
    /// @{
@@ -181,7 +184,10 @@ struct hardfork_visitor {
    visit() { return false; } // G track does not run H2 price ops
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<stealth_ops, Op>(), bool>
-   visit() { return HARDFORK_STEALTH_PASSED(now); }
+   visit() { return stealth_active; }
+   template<typename Op>
+   std::enable_if_t<fc::typelist::contains<stealth_swap_ops, Op>(), bool>
+   visit() { return false; } // S1: stealth swap (tag 117) permanently fail-closed
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<reserved_f_ops, Op>(), bool>
    visit() { return false; }

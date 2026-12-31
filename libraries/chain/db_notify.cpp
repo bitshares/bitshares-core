@@ -767,18 +767,23 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
               accounts.insert( aobj->offer_owner );
               accounts.insert( aobj->borrower );
               break;
-            } case impl_registry_object_object_type:
+           }
+           case impl_registry_object_object_type: {
                break;
-            case impl_anchor_object_type:
+            }
+            case impl_anchor_object_type: {
                // The anchor chain is not owned by an account; attestations
                // carry witness account IDs in their operations instead.
                break;
-} case impl_stealth_nullifier_object_type:
-              /** key-image nullifiers carry no account info */
-              break;
-             case impl_stealth_status_object_type:
-              /** singleton consensus state carries no account info */
-              break;
+            }
+            case impl_stealth_nullifier_object_type: {
+               /** key-image nullifiers carry no account info */
+               break;
+            }
+            case impl_stealth_status_object_type: {
+               /** singleton consensus state carries no account info */
+               break;
+            }
            // Do not have a default fallback so that there will be a compiler warning when a new type is added
       }
    }

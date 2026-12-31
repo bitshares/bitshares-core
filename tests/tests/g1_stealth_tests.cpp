@@ -57,8 +57,8 @@
 #include <graphene/chain/stealth_prover.hpp>
 #include <graphene/chain/stealth_pool_builder.hpp>
 
-#include <operation_printer.hpp>
-#include <wallet_api_impl.hpp>
+#include "../../libraries/wallet/operation_printer.hpp"
+#include "../../libraries/wallet/wallet_api_impl.hpp"
 
 #include <fc/crypto/digest.hpp>
 #include <fc/io/raw.hpp>

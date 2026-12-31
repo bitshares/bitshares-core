@@ -1013,8 +1013,8 @@ signed_transaction wallet_api::create_oracle( const string& owner, const string&
 }
 
 signed_transaction wallet_api::update_oracle( const string& owner, const string& name_or_id,
-                                              const optional<string>& new_description,
-                                              const optional<oracle_options>& new_options,
+                                              const fc::optional<string>& new_description,
+                                              const fc::optional<oracle_options>& new_options,
                                               bool broadcast )
 {
    return my->update_oracle( owner, name_or_id, new_description, new_options, broadcast );
@@ -2199,17 +2199,17 @@ blind_confirmation wallet_api::blind_transfer_help( const string& from_key_or_la
    // the shared one (see above), so a dual-key address is never degraded to
    // the single-key path on this path either.
    // Spec: docs/superpowers/specs/2026-10-19-viewkey-ring-auth-construction.md section 1
-   fc::ecc::public_key to_secret_base = to_key, to_auth_base = to_key;
-   fc::ecc::public_key from_secret_base = from_key, from_auth_base = from_key;
+   fc::ecc::public_key to_secret_base = static_cast<fc::ecc::public_key>(to_key), to_auth_base = static_cast<fc::ecc::public_key>(to_key);
+   fc::ecc::public_key from_secret_base = static_cast<fc::ecc::public_key>(from_key), from_auth_base = static_cast<fc::ecc::public_key>(from_key);
    if( to_rcpt.dual )
    {
-      to_secret_base = *to_rcpt.view_pub;
-      to_auth_base   = *to_rcpt.spend_pub;
+      to_secret_base = static_cast<fc::ecc::public_key>(*to_rcpt.view_pub);
+      to_auth_base   = static_cast<fc::ecc::public_key>(*to_rcpt.spend_pub);
    }
    if( from_rcpt.dual )
    {
-      from_secret_base = *from_rcpt.view_pub;
-      from_auth_base   = *from_rcpt.spend_pub;
+      from_secret_base = static_cast<fc::ecc::public_key>(*from_rcpt.view_pub);
+      from_auth_base   = static_cast<fc::ecc::public_key>(*from_rcpt.spend_pub);
    }
    const bool to_dual = to_rcpt.dual;
 
@@ -2601,14 +2601,14 @@ blind_confirmation wallet_api::stealth_transfer( const string& from_key_or_label
 
    // ---- Build outputs (to + optional change) ----
    auto one_time_key = fc::ecc::private_key::generate();
-   auto secret       = one_time_key.get_shared_secret( to_key );
+   auto secret       = one_time_key.get_shared_secret( static_cast<fc::ecc::public_key>( to_key ) );
    auto child        = fc::sha256::hash( secret );
    auto nonce        = fc::sha256::hash( one_time_key.get_secret() );
 
    // Dual-key recipient: AuthKey = spend_pub.child(child); single-key: same key.
-   fc::ecc::public_key to_auth_base = to_key;
+   fc::ecc::public_key to_auth_base = static_cast<fc::ecc::public_key>(to_key);
    if( to_rcpt.dual && to_rcpt.spend_pub.valid() )
-      to_auth_base = *to_rcpt.spend_pub;
+      to_auth_base = static_cast<fc::ecc::public_key>(*to_rcpt.spend_pub);
 
    const bool to_spend_derived = to_rcpt.dual;
    fc::sha256 to_blind_factor = to_spend_derived
@@ -2711,10 +2711,10 @@ blind_confirmation wallet_api::stealth_transfer( const string& from_key_or_label
 
    if( has_change )
    {
-      auto from_child = fc::sha256::hash( one_time_key.get_shared_secret( from_key ) );
-      fc::ecc::public_key from_auth_base = from_key;
+      auto from_child = fc::sha256::hash( one_time_key.get_shared_secret( static_cast<fc::ecc::public_key>( from_key ) ) );
+      fc::ecc::public_key from_auth_base = static_cast<fc::ecc::public_key>(from_key);
       if( from_rcpt.dual && from_rcpt.spend_pub.valid() )
-         from_auth_base = *from_rcpt.spend_pub;
+         from_auth_base = static_cast<fc::ecc::public_key>(*from_rcpt.spend_pub);
       stealth_blind_output change_out = make_output( change_commitment, change_amount,
                                                      change_blind_factor, from_auth_base, from_child );
       op.outputs.push_back( std::move( change_out ) );
@@ -2954,8 +2954,8 @@ blind_confirmation wallet_api::transfer_to_blind( const string& from_account_id_
       // functional casts are ambiguous — do not "simplify" these two lines.)
       public_key_type sb = dual ? *rcpt.view_pub : to_key;
       public_key_type ab = dual ? *rcpt.spend_pub : to_key;
-      fc::ecc::public_key secret_base = sb;
-      fc::ecc::public_key auth_base = ab;
+      fc::ecc::public_key secret_base = static_cast<fc::ecc::public_key>(sb);
+      fc::ecc::public_key auth_base = static_cast<fc::ecc::public_key>(ab);
       fc::sha256 child;
       auto secret = one_time_key.get_shared_secret( secret_base );
       child = fc::sha256::hash( secret );
@@ -2972,7 +2972,6 @@ blind_confirmation wallet_api::transfer_to_blind( const string& from_account_id_
       auto amount = asset_obj->amount_from_string(item.second);
       total_amount += amount;
 
->>>>>>> 2defb6933afa3bfbe977b38846b708fbfaa1076f
       blind_output out;
       out.owner       = authority( 1, public_key_type( auth_pub ), 1 );
       out.commitment  = fc::ecc::blind( blind_factor, amount.amount.value );
@@ -3159,7 +3158,7 @@ blind_receipt wallet_api::receive_blind_transfer_with_opening( const string& con
          rec.encrypted_memo = conf.encrypted_memo;
          // The legacy reading first (it is the one that matches a
          // pre-activation output); the age gate below then decides.
-         auto m = try_recognition( rec, *view_priv, r.spend_pub, spend_priv,
+         auto m = try_recognition( rec, *view_priv, static_cast<const fc::ecc::public_key&>( static_cast<fc::ecc::public_key>( r.spend_pub ) ), spend_priv,
                                    graphene::wallet::opening_shape::legacy );
          if( m.valid() )
          {
@@ -3171,7 +3170,7 @@ blind_receipt wallet_api::receive_blind_transfer_with_opening( const string& con
             if( created_after_activation( my->_remote_db, m->memo.commitment ) )
             {
                m->opening = spend_priv.valid()
-                  ? fc::optional<fc::sha256>( graphene::wallet::derive_opening( *spend_priv, conf.one_time_key ) )
+                  ? fc::optional<fc::sha256>( graphene::wallet::derive_opening( *spend_priv, fc::ecc::public_key( conf.one_time_key ) ) )
                   : fc::optional<fc::sha256>();
             }
             // The wallet's OWN hand-off: the op40 change output and the op41
@@ -3220,9 +3219,9 @@ blind_receipt wallet_api::receive_blind_transfer_with_opening( const string& con
             if( r.view_pub == kv.first ) { is_dual_view_key = true; break; }
          auto cand = wif_to_key( kv.second );
          if( !cand ) continue;
-         auto s = cand->get_shared_secret( conf.one_time_key );
+          auto s = cand->get_shared_secret( fc::ecc::public_key( conf.one_time_key ) );
          auto c = fc::sha256::hash( s );
-         fc::ecc::public_key cand_pub = kv.first; // public_key_type → ecc
+         fc::ecc::public_key cand_pub = static_cast<fc::ecc::public_key>(kv.first); // public_key_type → ecc
          if( public_key_type( cand_pub.child( c ) ) == *conf.to )
          {
             if( is_dual_view_key )
@@ -3243,14 +3242,7 @@ blind_receipt wallet_api::receive_blind_transfer_with_opening( const string& con
    }
    auto to_priv_key = *to_priv_key_opt;
 
-<<<<<<< HEAD
-
-   auto to_priv_key = wif_to_key( to_priv_key_itr->second );
-   FC_ASSERT( to_priv_key );
-
-   auto secret       = to_priv_key->get_shared_secret( static_cast<fc::ecc::public_key>(conf.one_time_key) );
-=======
-   auto secret       = to_priv_key.get_shared_secret( conf.one_time_key );
+   auto secret       = to_priv_key.get_shared_secret( fc::ecc::public_key( conf.one_time_key ) );
    auto child        = fc::sha256::hash( secret );
 
    // RP5: dual-hot receipts authorize via spend-derived auth, not the view key.
@@ -3462,8 +3454,8 @@ vector<stealth_address_record> wallet_api::import_stealth_address_pubs(
       // Copy-init is the proven protocol→ecc conversion (an explicit
       // construction is ambiguous between the copy and the conversion
       // constructors).
-      fc::ecc::public_key expected_view = view_pub;
-      fc::ecc::public_key expected_spend = spend_pub;
+      fc::ecc::public_key expected_view = fc::ecc::public_key( view_pub );
+      fc::ecc::public_key expected_spend = fc::ecc::public_key( spend_pub );
       FC_ASSERT( recover( view_proof ) == expected_view && recover( spend_proof ) == expected_spend,
                  "The dual-key address proof does not verify: both key holders must sign "
                  "the digest that binds the two public keys, so the importer knows the "
@@ -3584,7 +3576,7 @@ vector<blind_receipt> wallet_api::scan_stealth_recognitions(
          auto s_itr = my->_keys.find( r.spend_pub );
          if( !r.watch_only && s_itr != my->_keys.end() )
             spend_priv = wif_to_key( s_itr->second );
-         m = try_recognition( rec, *view_priv, r.spend_pub, spend_priv, shape );
+         m = try_recognition( rec, *view_priv, fc::ecc::public_key( r.spend_pub ), spend_priv, shape );
          if( m.valid() ) { matched_address = r.view_pub; matched_label = r.label; break; }
       }
       // Degenerate single-key scan over remaining _keys (blind accounts).
@@ -3769,7 +3761,7 @@ void wallet_api::set_unlocked_for_tests()const
    // White-box by design (see header): _checksum is the sole is_locked
    // input. A fixed nonzero sentinel keeps the marker recognizable in
    // dumps; it carries no key material and unlocks no funds.
-   my->_checksum = fc::sha512::hash( "g1-unit-test-unlocked", 21 );
+   my->_checksum = fc::sha256::hash( "g1-unit-test-unlocked", 21 );
 }
 
 signed_transaction wallet_api::transfer_default( const string& from,

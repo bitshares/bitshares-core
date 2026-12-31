@@ -28,6 +28,7 @@
 #include <graphene/chain/confidential_evaluator.hpp>
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/stealth_evaluator.hpp>
 #include <graphene/chain/fba_accumulator_id.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/stealth_evaluator.hpp>
@@ -46,7 +47,6 @@ void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_op
                           "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
 
    const auto& atype = o.amount.asset_id(db());
-const auto& atype = o.amount.asset_id(db());
    FC_ASSERT( atype.allow_confidential() );
    FC_ASSERT( !atype.is_transfer_restricted() );
    FC_ASSERT( !(atype.options.flags & white_list) );
@@ -58,7 +58,10 @@ const auto& atype = o.amount.asset_id(db());
    }
    // G1 (STEALTH hardfork): shared blind gate (halt + per-block budget),
    // V1 sunset (no new V1 balances past sunset), and sound range proofs.
-   if( HARDFORK_STEALTH_PASSED( d.head_block_time() ) )
+   if( d.is_pq_serialization_active() && !d.is_stealth_active() )
+      FC_THROW_EXCEPTION( fc::exception,
+         "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
+   if( stealth_passed( d ) )
    {
       stealth_check_blind_gate( d );
       // F-01 (R9B): one V1 range proof per output, charged at the BP+ rate
@@ -102,7 +105,7 @@ void_result transfer_to_blind_evaluator::do_apply( const transfer_to_blind_opera
       FC_ASSERT( obj.confidential_supply >= 0 );
    });
    stealth_shadow_add( db(), o.amount.asset_id, o.amount.amount );
-   const bool post_stealth = HARDFORK_STEALTH_PASSED( db().head_block_time() );
+   const bool post_stealth = stealth_passed( db() );
    for( const auto& out : o.outputs )
    {
       db().create<blinded_balance_object>( [&]( blinded_balance_object& obj ){
@@ -189,7 +192,10 @@ void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blin
                  "Post-fork stealth output must be spent via stealth_explicit_spend" );
    }
    // G1: shared blind gate; V1 spends are spend-only-via-turnstile past sunset.
-   if( HARDFORK_STEALTH_PASSED( d.head_block_time() ) )
+   if( d.is_pq_serialization_active() && !d.is_stealth_active() )
+      FC_THROW_EXCEPTION( fc::exception,
+         "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
+   if( stealth_passed( d ) )
    {
       stealth_check_blind_gate( d );
       stealth_check_asset_gate( d, o.amount.asset_id );
@@ -284,7 +290,10 @@ o.fee.asset_id(db());  // verify fee is a legit asset
    // sound range proofs on every output (a mismatched-but-well-formed proof
    // passes header checks yet hides a negative-wrapped value; consensus must
    // verify, not just parse).
-   if( HARDFORK_STEALTH_PASSED( d.head_block_time() ) )
+   if( d.is_pq_serialization_active() && !d.is_stealth_active() )
+      FC_THROW_EXCEPTION( fc::exception,
+         "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
+   if( stealth_passed( d ) )
    {
       stealth_check_blind_gate( d );
       // F-01 (R9B): one V1 range proof per output, charged at the BP+ rate
@@ -320,7 +329,7 @@ void_result blind_transfer_evaluator::do_apply( const blind_transfer_operation& 
          ++spent_counted;
       db().remove( *itr );
    }
-   const bool post_stealth = HARDFORK_STEALTH_PASSED( db().head_block_time() );
+   const bool post_stealth = stealth_passed( db() );
    for( const auto& out : o.outputs )
    {
       db().create<blinded_balance_object>( [&]( blinded_balance_object& obj ){

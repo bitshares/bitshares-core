@@ -498,22 +498,22 @@ struct proposal_operation_hardfork_visitor
       h2_require_price_leg(block_time);
    }
    void operator()(const graphene::chain::stealth_transfer_operation&) const {
-      FC_ASSERT( HARDFORK_STEALTH_PASSED(block_time), "Not allowed until the stealth hardfork" );
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
    }
    void operator()(const graphene::chain::freeze_blind_operation&) const {
-      FC_ASSERT( HARDFORK_STEALTH_PASSED(block_time), "Not allowed until the stealth hardfork" );
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
    }
    void operator()(const graphene::chain::turnstile_reproof_operation&) const {
-      FC_ASSERT( HARDFORK_STEALTH_PASSED(block_time), "Not allowed until the stealth hardfork" );
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
    }
    void operator()(const graphene::chain::parity_review_operation&) const {
-      FC_ASSERT( HARDFORK_STEALTH_PASSED(block_time), "Not allowed until the stealth hardfork" );
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
    }
    void operator()(const graphene::chain::stealth_explicit_spend_operation&) const {
-      FC_ASSERT( HARDFORK_STEALTH_PASSED(block_time), "Not allowed until the stealth hardfork" );
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
    }
    void operator()(const graphene::chain::stealth_pool_exchange_operation&) const {
-      FC_ASSERT( HARDFORK_STEALTH_PASSED(block_time), "Not allowed until the stealth hardfork" );
+      FC_ASSERT( track_b_enabled(), "Stealth swap is permanently disabled (reserved tag 117)" );
    }
 
    // loop and self visit in proposals

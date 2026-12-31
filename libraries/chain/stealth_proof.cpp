@@ -1446,7 +1446,7 @@ bool stealth_verify_spend_auth( uint8_t version,
    for( size_t i = 0; i < n; ++i )
    {
       K[i] = EC_POINT_new( group );
-      const unsigned char* kb = (const unsigned char*)owner_keys[i].key_data.data();
+      const unsigned char* kb = (const unsigned char*)owner_keys[i]._key.data();
       if( EC_POINT_oct2point( group, K[i], kb, 33, nullptr ) != 1 )
       {
          err = "owner key is not a valid point";
