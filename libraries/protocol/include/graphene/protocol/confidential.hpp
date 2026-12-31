@@ -249,8 +249,9 @@ struct blind_transfer_operation : public base_operation
    asset                 fee;
    vector<blind_input>   inputs;
    vector<blind_output>  outputs;
-   /// Per-output openings (appended-last).
-   vector<blind_factor_type> per_output_openings;
+   /// Per-output openings (appended-last). PQ-gated: empty in legacy format,
+   /// present in current format. Updated in apply via .value().
+   fc::raw::pq_gated< vector<blind_factor_type> > per_output_openings;
     
    /** graphene TEMP account */
    account_id_type fee_payer()const;

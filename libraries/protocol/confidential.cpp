@@ -135,9 +135,9 @@ void blind_transfer_operation::validate()const
    FC_ASSERT( in.size(), "there must be at least one input" );
    FC_ASSERT( fc::ecc::verify_sum( in, out, net_public ), "", ("net_public", net_public) );
 
-   if( !per_output_openings.empty() )
+   if( !per_output_openings.value.empty() )
    {
-      FC_ASSERT( per_output_openings.size() == outputs.size(),
+      FC_ASSERT( per_output_openings.value.size() == outputs.size(),
                  "per_output_openings must have one entry per output" );
    }
 
