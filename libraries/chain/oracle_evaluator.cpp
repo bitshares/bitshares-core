@@ -88,6 +88,7 @@ void_result reference_asset_create_evaluator::do_evaluate(
 { try {
    const database& d = db();
 
+   FC_ASSERT( track_b_enabled(), "Track-B operations are permanently disabled" );
    FC_ASSERT( HARDFORK_ORACLE_PASSED( d.head_block_time() ),
               "Not allowed until the oracle hardfork" );
 
@@ -132,6 +133,7 @@ void_result oracle_create_evaluator::do_evaluate( const oracle_create_operation&
 { try {
    const database& d = db();
 
+   FC_ASSERT( track_b_enabled(), "Track-B operations are permanently disabled" );
    FC_ASSERT( HARDFORK_ORACLE_PASSED( d.head_block_time() ),
               "Not allowed until the oracle hardfork" );
 
@@ -168,6 +170,7 @@ void_result oracle_update_evaluator::do_evaluate( const oracle_update_operation&
 { try {
    const database& d = db();
 
+   FC_ASSERT( track_b_enabled(), "Track-B operations are permanently disabled" );
    FC_ASSERT( HARDFORK_ORACLE_PASSED( d.head_block_time() ),
               "Not allowed until the oracle hardfork" );
 
@@ -219,6 +222,7 @@ void_result oracle_delete_evaluator::do_evaluate( const oracle_delete_operation&
 { try {
    const database& d = db();
 
+   FC_ASSERT( track_b_enabled(), "Track-B operations are permanently disabled" );
    FC_ASSERT( HARDFORK_ORACLE_PASSED( d.head_block_time() ),
               "Not allowed until the oracle hardfork" );
 
@@ -336,6 +340,7 @@ void_result oracle_publish_evaluator::do_evaluate( const oracle_publish_operatio
 { try {
    const database& d = db();
 
+   FC_ASSERT( track_b_enabled(), "Track-B operations are permanently disabled" );
    FC_ASSERT( HARDFORK_ORACLE_PASSED( d.head_block_time() ),
               "Not allowed until the oracle hardfork" );
 

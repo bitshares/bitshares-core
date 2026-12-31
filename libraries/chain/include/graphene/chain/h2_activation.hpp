@@ -84,4 +84,10 @@ void h2_require_price_leg( const fc::time_point_sec& now );
  */
 bool h2_pair_has_h1_binding( const asset_object& pair, const database& d );
 
+/// @return whether Track-B operations are enabled. Permanently false:
+/// Track-B ops (oracle, vault, bond, accs, winddown, etc.) are fail-closed
+/// until a future governance work package enables them. The stealth swap
+/// (tag 117) shares this predicate and is therefore permanently disabled.
+inline bool track_b_enabled() { return false; }
+
 } } // graphene::chain
