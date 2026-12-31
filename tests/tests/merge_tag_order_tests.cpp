@@ -36,30 +36,30 @@ using namespace graphene::protocol;
 
 BOOST_AUTO_TEST_SUITE(merge_tag_order_tests)
 
-BOOST_AUTO_TEST_CASE(tags_g1_104_to_107)
+BOOST_AUTO_TEST_CASE(tags_g1_112_to_115)
 {
    // (C++14: tag<X>::value is constexpr-static; bind to a local first —
    // passing it straight into BOOST_CHECK_EQUAL odr-uses it via const-ref
    // and fails to link. Same pattern as g1_stealth_tests G4-06 pins.)
-   const int tag104 = operation::tag<stealth_transfer_operation>::value;
-   const int tag105 = operation::tag<freeze_blind_operation>::value;
-   const int tag106 = operation::tag<turnstile_reproof_operation>::value;
-   const int tag107 = operation::tag<parity_review_operation>::value;
-   BOOST_CHECK_EQUAL( tag104, 104 );
-   BOOST_CHECK_EQUAL( tag105, 105 );
-   BOOST_CHECK_EQUAL( tag106, 106 );
-   BOOST_CHECK_EQUAL( tag107, 107 );
+   const int tag112 = operation::tag<stealth_transfer_operation>::value;
+   const int tag113 = operation::tag<freeze_blind_operation>::value;
+   const int tag114 = operation::tag<turnstile_reproof_operation>::value;
+   const int tag115 = operation::tag<parity_review_operation>::value;
+   BOOST_CHECK_EQUAL( tag112, 112 );
+   BOOST_CHECK_EQUAL( tag113, 113 );
+   BOOST_CHECK_EQUAL( tag114, 114 );
+   BOOST_CHECK_EQUAL( tag115, 115 );
 }
 
-// G2-2: op108 (explicit spend) + op109 (pool exchange) appended after the G1
-// block, extending the consecutive stealth range to 104–109. Appended-last:
-// every earlier tag is untouched by construction.
-BOOST_AUTO_TEST_CASE(tags_g1_108_to_109)
+// G2-2: op116 (explicit spend) + op117 (reserved swap) appended after the G1
+// block, extending the consecutive stealth range to 112–117. Appended-last:
+// every earlier tag is untouched by construction. Tag 117 reserved fail-closed.
+BOOST_AUTO_TEST_CASE(tags_g1_116_to_117)
 {
-   const int tag108 = operation::tag<stealth_explicit_spend_operation>::value;
-   const int tag109 = operation::tag<stealth_pool_exchange_operation>::value;
-   BOOST_CHECK_EQUAL( tag108, 108 );
-   BOOST_CHECK_EQUAL( tag109, 109 );
+   const int tag116 = operation::tag<stealth_explicit_spend_operation>::value;
+   const int tag117 = operation::tag<stealth_pool_exchange_operation>::value;
+   BOOST_CHECK_EQUAL( tag116, 116 );
+   BOOST_CHECK_EQUAL( tag117, 117 );
 }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -72,7 +72,6 @@ add_library( graphene_chain
               stealth_evaluator.cpp
               stealth_proof.cpp
               stealth_prover.cpp
-              stealth_pool_builder.cpp
              special_authority_evaluation.cpp
              custom_authority_evaluator.cpp
              pq_authority_classification.cpp

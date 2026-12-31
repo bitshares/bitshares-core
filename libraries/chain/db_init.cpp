@@ -185,7 +185,7 @@ register_evaluator<oracle_create_evaluator>();
    register_evaluator<turnstile_reproof_evaluator>();
    register_evaluator<parity_review_evaluator>();
    register_evaluator<stealth_explicit_spend_evaluator>();
-   register_evaluator<stealth_pool_exchange_evaluator>();
+   // stealth_pool_exchange_evaluator NOT registered — tag 117 reserved fail-closed (D-10)
 }
 
 void database::initialize_indexes()
