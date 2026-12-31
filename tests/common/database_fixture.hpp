@@ -627,6 +627,13 @@ struct database_fixture_base {
       return H::hash( (char*)preimage.data(), preimage.size() );
    }
 
+    /**
+     * @brief Activate stealth feature by setting required chain parameters
+     * Advances chain time past HARDFORK_STEALTH_TIME and enables both
+     * pq_serialization_active and stealth_active latches.
+     */
+    void activate_stealth();
+
 };
 
 template<typename F>

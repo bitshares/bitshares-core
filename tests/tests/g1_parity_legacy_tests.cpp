@@ -106,8 +106,7 @@ BOOST_FIXTURE_TEST_SUITE( g1_parity_legacy_tests, database_fixture )
 /// (fee 1000); both increments land 100% in accumulated_fees.
 BOOST_AUTO_TEST_CASE( legacy_limit_fill_routes_nothing )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice)(bob) );
    fund( alice, asset( 100000000 ) );
@@ -153,8 +152,7 @@ BOOST_AUTO_TEST_CASE( legacy_limit_fill_routes_nothing )
 /// taker leg on the pays asset).
 BOOST_AUTO_TEST_CASE( legacy_pool_exchange_routes_nothing )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (sam)(ted) );
    fund( sam, asset( 100000000 ) );
@@ -213,8 +211,7 @@ BOOST_AUTO_TEST_CASE( legacy_pool_exchange_routes_nothing )
 /// the same pay_market_fees choke point as limit fills).
 BOOST_AUTO_TEST_CASE( opted_in_pool_exchange_routes_five_percent )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (sam)(ted) );
    fund( sam, asset( 100000000 ) );
@@ -277,8 +274,7 @@ BOOST_AUTO_TEST_CASE( opted_in_pool_exchange_routes_five_percent )
 /// issuer revenue is never parity-routed — see pay_force_settle_fees).
 BOOST_AUTO_TEST_CASE( legacy_force_settle_routes_nothing )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (owner)(feeder)(paul)(rachel) );
    fund( owner, asset( 100000000 ) );
@@ -375,8 +371,7 @@ BOOST_AUTO_TEST_CASE( legacy_force_settle_routes_nothing )
 /// Opt-in travels the production path (signed asset_update, post-fork).
 BOOST_AUTO_TEST_CASE( opted_in_limit_fill_splits_five_ninetyfive )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice)(bob) );
    fund( alice, asset( 100000000 ) );
@@ -425,8 +420,7 @@ BOOST_AUTO_TEST_CASE( opted_in_limit_fill_splits_five_ninetyfive )
 /// (documented exclusion holds even for opted-in assets).
 BOOST_AUTO_TEST_CASE( opted_in_force_settle_market_leg_routes_collateral_pool )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (owner)(feeder)(paul)(rachel) );
    fund( owner, asset( 100000000 ) );
@@ -562,8 +556,7 @@ BOOST_AUTO_TEST_CASE( parity_opt_in_settable_only_post_fork_and_wire_stable )
    }
    BOOST_CHECK( !parity_opted_in( db, pre_id ) );
 
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
 
    // Post-fork: set works through the production op, readback is exact.

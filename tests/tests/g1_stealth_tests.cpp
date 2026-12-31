@@ -1026,8 +1026,7 @@ BOOST_AUTO_TEST_CASE( unknown_ring_scheme_refused )
    // seeded parity pool (test-only surgery isolating the gate under test:
    // neither depth nor fees are what this pins; both have their own tests).
    // The scheme assert sits before membership, so fake members never matter.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -1347,8 +1346,7 @@ BOOST_AUTO_TEST_CASE( commitments_match_fc_backend )
 
 BOOST_AUTO_TEST_CASE( negative_mint_rejected )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -1443,8 +1441,7 @@ BOOST_AUTO_TEST_CASE( negative_mint_rejected )
 
 BOOST_AUTO_TEST_CASE( legacy_range_proof_enforced )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -1483,8 +1480,7 @@ BOOST_AUTO_TEST_CASE( legacy_range_proof_enforced )
 
 BOOST_AUTO_TEST_CASE( decoy_rules_enforced )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_DECOY_MIN_AGE_SEC, 86400u );
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_DECOY_SKEW_MAX_PCT, 40u );
@@ -1600,8 +1596,7 @@ BOOST_AUTO_TEST_CASE( decoy_rules_enforced )
 
 BOOST_AUTO_TEST_CASE( stealth_transfer_happy_path )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -1901,8 +1896,7 @@ BOOST_AUTO_TEST_CASE( deposit_histogram_tracks_depositor )
    //      stealth_require_blind_fee throw on the first deposit.
    // Both follow sibling-case precedent (decoy_rules_enforced,
    // stealth_transfer_happy_path) in form.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (alice)(bob)(c1)(c2)(c3)(c4)(c5)(c6)(c7)(c8)(c9)(c10)(c11)(c12)(c13)(c14) );
    const asset_object& core = asset_id_type()(db);
@@ -1971,8 +1965,7 @@ BOOST_AUTO_TEST_CASE( deposit_histogram_detects_sybil_share )
    // without the jump; test-genesis zero fees open the full pinned-anchor gap
    // without a seeded pool. Same pattern as decoy_rules_enforced and B2's
    // deposit_histogram_tracks_depositor).
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (sybil)(u1)(u2)(u3)(u4)(u5)(u6)(u7)(u8)(u9)(u10) );
    const asset_object& core = asset_id_type()(db);
@@ -2032,8 +2025,7 @@ static std::vector<ee_bal> T_ee_deposit( database_fixture& f, account_id_type fr
 
 BOOST_AUTO_TEST_CASE( cold_start_refuses_oversize_deposit )
 {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice) );
    const asset_object& core = asset_id_type()(db);
@@ -2059,8 +2051,7 @@ BOOST_AUTO_TEST_CASE( cold_start_refuses_oversize_deposit )
 
 BOOST_AUTO_TEST_CASE( cold_start_base_only_cost )
 {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice) );
    const asset_object& core = asset_id_type()(db);
@@ -2081,8 +2072,7 @@ BOOST_AUTO_TEST_CASE( cold_start_base_only_cost )
 
 BOOST_AUTO_TEST_CASE( cold_start_terminates_at_floor )
 {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice) );
    const asset_object& core = asset_id_type()(db);
@@ -2107,8 +2097,7 @@ BOOST_AUTO_TEST_CASE( cold_start_terminates_at_floor )
 
 BOOST_AUTO_TEST_CASE( cold_start_crossing_agrees_on_cold )
 {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice) );
    const asset_object& core = asset_id_type()(db);
@@ -2166,8 +2155,7 @@ BOOST_AUTO_TEST_CASE( stealth_conservation_kernel_rejects_mint )
    // Finding 1 (Critical) end-to-end proof: the conservation kernel
    // (pseudo-output binding + excess equation) rejects mint attempts that
    // the G1b-2 code accepted ((void) o.excess — no check at all).
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -2542,8 +2530,7 @@ static int64_t t5_supply( database& db, const asset_object& core )
 // M04/V-04: a stealth-spent commitment re-spent via transfer_from_blind.
 BOOST_AUTO_TEST_CASE( cross_path_respend_rejected_via_withdrawal )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2591,8 +2578,7 @@ BOOST_AUTO_TEST_CASE( cross_path_respend_rejected_via_withdrawal )
 // M04/V-04: a stealth-spent commitment re-spent via blind_transfer.
 BOOST_AUTO_TEST_CASE( cross_path_respend_rejected_via_blind_transfer )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2659,8 +2645,7 @@ static void T_prove_recovery( const std::vector<unsigned char>& C_bytes,
 // M04/V-04: a stealth-spent commitment re-spent via turnstile_reproof.
 BOOST_AUTO_TEST_CASE( cross_path_respend_rejected_via_turnstile )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2720,8 +2705,7 @@ BOOST_AUTO_TEST_CASE( cross_path_respend_rejected_via_turnstile )
 // M05/GC-07: the same opening (b,v) spent under V1, then under V2.
 BOOST_AUTO_TEST_CASE( cross_version_double_spend_rejected )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2788,8 +2772,7 @@ BOOST_AUTO_TEST_CASE( cross_version_double_spend_rejected )
 // Also pins the dual linkage: exactly two nullifiers per one-input spend.
 BOOST_AUTO_TEST_CASE( v2_stealth_transfer_end_to_end )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2818,8 +2801,7 @@ BOOST_AUTO_TEST_CASE( v2_stealth_transfer_end_to_end )
 // V-05: V1 ring spends stay frozen past sunset (spend-only-via-turnstile).
 BOOST_AUTO_TEST_CASE( v1_stealth_transfer_refused_post_sunset )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2868,8 +2850,7 @@ BOOST_AUTO_TEST_CASE( v1_stealth_transfer_refused_post_sunset )
 // V-05/GC-11: the same key image twice in one op is a same-opening spend.
 BOOST_AUTO_TEST_CASE( duplicate_key_image_within_op_rejected )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2895,8 +2876,7 @@ BOOST_AUTO_TEST_CASE( duplicate_key_image_within_op_rejected )
 // (validate also refuses at relay: dispatch directly to pin the gate).
 BOOST_AUTO_TEST_CASE( duplicate_ring_member_rejected_consensus )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2922,8 +2902,7 @@ BOOST_AUTO_TEST_CASE( duplicate_ring_member_rejected_consensus )
 // garbage alt would otherwise bypass the cross-version linkage).
 BOOST_AUTO_TEST_CASE( non_canonical_alt_scalar_rejected )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -2974,8 +2953,7 @@ BOOST_AUTO_TEST_CASE( grandfathered_output_not_decoy_eligible )
       PUSH_TX( db, trx ); trx.clear_signatures(); trx.operations.clear();
       pre_c = o.commitment;
    }
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    t5_pool p = t5_fund_pool( *this, dan, dan_private_key, "t5-gf", 11, false );
    // Valid dual spend shape, then swap one member for the grandfathered one
@@ -3001,8 +2979,7 @@ BOOST_AUTO_TEST_CASE( grandfathered_output_not_decoy_eligible )
 // not only in relay-side validate (proposal-embedded ops bypass validate).
 BOOST_AUTO_TEST_CASE( transfer_from_blind_asset_gate_consensus )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -3067,8 +3044,7 @@ BOOST_AUTO_TEST_CASE( transfer_from_blind_asset_gate_consensus )
 
 BOOST_AUTO_TEST_CASE( per_block_cap_enforced )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_MAX_BLIND_TX_PER_BLOCK, 100u );
    ACTORS( (dan) );
@@ -3145,8 +3121,7 @@ BOOST_AUTO_TEST_CASE( per_block_cap_enforced )
 
 BOOST_AUTO_TEST_CASE( tripwire_fires_on_divergence )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -3248,8 +3223,7 @@ BOOST_AUTO_TEST_CASE( tripwire_fires_on_divergence )
 /// drops it from the set with no vote.
 BOOST_AUTO_TEST_CASE( shadow_ahead_divergence_halts_asset )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -3324,8 +3298,7 @@ BOOST_AUTO_TEST_CASE( shadow_ahead_divergence_halts_asset )
 // the diverged set is non-empty and clears after healing.
 BOOST_AUTO_TEST_CASE( per_asset_halt_scope )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice)(bob)(carol)(dan) );
    upgrade_to_lifetime_member( alice ); upgrade_to_lifetime_member( bob );
@@ -3451,8 +3424,7 @@ BOOST_AUTO_TEST_CASE( per_asset_halt_scope )
 
 BOOST_AUTO_TEST_CASE( freeze_blind_committee_backup )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_FREEZE_VOTES_REQUIRED, 3u );
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_FREEZE_VOTE_EXPIRY_SEC, 86400u );
@@ -3521,8 +3493,7 @@ BOOST_AUTO_TEST_CASE( freeze_blind_committee_backup )
 /// the attestation.
 BOOST_AUTO_TEST_CASE( gov_r9_01_fresh_registrant_cannot_attest )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (alice) );
    upgrade_to_lifetime_member( alice );
@@ -3567,8 +3538,7 @@ BOOST_AUTO_TEST_CASE( gov_r9_01_fresh_registrant_cannot_attest )
 /// maintenance) still reaches both gates — the check is additive.
 BOOST_AUTO_TEST_CASE( gov_r9_01_elected_seat_still_attests )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
 
    const account_object& seat0 = get_account( "init0" );
@@ -3605,8 +3575,7 @@ BOOST_AUTO_TEST_CASE( gov_r9_01_elected_seat_still_attests )
 
 BOOST_AUTO_TEST_CASE( turnstile_migration )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    // V1 sunset is dated at activation (turnstile G2): activation + lifetime.
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_V1_LIFETIME_SEC, 31536000u );
@@ -3751,8 +3720,7 @@ BOOST_AUTO_TEST_CASE( turnstile_migration )
 
 BOOST_AUTO_TEST_CASE( bp_plus_vectors_and_budget )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    // BP+ prove/verify round-trip (m=1, 64-bit) through the consensus verifier.
    std::string err;
@@ -4610,8 +4578,7 @@ BOOST_AUTO_TEST_CASE( r9c_v1_verify_cost_pin )
 // gate), routing her to op108.
 BOOST_AUTO_TEST_CASE( r9c_decoy_owner_explicit_spend_refused )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -4690,8 +4657,7 @@ BOOST_AUTO_TEST_CASE( r9b_version_binding_e8 )
    BN_free( bs ); BN_free( bprime );
    // Op legs: one funded pool, three fail-closed mutations (all reject in
    // do_evaluate, so no nullifier/pool state moves between them).
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -4760,8 +4726,7 @@ BOOST_AUTO_TEST_CASE( r9b_work_budget_rejects_overwork_block )
    // spend is wrongly ACCEPTED). Bulk legacy work (56 x 2-output deposits)
    // plus one honest ring spend exceeds 750000us of verifier work while
    // staying under the 100-op count gate (57 ops isolates the work gate).
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -4969,8 +4934,7 @@ BOOST_AUTO_TEST_CASE( r9b_work_budget_arithmetic )
 
 BOOST_AUTO_TEST_CASE( parity_pool_routing_and_float )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -5128,8 +5092,7 @@ BOOST_AUTO_TEST_CASE( parity_pool_routing_and_float )
 
 BOOST_AUTO_TEST_CASE( parity_per_block_subsidy_cap_and_reserve )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_PARITY_MAX_SUBSIDIZED_PER_BLOCK, 50u );
    ACTORS( (dan)(alice) );
@@ -5302,8 +5265,7 @@ BOOST_AUTO_TEST_CASE( parity_per_block_subsidy_cap_and_reserve )
 
 BOOST_AUTO_TEST_CASE( parity_missed_review_defaults )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_PARITY_REVIEW_INTERVAL_SEC, 15552000u );
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_PARITY_REPORT_INTERVAL_SEC, 7776000u );
@@ -5536,8 +5498,7 @@ BOOST_AUTO_TEST_CASE( parity_missed_review_defaults )
 
 BOOST_AUTO_TEST_CASE( parity_alarms_computed_and_queryable )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (alice)(dan) );
    upgrade_to_lifetime_member( alice );
@@ -5665,8 +5626,7 @@ BOOST_AUTO_TEST_CASE( parity_alarms_computed_and_queryable )
 
 BOOST_AUTO_TEST_CASE( parity_joint_cap_with_h2 )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -5729,8 +5689,7 @@ BOOST_AUTO_TEST_CASE( parity_joint_cap_both_legs_over_cap )
    BOOST_CHECK( !stealth_joint_fee_within_cap( 500, 6800, 0 ) ); // production shape
    BOOST_CHECK( stealth_joint_fee_within_cap( 500, 6500, 0 ) ); // production holds
 
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -5756,8 +5715,7 @@ BOOST_AUTO_TEST_CASE( parity_joint_cap_both_legs_over_cap )
 
 BOOST_AUTO_TEST_CASE( thin_pool_decoy_tightening )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_THIN_POOL_DEPTH, 64u );
    BOOST_REQUIRE_EQUAL( GRAPHENE_STEALTH_THIN_SKEW_MAX_PCT, 25u );
@@ -5913,8 +5871,7 @@ BOOST_AUTO_TEST_CASE( thin_pool_decoy_tightening )
 // (pinned by g1_decoyed_output_remains_spendable_after_flag_retirement).
 BOOST_AUTO_TEST_CASE( spent_ring_member_excluded )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -5983,8 +5940,7 @@ BOOST_AUTO_TEST_CASE( spent_ring_member_excluded )
 // or blind-path assert), and the effective set is queryable via database_api.
 BOOST_AUTO_TEST_CASE( thin_pool_warn_flag_and_effective_set_api )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -6046,8 +6002,7 @@ BOOST_AUTO_TEST_CASE( thin_pool_warn_flag_and_effective_set_api )
 // change users will notice.
 BOOST_AUTO_TEST_CASE( pool_floor_halts_thin_pool_not_ring_activity )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    // Re-derived Task 5 tripwire pins: halt below one minimum ring (11),
    // alarm below two (22, one ring of headroom). See stealth.hpp.
@@ -6254,8 +6209,7 @@ BOOST_AUTO_TEST_CASE( pool_floor_halts_thin_pool_not_ring_activity )
 // consensus gate agree.
 BOOST_AUTO_TEST_CASE( ring_sampler_rule_conformance )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    auto now = db.head_block_time();
    // Synthetic eligible pool: 100 candidates, 10 per 100-block window over
@@ -6340,8 +6294,7 @@ BOOST_AUTO_TEST_CASE( parity_burn_critical_halts_new_subsidies )
    // burn_critical is set, new subsidies refuse (parity path rejects, the
    // cost-anchor path still clears); the next maintenance auto-clears with
    // fresh routed/granted flow and subsidies resume.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -6466,8 +6419,7 @@ BOOST_AUTO_TEST_CASE( parity_uia_cer_gap_bound )
    // G3-01 + G3-06: non-CORE CER gap conversion rounds UP (pool-favoring)
    // with a ceil-vs-floor difference bounded by 1 unit. A 3:2 CER makes
    // every odd gap expose the rounding leg.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -6528,8 +6480,7 @@ BOOST_AUTO_TEST_CASE( gap_cer_edge_guards )
    // the UIA path wraps to uint64 and trips overflow. Both pinned with
    // exact-message asserts; the CER is restored after each leg so
    // verify_asset_supplies still balances (CER is not supply state).
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -6630,8 +6581,7 @@ BOOST_AUTO_TEST_CASE( parity_dust_and_scale )
    // (b) the fee-schedule scale factor moves the cost anchor's current leg
    // exactly as it moves parity_core (both through calculate_fee), so a
    // committee repricing cannot open a windfall subsidy gap.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx ); // H1 pattern (oracle_tests): ACTORS/trx go stale across the jump
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()(db);
@@ -6754,8 +6704,7 @@ BOOST_AUTO_TEST_CASE( floor_ignores_op39_schedule )
 {
    // STEALTH must be passed or require() returns early (vacuous pass) —
    // jump first. No deposits, no pool, no ops needed beyond this.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    // Scale 100% + op39 fee base 50P (mirror :4774 pattern); ppo restored
    // to 5P below (genesis zeroes it).
    // current(1) = 50P + 5P = 55P. Snapshot predates the raise (no maintenance
@@ -6899,8 +6848,7 @@ BOOST_AUTO_TEST_CASE( g1_genesis_evaluator_registration )
     // (committee-membership for 105/107, cost path for a fee-less 106) instead
     // of "no evaluator". Op 104 is covered by stealth_transfer_happy_path
    // (success) + the pre-fork refusal above.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    // (f2) the first post-STEALTH maintenance path lazily creates the
    // singleton the old DB was missing, with activation recorded
@@ -7352,8 +7300,7 @@ static void T_r15_prove_true( const t5_pool& p, size_t s, asset_id_type asset,
 // lookup refuses.
 BOOST_AUTO_TEST_CASE( r15_recovery_nullified_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7386,8 +7333,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_nullified_refuses )
 // present) with a VALID proof still refuses. Fail-closed on either image.
 BOOST_AUTO_TEST_CASE( r15_recovery_really_spent_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7422,8 +7368,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_really_spent_refuses )
 // Spec §7.3: proof over a foreign/wrong (b,v) fails against the real C.
 BOOST_AUTO_TEST_CASE( r15_recovery_wrong_opening_fails )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7470,8 +7415,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_wrong_opening_fails )
 // Spec §7.4: I1/I2 exchanged (or replaced) fails — images are positional.
 BOOST_AUTO_TEST_CASE( r15_recovery_swapped_images_fail )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7509,8 +7453,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_swapped_images_fail )
 // (challenge binds C, so the statement does not transfer).
 BOOST_AUTO_TEST_CASE( r15_recovery_replay_fails )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7557,8 +7500,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_replay_fails )
 // nullified and a live output refuse without the extension, moving nothing.
 BOOST_AUTO_TEST_CASE( op106_turnstile_without_extension_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7621,8 +7563,7 @@ BOOST_AUTO_TEST_CASE( op106_turnstile_work_gate_matches_apply_accounting )
       + 2u * GRAPHENE_STEALTH_WORK_US_PER_KERNEL );
    BOOST_REQUIRE_EQUAL( stealth_work_for_turnstile(), 10418u ); // 6322 + 2x2048
 
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7648,8 +7589,7 @@ BOOST_AUTO_TEST_CASE( op106_turnstile_work_gate_matches_apply_accounting )
 // proof bytes but no ownership is refused before any image is read.
 BOOST_AUTO_TEST_CASE( r15_owner_mismatch_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan)(eve) );
    const asset_object& core = asset_id_type()( db );
@@ -7685,8 +7625,7 @@ BOOST_AUTO_TEST_CASE( r15_owner_mismatch_refuses )
 // never-spent superset case (r15_recovery_never_spent_with_extension_succeeds).
 BOOST_AUTO_TEST_CASE( r15_nullified_recovery_moves_no_supply )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7719,8 +7658,7 @@ BOOST_AUTO_TEST_CASE( r15_nullified_recovery_moves_no_supply )
 // Proof layout: A_C[0,33) A_1[33,66) A_2[66,99) s_b[99,131) s_v[131,163).
 BOOST_AUTO_TEST_CASE( r15_recovery_malformed_proof_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7866,8 +7804,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_malformed_proof_refuses )
 // control: the true I1 verifies against the same (C, I2, proof).
 BOOST_AUTO_TEST_CASE( r15_recovery_offcurve_I1_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7933,8 +7870,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_offcurve_I1_refuses )
 // proving the guard exercised is the domain binding, not shape.
 BOOST_AUTO_TEST_CASE( r15_recovery_wrong_domain_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -7996,8 +7932,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_wrong_domain_refuses )
 // Positive control: the same proof verifies under its own asset context.
 BOOST_AUTO_TEST_CASE( r15_recovery_asset_context_mismatch_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8058,8 +7993,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_asset_context_mismatch_refuses )
 // bound alternative, not a bypass that only fires on nullified outputs.
 BOOST_AUTO_TEST_CASE( r15_recovery_never_spent_with_extension_succeeds )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8094,8 +8028,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_never_spent_with_extension_succeeds )
 // case (r15_recovery_never_spent_with_extension_succeeds).
 BOOST_AUTO_TEST_CASE( r15_nullified_nondefault_fee_refuses_cleanly )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8134,8 +8067,7 @@ BOOST_AUTO_TEST_CASE( r15_nullified_nondefault_fee_refuses_cleanly )
 // case; the gate pins the proof-layer message in both directions.
 BOOST_AUTO_TEST_CASE( r15_recovery_single_image_substitution_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8207,8 +8139,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_single_image_substitution_refuses )
 // and on the wire, and the payload round-trips byte-identical.
 BOOST_AUTO_TEST_CASE( r15_recovery_wire_round_trip )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8251,8 +8182,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_wire_round_trip )
 // proof work), with the gate-layer message.
 BOOST_AUTO_TEST_CASE( r15_recovery_oversize_extension_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8285,8 +8215,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_oversize_extension_refuses )
 // get<> rejects the wrong variant type before any image is read.
 BOOST_AUTO_TEST_CASE( r15_recovery_wrongtype_extension_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8322,8 +8251,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_wrongtype_extension_refuses )
 // refusal, the gate pins its 163-byte message.
 BOOST_AUTO_TEST_CASE( r15_recovery_empty_proof_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8363,8 +8291,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_empty_proof_refuses )
 // direct verifier names s_v; the gate pins the proof-layer message.
 BOOST_AUTO_TEST_CASE( r15_recovery_noncanonical_sv_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8417,8 +8344,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_noncanonical_sv_refuses )
 // c == 0 branch itself remains defense-in-depth, unexercised by unit test.
 BOOST_AUTO_TEST_CASE( r15_recovery_honest_challenge_nonzero )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8470,8 +8396,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_honest_challenge_nonzero )
 // to go with the field's retirement.)
 BOOST_AUTO_TEST_CASE( r15_recovery_pool_count_preserved )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8744,8 +8669,7 @@ BOOST_AUTO_TEST_CASE( r15_validate_new_output_owner )
 // balance's spend path.
 BOOST_AUTO_TEST_CASE( r15_new_output_owner_unresolvable_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8784,8 +8708,7 @@ BOOST_AUTO_TEST_CASE( r15_new_output_owner_unresolvable_refuses )
 // message — never "does not verify".
 BOOST_AUTO_TEST_CASE( r15_duplicate_new_commitment_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8861,8 +8784,7 @@ BOOST_AUTO_TEST_CASE( r15_duplicate_new_commitment_refuses )
 // the proof-layer message.
 BOOST_AUTO_TEST_CASE( r15_recovery_single_byte_flips_refuse )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8937,8 +8859,7 @@ BOOST_AUTO_TEST_CASE( r15_recovery_single_byte_flips_refuse )
 // migration (rings are stateless), proving the refusal is index state.
 BOOST_AUTO_TEST_CASE( r15_recover_then_ring_spend_old_refuses )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -8995,8 +8916,7 @@ BOOST_AUTO_TEST_CASE( r15_recover_then_ring_spend_old_refuses )
 // its outputs, like any other ring spend).
 BOOST_AUTO_TEST_CASE( r15_migrated_output_ring_spend_succeeds )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9133,8 +9053,7 @@ BOOST_AUTO_TEST_CASE( r15_migrated_output_ring_spend_succeeds )
 // (exactly what do_apply stores), not the consumed balance's.
 BOOST_AUTO_TEST_CASE( r15_new_output_owner_divergence_pins_migrated_owner )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan)(eve) );
    const asset_object& core = asset_id_type()( db );
@@ -9315,8 +9234,7 @@ static stealth_explicit_spend_operation T_op108_blind_true( const asset_object& 
 // ---- op108 fabricated-image double spend (Task 2, spec §3.2a) ------
 BOOST_AUTO_TEST_CASE( op108_rejects_fabricated_images_on_ring_spent_output )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9371,8 +9289,7 @@ BOOST_AUTO_TEST_CASE( op108_rejects_fabricated_images_on_ring_spent_output )
 // 13 while breaking legitimate spends; 14 pins the layer).
 BOOST_AUTO_TEST_CASE( op108_true_images_after_ring_spend_refused_at_nullifier )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9416,8 +9333,7 @@ BOOST_AUTO_TEST_CASE( op108_true_images_after_ring_spend_refused_at_nullifier )
 // ---- transparent exit (spec §6 5a): honest exit succeeds --------------
 BOOST_AUTO_TEST_CASE( op108_transparent_exit_succeeds_and_debits_pool )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9446,8 +9362,7 @@ BOOST_AUTO_TEST_CASE( op108_transparent_exit_succeeds_and_debits_pool )
 // ---- transparent exit (spec §6 5b): inflation refused before apply ----
 BOOST_AUTO_TEST_CASE( op108_transparent_exit_inflation_refused )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9491,8 +9406,7 @@ BOOST_AUTO_TEST_CASE( op108_transparent_exit_inflation_refused )
 // state move.
 BOOST_AUTO_TEST_CASE( op108_blind_inflation_refused )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9577,8 +9491,7 @@ BOOST_AUTO_TEST_CASE( op108_blind_inflation_refused )
 // rather than a conservation mystery.
 BOOST_AUTO_TEST_CASE( op108_exit_never_uses_stealth_verify_excess )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9667,8 +9580,7 @@ BOOST_AUTO_TEST_CASE( op108_proposal_gated_before_hardfork )
 // exit leg), and must still be decoy-eligible (reusable in a later ring).
 BOOST_AUTO_TEST_CASE( g1_decoyed_output_remains_spendable_after_flag_retirement )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9741,8 +9653,7 @@ BOOST_AUTO_TEST_CASE( g1_decoyed_output_remains_spendable_after_flag_retirement 
 // as before: the new created_block gate must not brick the migration path.
 BOOST_AUTO_TEST_CASE( g1_grandfathered_balance_still_spends_via_legacy_legs )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -9828,8 +9739,7 @@ BOOST_AUTO_TEST_CASE( g1_grandfathered_balance_still_spends_via_legacy_legs )
 // op41 with the new message, routing the spender to op108.
 BOOST_AUTO_TEST_CASE( g1_postfork_balance_refuses_legacy_legs )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -10264,8 +10174,7 @@ BOOST_AUTO_TEST_CASE( stealth_swap_tag117_fail_closed )
    }
    // Post-fork push also rejected (no evaluator registered, not a fork gate).
    {
-      generate_blocks( HARDFORK_STEALTH_TIME );
-      generate_block();
+      activate_stealth();
       set_expiration( db, trx );
       const asset_object& core = asset_id_type()( db );
       stealth_pool_exchange_operation bad;
@@ -10332,8 +10241,7 @@ BOOST_AUTO_TEST_CASE( stealth_swap_disabled_tests )
    // documents current pre-Phase-E behavior: visitor passes, apply_operation
    // rejects the swap op itself (see stealth_swap_tag117_fail_closed).
    {
-      generate_blocks( HARDFORK_STEALTH_TIME );
-      generate_block();
+      activate_stealth();
       // Direct push of the swap op (wrapped in a trivial transfer-free trx)
       // must always fail: fail-closed at every block time.
       stealth_pool_exchange_operation op;
@@ -10420,8 +10328,7 @@ BOOST_AUTO_TEST_CASE( rp1_recognition_fee_neutral )
 // garbage bytes in the memo) applies; evaluators never read the field.
 BOOST_AUTO_TEST_CASE( rp1_recognition_consensus_opaque )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -10453,8 +10360,7 @@ BOOST_AUTO_TEST_CASE( rp1_recognition_consensus_opaque )
 
 BOOST_AUTO_TEST_CASE( rp3_recognition_and_nullifier_api_block_scan )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -10791,8 +10697,7 @@ BOOST_AUTO_TEST_CASE( rp5_dual_key_scan_round_trip )
 // ---------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE( ci01_op39_dominance_boundary_mirror )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );
@@ -10978,8 +10883,7 @@ BOOST_AUTO_TEST_CASE( ci01_op39_dominance_boundary_mirror )
 // series retrievable from chain state, closing the E0-measurability gap.
 BOOST_AUTO_TEST_CASE( sup_r10_cumulative_counters )
 { try {
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    set_expiration( db, trx );
    ACTORS( (dan) );
    const asset_object& core = asset_id_type()( db );

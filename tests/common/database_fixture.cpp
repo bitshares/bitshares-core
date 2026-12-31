@@ -44,6 +44,8 @@
 #include <graphene/chain/key_balance_object.hpp>
 #include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/hardfork_visitor.hpp>
+#include <graphene/protocol/confidential.hpp>
+#include <graphene/protocol/stealth.hpp>
 
 #include <fc/crypto/digest.hpp>
 
@@ -2382,6 +2384,36 @@ void database_fixture_base::set_htlc_committee_parameters()
    generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
    generate_block();   // get the maintenance skip slots out of the way
 
+}
+
+void database_fixture_base::activate_stealth()
+{
+   // Advance chain time past HARDFORK_STEALTH_TIME (2030-01-01)
+   generate_blocks( HARDFORK_STEALTH_TIME );
+
+   // Register PQ signing keys for ALL witnesses before enabling
+   // PQ serialization, else block production will fail (GOV-9).
+   const auto& witness_idx = db.get_index_type<witness_index>().indices().get<by_id>();
+   for( const auto& w : witness_idx )
+   {
+      auto pq_sk = fc::mldsa87_private_key::generate();
+      fc::mldsa87_public_key pq_pk = pq_sk.public_key();
+      pq_public_key_type pq_key( 0, std::vector<char>( pq_pk.data() ) );
+      db.modify( w, [&]( witness_object& wo ) { wo.pq_signing_key = pq_key; } );
+   }
+
+   // Enable PQ serialization (prerequisite for stealth)
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+   });
+
+   // Enable stealth_active latch (one-way, prerequisite: pq_serialization_active)
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.stealth_active = true;
+   });
+
+   // Note: Do NOT generate a block here to avoid supply check issues.
+   // Tests that need a block after activation should call generate_block() themselves.
 }
 
 namespace test {

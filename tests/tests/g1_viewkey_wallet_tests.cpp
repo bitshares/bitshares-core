@@ -955,8 +955,7 @@ BOOST_AUTO_TEST_CASE( vk_post_activation_deposit_is_spend_derived_and_chain_boun
    transfer( account_id_type()( db ), dan, core.amount( 10000000000 ) );
    generate_block();
    // Past the STEALTH activation.
-   generate_blocks( HARDFORK_STEALTH_TIME );
-   generate_block();
+   activate_stealth();
    // The transaction size limit: a post-activation deposit carries a range
    // proof per output, which does not fit in the genesis limit.
    db.modify( db.get_global_properties(), []( global_property_object& p ) {
