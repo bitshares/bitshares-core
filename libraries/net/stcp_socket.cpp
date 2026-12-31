@@ -32,6 +32,8 @@
 #include <fc/crypto/city.hpp>
 #include <fc/crypto/hmac.hpp>
 #include <fc/crypto/hybrid.hpp>
+#include <fc/crypto/openssl.hpp>
+#include <fc/crypto/secure_memory.hpp>
 #include <fc/log/logger.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/exception/exception.hpp>
@@ -139,8 +141,8 @@ size_t stcp_socket::readsome( char* buffer, size_t len )
 
       // Verify nonce matches expected receive counter (replay / reorder protection).
       uint8_t expected_nonce[12];
-      memcpy( expected_nonce, &_recv_nonce_counter, 8 );
-      memset( expected_nonce + 8, 0, 4 );
+      fc::secure_memcpy( expected_nonce, &_recv_nonce_counter, 8 );
+      fc::secure_memset( expected_nonce + 8, 0, 4 );
       if( memcmp( nonce_buf, expected_nonce, 12 ) != 0 )
       {
          wlog( "PQ GCM nonce mismatch: expected counter ${c}, closing connection",
@@ -224,8 +226,8 @@ size_t stcp_socket::writesome( const char* buffer, size_t len )
 
       // Counter-based nonce: 8-byte send counter + 4 zero bytes.
       std::array<unsigned char, 12> nonce;
-      memcpy( nonce.data(), &_send_nonce_counter, 8 );
-      memset( nonce.data() + 8, 0, 4 );
+      fc::secure_memcpy( nonce.data(), &_send_nonce_counter, 8 );
+      fc::secure_memset( nonce.data() + 8, 0, 4 );
 
       // Seal with the counter nonce (aes_256_gcm_seal uses a random nonce,
       // so we perform the EVP operations directly to bind the counter nonce).
@@ -346,12 +348,13 @@ void stcp_socket::rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_
   std::vector<char> recv_key_vec  = fc::hkdf_sha384( ikm, {}, recv_info, 32 );
   std::vector<char> confirm_key_vec = fc::hkdf_sha384( ikm, {}, confirm_info, 32 );
 
-  memcpy( _pq_send_key.data(), send_key_vec.data(), 32 );
-  memcpy( _pq_recv_key.data(), recv_key_vec.data(), 32 );
-  memcpy( _pq_confirm_key.data(), confirm_key_vec.data(), 32 );
+  // CE-cont-01 fix: Use secure copy + zero for derived key material.
+  fc::secure_copy_and_zero( _pq_send_key.data(), send_key_vec.data(), 32 );
+  fc::secure_copy_and_zero( _pq_recv_key.data(), recv_key_vec.data(), 32 );
+  fc::secure_copy_and_zero( _pq_confirm_key.data(), confirm_key_vec.data(), 32 );
 
   // Store the raw session secret for deferred rekey / confirmation.
-  memcpy( _pq_session_secret.data(), pq_secret.data(), 32 );
+  fc::secure_memcpy( _pq_session_secret.data(), pq_secret.data(), 32 );
   _pq_session_secret_set = true;
 
   // Reset nonce counters for the new session.
@@ -369,7 +372,7 @@ void stcp_socket::set_pq_session_secret( const std::array<unsigned char, 32>& pq
 {
   // Store the raw session secret without switching to GCM yet.
   // Rekey is deferred until both peers have confirmed the session key (R4-PT-05).
-  memcpy( _pq_session_secret.data(), pq_secret.data(), 32 );
+  fc::secure_memcpy( _pq_session_secret.data(), pq_secret.data(), 32 );
   _pq_session_secret_set = true;
 
   ilog( "PQ session secret stored; rekey deferred until mutual confirmation" );
