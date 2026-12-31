@@ -30,6 +30,8 @@
 #include <graphene/protocol/operations.hpp>
 #include <graphene/protocol/proposal.hpp>
 #include <graphene/protocol/pq_signature.hpp>
+
+#include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/proposal_object.hpp>
 
@@ -74,6 +76,12 @@ static const int PQ_GOV_TAG_CREDIT_DEAL_EXPIRED         = 74; // virtual
 static const int PQ_GOV_TAG_LIQUIDITY_POOL_FEE_RATES    = 75;
 static const int PQ_GOV_TAG_CREDIT_DEAL_UPDATE          = 76;
 static const int PQ_GOV_TAG_LIMIT_ORDER_UPDATE          = 77;
+static const int PQ_GOV_TAG_TRACK_B_FIRST               = 86;
+static const int PQ_GOV_TAG_TRACK_B_LAST                = 111;
+static const int PQ_GOV_TAG_TRACK_B_SECOND_FIRST        = 118;
+static const int PQ_GOV_TAG_TRACK_B_SECOND_LAST         = 125;
+static const int PQ_GOV_TAG_STEALTH_FIRST               = 112;
+static const int PQ_GOV_TAG_STEALTH_LAST                = 117;
 
 /// Committee proposals need a review period at least this long. Both values
 /// match global_parameters.committee_proposal_review_period on the test chain.
@@ -129,6 +137,21 @@ inline void pq_gov_remove_future_fee_entries( database_fixture& fixture, uint32_
       }
       if( test_timestamp < PQ_GOV_HF_CORE_2604_TIME )
          tags_to_remove.push_back( PQ_GOV_TAG_LIQUIDITY_POOL_FEE_RATES );
+
+      if( test_timestamp < HARDFORK_ORACLE_TIME.sec_since_epoch() )
+      {
+          // All Track-B operations (86-111, 118-125) are fail-closed and gated
+          // behind hardforks after genesis; remove their fee entries at genesis.
+          for( int tag = PQ_GOV_TAG_TRACK_B_FIRST; tag <= PQ_GOV_TAG_TRACK_B_LAST; ++tag )
+              tags_to_remove.push_back( tag );
+          for( int tag = PQ_GOV_TAG_TRACK_B_SECOND_FIRST; tag <= PQ_GOV_TAG_TRACK_B_SECOND_LAST; ++tag )
+              tags_to_remove.push_back( tag );
+
+          // Stealth operations (112-117) are also gated behind stealth hardfork
+          // (same timestamp as oracle hardfork); remove their fee entries.
+          for( int tag = PQ_GOV_TAG_STEALTH_FIRST; tag <= PQ_GOV_TAG_STEALTH_LAST; ++tag )
+              tags_to_remove.push_back( tag );
+      }
 
       fs.parameters.erase(
          std::remove_if( fs.parameters.begin(), fs.parameters.end(),
