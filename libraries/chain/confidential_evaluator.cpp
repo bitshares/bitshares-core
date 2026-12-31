@@ -39,13 +39,6 @@ void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_op
 { try {
    const auto& d = db();
 
-   // BSIP-141 Phase 1: new blind/CA operations are rejected once the BTS-PQ-1
-   // hard fork has activated (pq_serialization_active). The exit window governs
-   // unblinding only, not new deposits.
-   if( d.is_pq_serialization_active() )
-      FC_THROW_EXCEPTION( fc::exception,
-                          "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
-
    const auto& atype = o.amount.asset_id(db());
    FC_ASSERT( atype.allow_confidential() );
    FC_ASSERT( !atype.is_transfer_restricted() );
@@ -162,13 +155,6 @@ void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blin
 { try {
    const auto& d = db();
 
-   // BSIP-141 Phase 1: new blind/CA operations are rejected once the BTS-PQ-1
-   // hard fork has activated (pq_serialization_active). The exit window governs
-   // unblinding only, not new deposits.
-   if( d.is_pq_serialization_active() )
-      FC_THROW_EXCEPTION( fc::exception,
-                          "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
-
    o.fee.asset_id(d);  // verify fee is a legit asset
 // SUP-03: amount/fee asset confusion must fail in consensus, not only in
    // relay-side validate (proposal-embedded ops bypass validate: one block
@@ -257,15 +243,7 @@ void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operatio
 { try {
    const auto& d = db();
 
-   // BSIP-141 Phase 1: new blind/CA operations are rejected once the BTS-PQ-1
-   // hard fork has activated (pq_serialization_active). The exit window governs
-   // unblinding only, not new deposits.
-   if( d.is_pq_serialization_active() )
-      FC_THROW_EXCEPTION( fc::exception,
-                          "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
-
    o.fee.asset_id(db());  // verify fee is a legit asset
-o.fee.asset_id(db());  // verify fee is a legit asset
    const auto& bbi = db().get_index_type<blinded_balance_index>();
    const auto& cidx = bbi.indices().get<by_commitment>();
    for( const auto& out : o.outputs )
