@@ -3,7 +3,7 @@
   "specVersion": "1.6",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-25T00:00:00Z",
+    "timestamp": "2026-12-31T00:00:00Z",
     "tools": [
       {
         "name": "generate_cbom.py",
@@ -594,7 +594,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2fd2afd7425c3ac54a1d94913275e4a28a1cb4cdf387fc3171d1fd41ad32e1de"
+          "content": "b1fb644e3e1349508b9c36c7aefab66d9ddc2bbcae56ef9cf928c43055ed1bde"
         }
       ],
       "licenses": [
@@ -1144,7 +1144,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7400b346d8345fcfadddffbb3a5f964f362add74ead63d1e300dca5357206088"
+          "content": "040f3a817d8d24ba1c046cf5269740cde07e143f357a99aa0fad6f9c4d4569e0"
         }
       ],
       "licenses": [
@@ -1211,7 +1211,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7400b346d8345fcfadddffbb3a5f964f362add74ead63d1e300dca5357206088"
+          "content": "040f3a817d8d24ba1c046cf5269740cde07e143f357a99aa0fad6f9c4d4569e0"
         }
       ],
       "licenses": [
@@ -1278,7 +1278,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c416da5f7e9ae1985d4fc17396a99a7e42ab4cb53216374587408939afff376b"
+          "content": "74a91e851007534593733478cfadab455468bfb10514630e552415e175878667"
         }
       ],
       "licenses": [
