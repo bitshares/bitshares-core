@@ -125,7 +125,6 @@ inline int next_js_variant_id()
    return ++counter;
 }
 
-template<typename T> struct js_name { static std::string name(){ return  remove_namespace(fc::get_typename<T>::name()); }; };
 template<typename T, typename Enable = void>
 struct js_name { static std::string name(){ return  remove_namespace(fc::get_typename<T>::name()); }; };
 
