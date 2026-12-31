@@ -1406,7 +1406,7 @@ string wallet_api::gethelp( const string& method )const
     else if( method == "transfer_to_key" )
     {
        ss << "usage: transfer_to_key FROM BTS1ADDR AMOUNT SYMBOL \"memo\" BROADCAST\n\n";
-       ss << "example: transfer_to_key \"usera\" \"<40-hex-key-hash>\" 1000.03 CORE \"\" true\n";
+       ss << "example: transfer_to_key \"usera\" \"bts1afv9q7evc57y47h0zs93sptj9wf7lw8kxmwkyf\" 1000.03 CORE \"\" true\n";
     }
     else if( method == "claim_key_balances" )
     {

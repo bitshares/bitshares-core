@@ -23,6 +23,7 @@
  */
 #include "wallet_api_impl.hpp"
 #include <graphene/wallet/wallet.hpp>
+#include <fc/crypto/bech32m.hpp>
 
 /***
  * Methods to handle transfers / exchange orders
@@ -93,18 +94,27 @@ namespace graphene { namespace wallet { namespace detail {
       account_object from_account = get_account(from);
       account_id_type from_id = from_account.get_id();
 
-      // Parse the bts1 address as a hex-encoded 20-byte PQ key hash.
-      // A bts1 bech32m address decodes to the 20-byte pq_key_hash_type; here we
-      // accept the raw hex encoding (40 hex chars) until the bech32m codec is
-      // available in the pinned fc submodule (G17 / WP-K2 step 0).
-      FC_ASSERT( bts1addr.size() == 40, "bts1 address must be 40 hex characters (20-byte PQ key hash)" );
+      // Parse the bts1 address. Accept both bech32m "bts1..." (preferred) and
+      // legacy 40-char hex (for backward compatibility).
       pq_key_hash_type to_key_hash;
-      for( size_t i = 0; i < 20; ++i )
+      auto decoded = fc::from_bts_address( bts1addr );
+      if( decoded )
       {
-         unsigned int v = 0;
-         FC_ASSERT( sscanf( bts1addr.c_str() + i * 2, "%02x", &v ) == 1,
-                    "Invalid hex character in bts1 address" );
-         to_key_hash.data[i] = static_cast<unsigned char>( v );
+         // bech32m "bts1..." address — copy 20 bytes
+         FC_ASSERT( decoded->size() == 20, "invalid bech32m address payload size" );
+         std::copy( decoded->begin(), decoded->end(), to_key_hash.data.begin() );
+      }
+      else
+      {
+         // Legacy hex fallback (40 chars = 20 bytes)
+         FC_ASSERT( bts1addr.size() == 40, "bts1 address must be bech32m \"bts1...\" or 40 hex characters (20-byte PQ key hash)" );
+         for( size_t i = 0; i < 20; ++i )
+         {
+            unsigned int v = 0;
+            FC_ASSERT( sscanf( bts1addr.c_str() + i * 2, "%02x", &v ) == 1,
+                       "Invalid hex character in bts1 address" );
+            to_key_hash.data[i] = static_cast<unsigned char>( v );
+         }
       }
 
       key_transfer_operation op;
