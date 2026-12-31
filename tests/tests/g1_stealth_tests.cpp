@@ -6787,14 +6787,14 @@ BOOST_AUTO_TEST_CASE( g1_genesis_evaluator_registration )
    // (C++14: tag<X>::value is constexpr-static; bind it to a local first —
    // passing it straight into BOOST_CHECK_EQUAL odr-uses it via const-ref
    // and fails to link. Copy-init is a constant-expression use, no odr-use.)
-    const int tag104 = operation::tag<stealth_transfer_operation>::value;
-    const int tag105 = operation::tag<freeze_blind_operation>::value;
-    const int tag106 = operation::tag<turnstile_reproof_operation>::value;
-    const int tag107 = operation::tag<parity_review_operation>::value;
-    BOOST_CHECK_EQUAL( tag104, 104 );
-    BOOST_CHECK_EQUAL( tag105, 105 );
-    BOOST_CHECK_EQUAL( tag106, 106 );
-    BOOST_CHECK_EQUAL( tag107, 107 );
+    const int tag112 = operation::tag<stealth_transfer_operation>::value;
+    const int tag113 = operation::tag<freeze_blind_operation>::value;
+    const int tag114 = operation::tag<turnstile_reproof_operation>::value;
+    const int tag115 = operation::tag<parity_review_operation>::value;
+    BOOST_CHECK_EQUAL( tag112, 112 );
+    BOOST_CHECK_EQUAL( tag113, 113 );
+    BOOST_CHECK_EQUAL( tag114, 114 );
+    BOOST_CHECK_EQUAL( tag115, 115 );
    {
       auto expect_hardfork_refusal = [&]( const operation& op, const char* what )
       {
@@ -6812,15 +6812,15 @@ BOOST_AUTO_TEST_CASE( g1_genesis_evaluator_registration )
          }
       };
        stealth_transfer_operation t104;
-       expect_hardfork_refusal( operation( t104 ), "op 104 stealth_transfer" );
+       expect_hardfork_refusal( operation( t104 ), "op 112 stealth_transfer" );
        freeze_blind_operation f105;
        f105.voter = dan.id;
-       expect_hardfork_refusal( operation( f105 ), "op 105 freeze_blind" );
+       expect_hardfork_refusal( operation( f105 ), "op 113 freeze_blind" );
        turnstile_reproof_operation t106;
-       expect_hardfork_refusal( operation( t106 ), "op 106 turnstile_reproof" );
+       expect_hardfork_refusal( operation( t106 ), "op 114 turnstile_reproof" );
        parity_review_operation r107;
        r107.voter = dan.id; r107.kind = GRAPHENE_STEALTH_REVIEW_PARITY;
-       expect_hardfork_refusal( operation( r107 ), "op 107 parity_review" );
+       expect_hardfork_refusal( operation( r107 ), "op 115 parity_review" );
    }
    // (f) G4-06 old-DB lazy path: an old database replaying without the
    // genesis-created singleton (db_genesis.cpp:596) must read as
