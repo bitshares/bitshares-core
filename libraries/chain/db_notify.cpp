@@ -21,6 +21,8 @@
 #include <graphene/chain/liquidity_pool_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
+#include <graphene/chain/oracle_object.hpp>
+#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/impacted.hpp>
 #include <graphene/chain/hardfork.hpp>
 
@@ -38,6 +40,12 @@ struct get_impacted_account_visitor
    {}
 
    using result_type = void;
+
+   template<typename T>
+   void operator()( const T& op )
+   {
+      _impacted.insert( op.fee_payer() );
+   }
 
    void operator()( const transfer_operation& op )
    {
@@ -393,6 +401,143 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.fee_payer() ); // account
    }
+   void operator()( const oracle_create_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // owner
+   }
+   void operator()( const oracle_update_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // owner
+   }
+   void operator()( const oracle_delete_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // owner
+   }
+   void operator()( const oracle_publish_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // producer
+   }
+   void operator()( const reference_asset_create_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // creator
+   }
+   void operator()( const vault_register_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // registrar
+   }
+   void operator()( const vault_bond_lock_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // owner
+   }
+   void operator()( const oracle_bond_lock_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // producer
+   }
+   void operator()( const oracle_bond_release_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // producer
+   }
+   void operator()( const vault_challenge_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // challenger
+   }
+   void operator()( const oracle_dispute_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // challenger
+   }
+   void operator()( const oracle_dispute_escalate_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // escalator
+   }
+   void operator()( const challenge_vote_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // voter
+   }
+   void operator()( const vault_rotate_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // rotator
+   }
+   void operator()( const vault_bond_release_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // owner
+   }
+   void operator()( const vault_resolve_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // resolver
+   }
+   void operator()( const pair_freeze_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // freezer
+   }
+   void operator()( const winddown_claim_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // claimant
+   }
+   void operator()( const oracle_fallback_set_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // owner
+   }
+   void operator()( const oracle_unfreeze_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // unfreezer (committee)
+   }
+   void operator()( const seasoning_verify_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // verifier (committee)
+   }
+   void operator()( const hybrid_mint_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // minter
+   }
+   void operator()( const hybrid_redeem_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // redeemer
+   }
+   void operator()( const offset_deposit_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // depositor
+   }
+   void operator()( const offset_claim_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // claimant
+   }
+   void operator()( const issuance_exit_request_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // requester
+   }
+   void operator()( const stealth_transfer_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      for( const auto& out : op.outputs )
+         add_authority_accounts( _impacted, out.owner );
+   }
+   void operator()( const freeze_blind_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // voter
+   }
+   void operator()( const turnstile_reproof_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      add_authority_accounts( _impacted, op.owner );
+      add_authority_accounts( _impacted, op.new_output.owner );
+   }
+   void operator()( const parity_review_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // voter
+   }
+   void operator()( const stealth_explicit_spend_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      for( const auto& in : op.inputs )
+         add_authority_accounts( _impacted, in.owner );
+      for( const auto& out : op.outputs )
+         add_authority_accounts( _impacted, out.owner );
+   }
+   void operator()( const stealth_pool_exchange_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      add_authority_accounts( _impacted, op.output.owner );
+   }
    void operator()( const credit_deal_expired_operation& op )
    {
       _impacted.insert( op.offer_owner );
@@ -547,6 +692,18 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
            accounts.insert( aobj->offer_owner );
            accounts.insert( aobj->borrower );
            break;
+        } case oracle_object_type:{
+           const auto* aobj = dynamic_cast<const oracle_object*>( obj );
+           accounts.insert( aobj->owner );
+           // Producers are impacted too: an account learns that an oracle it publishes to
+           // was reconfigured or removed from under it.
+           for( const auto& p : aobj->options.producers )
+              accounts.insert( p.first );
+           break;
+        } case reference_asset_object_type:{
+           const auto* aobj = dynamic_cast<const reference_asset_object*>( obj );
+           accounts.insert( aobj->creator );
+           break;
         }
         // Do not have a default fallback so that there will be a compiler warning when a new type is added
       }
@@ -616,6 +773,12 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
                // The anchor chain is not owned by an account; attestations
                // carry witness account IDs in their operations instead.
                break;
+} case impl_stealth_nullifier_object_type:
+              /** key-image nullifiers carry no account info */
+              break;
+             case impl_stealth_status_object_type:
+              /** singleton consensus state carries no account info */
+              break;
            // Do not have a default fallback so that there will be a compiler warning when a new type is added
       }
    }

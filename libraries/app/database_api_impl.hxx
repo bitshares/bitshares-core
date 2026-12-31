@@ -229,6 +229,18 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
 
       // Blinded balances
       vector<blinded_balance_object> get_blinded_balances( const flat_set<commitment_type>& commitments )const;
+       // Task 6: honest per-asset decoy depth for wallets/UIs (read-only).
+       flat_map<asset_id_type, uint32_t> get_stealth_effective_set()const;
+       // G2: per-asset stealth-output enumeration for decoy selection.
+       vector<blinded_balance_object> get_stealth_outputs(
+          asset_id_type asset_id, bool unspent_only )const;
+       // RP3: bulk-by-height recognition + nullifier scans (receive-path).
+       vector<stealth_recognition_entry> get_stealth_recognitions(
+          uint32_t from_block, uint32_t to_block )const;
+       vector<stealth_nullifier_entry> get_stealth_nullifiers(
+          uint32_t from_block, uint32_t to_block )const;
+
+       stealth_status_object get_stealth_status()const;
 
       // Withdrawals
       vector<withdraw_permission_object> get_withdraw_permissions_by_giver( const std::string account_id_or_name,

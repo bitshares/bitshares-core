@@ -186,6 +186,20 @@ namespace graphene { namespace protocol {
             FC_THROW_EXCEPTION( fc::exception,
                                 "pq_migration_percent must not exceed 10000 (100 percent)" );
       }
+
+      // Stealth ext validation (Track-B, indices 19-21)
+      if( extensions.value.oracle_guard_delay_sec.valid() )
+      {
+         FC_ASSERT( *extensions.value.oracle_guard_delay_sec <= GRAPHENE_ORACLE_GUARD_MAX_DELAY_SEC,
+                    "oracle_guard_delay_sec must not exceed GRAPHENE_ORACLE_GUARD_MAX_DELAY_SEC" );
+      }
+      if( extensions.value.stealth_active.valid() )
+      {
+         // stealth_active requires pq_serialization_active to be true first
+         FC_ASSERT( extensions.value.pq_serialization_active.valid() &&
+                    *extensions.value.pq_serialization_active,
+                    "stealth_active requires pq_serialization_active to be enabled first" );
+      }
    }
 
    uint16_t chain_parameters::get_market_fee_network_percent() const
@@ -312,6 +326,18 @@ bool chain_parameters::get_pq_key_addressing_active() const
 {
    return extensions.value.pq_key_addressing_active.valid() ?
              *extensions.value.pq_key_addressing_active : false;
+}
+
+uint32_t chain_parameters::get_oracle_guard_delay_sec() const
+{
+   return extensions.value.oracle_guard_delay_sec.valid() ?
+             *extensions.value.oracle_guard_delay_sec : GRAPHENE_ORACLE_GUARD_DEFAULT_DELAY_SEC;
+}
+
+bool chain_parameters::get_stealth_active() const
+{
+   return extensions.value.stealth_active.valid() ?
+             *extensions.value.stealth_active : false;
 }
 }}
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::chain_parameters )

@@ -26,6 +26,7 @@
 #include <memory>
 #include <fc/time.hpp>
 #include <graphene/protocol/base.hpp>
+#include <graphene/protocol/oracle.hpp>
 
 namespace graphene { namespace protocol {
    struct fee_schedule;
@@ -114,6 +115,21 @@ namespace graphene { namespace protocol {
          optional< std::string > pq_canary_public_key;  ///< Base58-encoded canary public key (BTS-PQ-1)
          optional< std::string > pq_canary_signature;   ///< Hex-encoded canary signature (65-byte compact)
          optional< bool > pq_key_addressing_active;     ///< Fork 3: key-addressed transfers latched on (one-way, cannot be cleared)
+
+         // Stealth merged fields (Track-B, appended at 19-21)
+         /// When set, anyone may create reference assets. While absent (the starting
+         /// regime) creation is committee-only, so opening it later needs no hardfork.
+         /// Appended last: extension tags are append-only.
+         optional< bool > allow_public_reference_asset_creation;
+         /// Track A guard: OSM-style delay in seconds between computing an oracle's
+         /// median and letting margin/settlement consume it. Proposal default is 1h
+         /// (GRAPHENE_ORACLE_GUARD_DEFAULT_DELAY_SEC); the committee owns this field.
+         /// Appended last: extension tags are append-only.
+         optional< uint32_t > oracle_guard_delay_sec;
+         /// Stealth hardfork activation latch (one-way, cannot be cleared).
+         /// Prerequisite: pq_serialization_active must be true.
+         /// Appended last: extension tags are append-only.
+         optional< bool > stealth_active;
       };
 
       extension<ext> extensions;
@@ -134,6 +150,7 @@ namespace graphene { namespace protocol {
       /// otherwise return 0
       uint16_t get_maker_fee_discount_percent() const;
 
+<<<<<<< HEAD
       /// If @c pq_signature_data_fee in @ref extensions is valid, return the value it contains,
       /// otherwise return 0 (no additional PQ signature data fee)
       uint32_t get_pq_signature_data_fee() const;
@@ -203,6 +220,14 @@ namespace graphene { namespace protocol {
       /// otherwise return false
       bool get_pq_key_addressing_active() const;
 
+      /// If @c oracle_guard_delay_sec in @ref extensions is valid, return the value it
+      /// contains, otherwise return GRAPHENE_ORACLE_GUARD_DEFAULT_DELAY_SEC (1h proposal)
+      uint32_t get_oracle_guard_delay_sec() const;
+
+      /// If @c stealth_active in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_stealth_active() const;
+
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
    };
@@ -241,6 +266,9 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (pq_canary_public_key)
       (pq_canary_signature)
       (pq_key_addressing_active)
+      (allow_public_reference_asset_creation)
+      (oracle_guard_delay_sec)
+      (stealth_active)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

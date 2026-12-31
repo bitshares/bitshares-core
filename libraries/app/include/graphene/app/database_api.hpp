@@ -36,10 +36,13 @@
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
 #include <graphene/chain/key_balance_object.hpp>
+#include <graphene/chain/oracle_object.hpp>
+#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
 #include <graphene/chain/pq_authority_classification.hpp>
 #include <graphene/chain/registry_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
+#include <graphene/chain/stealth_object.hpp>
 #include <graphene/chain/ticket_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/witness_object.hpp>
@@ -63,6 +66,28 @@ using std::vector;
 using std::map;
 
 class database_api_impl;
+
+/// Max block span for stealth bulk-by-height scans (enumerate-don't-compute;
+/// same hygiene class as history API limits). App-layer, not consensus.
+static constexpr uint32_t GRAPHENE_STEALTH_SCAN_MAX_BLOCKS = 2000;
+
+/// One on-chain recognition datum (receive-path RP3). Carries the output's
+/// actual commitment so the wallet can run the mandatory memo re-derivation
+/// (spec §2 R6) against chain truth.
+struct stealth_recognition_entry {
+   uint32_t                    block_num = 0;
+   uint32_t                    trx_in_block = 0;
+   uint32_t                    op_in_trx = 0;
+   uint32_t                    output_index = 0;
+   commitment_type             commitment;
+   graphene::protocol::stealth_recognition recognition;
+};
+
+struct stealth_nullifier_entry {
+   uint32_t    block_num = 0;
+   uint32_t    trx_in_block = 0;
+   fc::sha256  key_image; ///< sha256(33B image) — matches stealth_nullifier_object
+};
 
 /**
  * @brief The database_api class implements the RPC API for the chain database.
@@ -991,6 +1016,69 @@ class database_api
             const optional<uint32_t>& limit = optional<uint32_t>(),
             const optional<credit_offer_id_type>& start_id = optional<credit_offer_id_type>() )const;
 
+      /////////////
+      // Oracles //
+      /////////////
+
+      /**
+       * @brief Get a list of oracles by ID
+       * @param oracle_ids IDs of the oracles to retrieve
+       * @return The oracles corresponding to the provided IDs
+       *
+       * @note An empty result is returned in the position of any ID that cannot be tied to an
+       *       oracle, rather than an error, so one bad id does not lose the whole batch.
+       */
+      vector<optional<oracle_object>> get_oracles( const vector<oracle_id_type>& oracle_ids )const;
+
+      /**
+       * @brief Get an oracle by its name
+       * @param name the oracle's name, e.g. "BTC.USD"
+       * @return The oracle, or null if there is no oracle with that name
+       */
+      optional<oracle_object> get_oracle_by_name( const string& name )const;
+
+      /**
+       * @brief Get a list of oracles
+       * @param limit The limitation of items each query can fetch, not greater than the
+       *              configured value of @a api_limit_get_oracles
+       * @param start_id Start oracle id, fetch items whose IDs are greater than or equal to
+       *                 this ID
+       * @return The oracles
+       */
+      vector<oracle_object> list_oracles(
+            const optional<uint32_t>& limit = optional<uint32_t>(),
+            const optional<oracle_id_type>& start_id = optional<oracle_id_type>() )const;
+
+      /**
+       * @brief Get a list of oracles administered by an account
+       * @param account_name_or_id name or ID of the owner account
+       * @param limit The limitation of items each query can fetch, not greater than the
+       *              configured value of @a api_limit_get_oracles
+       * @param start_id Start oracle id, fetch items whose IDs are greater than or equal to
+       *                 this ID
+       * @return The oracles
+       */
+      vector<oracle_object> get_oracles_by_owner(
+            const std::string& account_name_or_id,
+            const optional<uint32_t>& limit = optional<uint32_t>(),
+            const optional<oracle_id_type>& start_id = optional<oracle_id_type>() )const;
+
+      /**
+       * @brief Get the reference assets with the given ids
+       * @param reference_ids IDs of the reference assets to retrieve
+       * @return The reference assets, with an empty slot for each unknown id
+       */
+      vector<optional<reference_asset_object>> get_reference_assets(
+            const vector<reference_asset_id_type>& reference_ids )const;
+
+      /**
+       * @brief Get the reference asset with the given symbol
+       * @param symbol Symbol of the reference asset, e.g. "USD"
+       * @return The reference asset, or nothing if there is no such symbol
+       */
+      optional<reference_asset_object> get_reference_asset_by_symbol(
+            const string& symbol )const;
+
       /**
        * @brief Get a list of credit offers by the name or ID of the owner account
        * @param account_name_or_id name or ID of the owner account
@@ -1462,6 +1550,61 @@ class database_api
        */
       vector<blinded_balance_object> get_blinded_balances( const flat_set<commitment_type>& commitments )const;
 
+      /**
+       * @brief per-asset honest decoy depth backing the blind-pool floor
+       * (BSIP-2 §1 alarms)
+       *
+       * Live copy of the consensus unspent-decoy-candidate counters
+       * (metadata-bearing unspent blinded balances; spent-but-retained
+       * outputs excluded, grandfathered never counted). Read-only: the same
+       * map the maintenance alarm snapshot carries as effective_set.
+       * Empty pre-activation (or when no asset holds blind balances).
+       * @return map from asset id to fresh-decoy count
+       */
+       flat_map<asset_id_type, uint32_t> get_stealth_effective_set()const;
+
+       /**
+        * @brief enumerate stealth outputs of one asset for decoy selection
+        * (G2 wallets, BSIP-2)
+        *
+        * Index-backed enumeration over blinded_balance_index (no chain
+        * scan): every entry with asset_id match carrying post-fork
+        * creation metadata (created_block != 0 — grandfathered outputs are
+        * never decoy-eligible). With unspent_only=true (the sampler's view)
+        * entries flagged spent are excluded; false includes them (they stay
+        * consensus-decoy-eligible under nullifier semantics, but wallets
+        * should prefer live handles). Returns full objects (commitment for
+        * the ring, created_block/created_time for the decoy-policy check).
+        * Read-only; empty when the asset holds no (matching) blinds.
+        */
+      vector<blinded_balance_object> get_stealth_outputs(
+         asset_id_type asset_id, bool unspent_only )const;
+
+      /**
+       * @brief bulk-by-height recognition download (spec §5): every output in
+       * {op39,40,41 stealth_memo} ∪ {op104,106,108,109 recognition} in the
+       * range that carries recognition data. Enumerate-don't-compute over
+       * blocks the node already stores; privacy-preserving (wallet reveals
+       * nothing about which outputs it cares about).
+       */
+      vector<stealth_recognition_entry> get_stealth_recognitions(
+         uint32_t from_block, uint32_t to_block )const;
+
+      /**
+       * @brief bulk-by-height spent download (spec §5): every nullifier
+       * RECORDED by ops in the range (op104 key_image+alt; op108 v1+v2;
+       * op109 key_image+alt). Wallet tests its own images against the list;
+       * absent ⇒ still live. Values match stealth_nullifier_object::key_image
+       * (nullifier_key = sha256 of the 33B point).
+       */
+      vector<stealth_nullifier_entry> get_stealth_nullifiers(
+         uint32_t from_block, uint32_t to_block )const;
+
+       /**
+        * @brief read-only snapshot of the stealth subsystem singleton status.
+        */
+       stealth_status_object get_stealth_status()const;
+
       /////////////////
       // Withdrawals //
       /////////////////
@@ -1724,6 +1867,12 @@ FC_API(graphene::app::database_api,
    // Credit offers and credit deals
    (list_credit_offers)
    (get_credit_offers_by_owner)
+   (get_oracles)
+   (get_oracle_by_name)
+   (list_oracles)
+   (get_oracles_by_owner)
+   (get_reference_assets)
+   (get_reference_asset_by_symbol)
    (get_credit_offers_by_asset)
    (list_credit_deals)
    (get_credit_deals_by_offer_id)
@@ -1772,8 +1921,13 @@ FC_API(graphene::app::database_api,
    // Proposed transactions
    (get_proposed_transactions)
 
-   // Blinded balances
-   (get_blinded_balances)
+    // Blinded balances
+    (get_blinded_balances)
+    (get_stealth_effective_set)
+    (get_stealth_outputs)
+    (get_stealth_recognitions)
+    (get_stealth_nullifiers)
+     (get_stealth_status)
 
    // Withdrawals
    (get_withdraw_permissions_by_giver)
@@ -1795,3 +1949,8 @@ FC_API(graphene::app::database_api,
    (get_state_manifest)
    (get_state_segment)
 )
+
+FC_REFLECT( graphene::app::stealth_recognition_entry,
+            (block_num)(trx_in_block)(op_in_trx)(output_index)(commitment)(recognition) )
+FC_REFLECT( graphene::app::stealth_nullifier_entry,
+            (block_num)(trx_in_block)(key_image) )
