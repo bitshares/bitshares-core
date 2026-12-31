@@ -49,12 +49,15 @@ void_result transfer_to_blind_evaluator::do_evaluate( const transfer_to_blind_op
       for( const auto& a : out.owner.account_auths )
          a.first(d); // verify all accounts exist and are valid
    }
+   // Task 5.2: per_output_openings requires stealth activation (S1 D-3)
+   FC_ASSERT( o.per_output_openings.value.empty() || d.is_stealth_active(),
+              "per_output_openings requires stealth activation" );
    // G1 (STEALTH hardfork): shared blind gate (halt + per-block budget),
    // V1 sunset (no new V1 balances past sunset), and sound range proofs.
    if( d.is_pq_serialization_active() && !d.is_stealth_active() )
       FC_THROW_EXCEPTION( fc::exception,
          "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
-   if( stealth_passed( d ) )
+   if( d.is_stealth_active() )
    {
       stealth_check_blind_gate( d );
       // F-01 (R9B): one V1 range proof per output, charged at the BP+ rate
@@ -98,7 +101,7 @@ void_result transfer_to_blind_evaluator::do_apply( const transfer_to_blind_opera
       FC_ASSERT( obj.confidential_supply >= 0 );
    });
    stealth_shadow_add( db(), o.amount.asset_id, o.amount.amount );
-   const bool post_stealth = stealth_passed( db() );
+   const bool post_stealth = db().is_stealth_active();
    for( const auto& out : o.outputs )
    {
       db().create<blinded_balance_object>( [&]( blinded_balance_object& obj ){
@@ -181,7 +184,7 @@ void_result transfer_from_blind_evaluator::do_evaluate( const transfer_from_blin
    if( d.is_pq_serialization_active() && !d.is_stealth_active() )
       FC_THROW_EXCEPTION( fc::exception,
          "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
-   if( stealth_passed( d ) )
+   if( d.is_stealth_active() )
    {
       stealth_check_blind_gate( d );
       stealth_check_asset_gate( d, o.amount.asset_id );
@@ -264,6 +267,9 @@ void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operatio
       FC_ASSERT( itr->created_block == 0,
                  "Post-fork stealth output must be spent via stealth_explicit_spend" );
    }
+   // Task 5.2: per_output_openings requires stealth activation (S1 D-3)
+   FC_ASSERT( o.per_output_openings.value.empty() || d.is_stealth_active(),
+              "per_output_openings requires stealth activation" );
    // G1: shared blind gate (closes the live gap uniformly), V1 sunset, and
    // sound range proofs on every output (a mismatched-but-well-formed proof
    // passes header checks yet hides a negative-wrapped value; consensus must
@@ -271,7 +277,7 @@ void_result blind_transfer_evaluator::do_evaluate( const blind_transfer_operatio
    if( d.is_pq_serialization_active() && !d.is_stealth_active() )
       FC_THROW_EXCEPTION( fc::exception,
          "New blind/CA operations disabled after BTS-PQ-1 hard fork activation" );
-   if( stealth_passed( d ) )
+   if( d.is_stealth_active() )
    {
       stealth_check_blind_gate( d );
       // F-01 (R9B): one V1 range proof per output, charged at the BP+ rate
@@ -307,7 +313,7 @@ void_result blind_transfer_evaluator::do_apply( const blind_transfer_operation& 
          ++spent_counted;
       db().remove( *itr );
    }
-   const bool post_stealth = stealth_passed( db() );
+   const bool post_stealth = db().is_stealth_active();
    for( const auto& out : o.outputs )
    {
       db().create<blinded_balance_object>( [&]( blinded_balance_object& obj ){
