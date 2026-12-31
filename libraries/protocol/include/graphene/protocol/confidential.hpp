@@ -23,6 +23,7 @@
  */
 
 #pragma once
+#include <fc/io/pq_format.hpp>
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/authority.hpp>
@@ -160,8 +161,9 @@ struct transfer_to_blind_operation : public base_operation
    account_id_type       from;
    blind_factor_type     blinding_factor;
    vector<blind_output>  outputs;
-   /// Per-output openings (appended-last).
-   vector<blind_factor_type> per_output_openings;
+   /// Per-output openings (appended-last). PQ-gated: empty in legacy format,
+   /// present in current format. Updated in apply via .value().
+   fc::raw::pq_gated< vector<blind_factor_type> > per_output_openings;
 
    account_id_type fee_payer()const { return from; }
    void            validate()const;

@@ -49,11 +49,11 @@ void transfer_to_blind_operation::validate()const
    FC_ASSERT( out.size(), "there must be at least one output" );
 
    blind_factor_type sum_openings;
-   if( !per_output_openings.empty() )
+   if( !per_output_openings.value.empty() )
    {
-      FC_ASSERT( per_output_openings.size() == outputs.size(),
+      FC_ASSERT( per_output_openings.value.size() == outputs.size(),
                  "per_output_openings must have one entry per output" );
-      sum_openings = fc::ecc::blind_sum( per_output_openings, per_output_openings.size() );
+      sum_openings = fc::ecc::blind_sum( per_output_openings.value, per_output_openings.value.size() );
    }
    else
    {

@@ -51,6 +51,7 @@
 
 #include <fc/git_revision.hpp>
 #include <fc/io/fstream.hpp>
+#include <fc/io/pq_format.hpp>
 #include <fc/io/json.hpp>
 #include <fc/io/stdio.hpp>
 #include <fc/network/http/websocket.hpp>
@@ -3012,9 +3013,9 @@ blind_confirmation wallet_api::transfer_to_blind( const string& from_account_id_
          paired.push_back( { bop.outputs[i].commitment, blinding_factors[i] } );
       std::sort( paired.begin(), paired.end(),
                  []( const auto& a, const auto& b ){ return a.first < b.first; } );
-      bop.per_output_openings.clear();
+      bop.per_output_openings.value.clear();
       for( const auto& p : paired )
-         bop.per_output_openings.push_back( p.second );
+         bop.per_output_openings.value.push_back( p.second );
    }
    bop.blinding_factor = fc::sha256();
 
