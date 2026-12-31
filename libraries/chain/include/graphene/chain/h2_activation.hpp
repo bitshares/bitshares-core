@@ -21,73 +21,46 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  */
-#pragma once
 
-#include <graphene/chain/hardfork.hpp>
+#ifndef GRAPHENE_CHAIN_H2_ACTIVATION_HPP
+#define GRAPHENE_CHAIN_H2_ACTIVATION_HPP
 
 #include <fc/time.hpp>
 
 namespace graphene { namespace chain {
 
-class asset_object;
-class database;
+/// HARDFORK_H2_* times are defined in hardfork.d/ via CMake configure.
+extern const fc::time_point_sec HARDFORK_H2_BONDS_TIME;
+extern const fc::time_point_sec HARDFORK_H2_GATEWAY_TIME;
+extern const fc::time_point_sec HARDFORK_H2_PRICE_TIME;
 
-/**
- * @brief H2 activation legs (BSIP-1 section 6: gateway Track B before price
- * Track B, enforced as consensus-reject rules, never a sequencing promise).
- *
- * Three gates, one invariant (E-03: BONDS < GATEWAY < PRICE):
- * - Primitives gate (`HARDFORK_H2_BONDS_TIME`, 2029-11-01): the shared
- *   bond/dispute/challenge primitives built once (vault_challenge,
- *   oracle_dispute, oracle_dispute_escalate, challenge_vote). Usable by both
- *   tracks. Must precede gateway so custody never forms unchallengeable.
- * - Gateway leg (`HARDFORK_H2_GATEWAY_TIME`, 2029-12-01): bonded custody
- *   formation and rotation (vault_register, vault_bond_lock,
- *   vault_bond_release, vault_rotate). Requires BONDS passed: the gateway
- *   window seasons custody with challenge machinery live.
- * - Price leg (`HARDFORK_H2_PRICE_TIME`, 2030-01-01): everything that values
- *   through bonded prices or judges through stake (oracle_bond_lock,
- *   oracle_bond_release, vault_resolve, pair_freeze, winddown_claim,
- *   oracle_fallback_set, oracle_unfreeze).
- *
- * Maintenance sweeps and observation hooks stay on the primitives gate: they
- * act only on state the leg-gated ops created, so they need no independent
- * activation (and lose none).
- *
- * The invariant -- bonds strictly before gateway strictly before price -- is
- * asserted by every helper below, so an inverted schedule refuses ALL H2
- * paths fail-closed (inversion refused, never silently staged).
- */
+inline bool HARDFORK_H2_BONDS_PASSED( const fc::time_point_sec& now ) { return now >= HARDFORK_H2_BONDS_TIME; }
+inline bool HARDFORK_H2_GATEWAY_PASSED( const fc::time_point_sec& now ) { return now >= HARDFORK_H2_GATEWAY_TIME; }
+inline bool HARDFORK_H2_PRICE_PASSED( const fc::time_point_sec& now ) { return now >= HARDFORK_H2_PRICE_TIME; }
 
-/// @return whether @p bonds strictly precedes @p gateway strictly precedes
-/// @p price. Unit-testable; every gate helper asserts it over the configured
-/// heights. R3-04: the legacy two-argument form is removed — no caller may
-/// assert gateway<price while bypassing the BONDS leg; the three-argument
-/// form is the only ordering predicate (E-03: BONDS leg included).
+/// Check that H2 legs are ordered BONDS < GATEWAY < PRICE (BSIP-1 section 6).
 bool h2_legs_ordered( const fc::time_point_sec& bonds,
-                       const fc::time_point_sec& gateway,
-                       const fc::time_point_sec& price );
+                      const fc::time_point_sec& gateway,
+                      const fc::time_point_sec& price );
 
-/// Shared primitives gate + ordering invariant.
+/// H2 primitive (oracle) leg: only BONDS floor required.
 void h2_require_primitives( const fc::time_point_sec& now );
-/// Gateway-leg gate + ordering invariant.
+
+/// H2 gateway custody leg: BONDS + GATEWAY floors required.
 void h2_require_gateway_leg( const fc::time_point_sec& now );
-/// Price-leg gate + ordering invariant.
+
+/// H2 price feed leg: PRICE floor required.
 void h2_require_price_leg( const fc::time_point_sec& now );
 
-/**
- * @return whether @p pair carries an H1 price binding (an explicit
- * price_oracle_binding on its bitasset options). Non-market-issued assets
- * carry no bitasset options and report false. H1-exclusion is consensus-
- * reject at vault_register: an H1-priced pair can never migrate into H2
- * bonded custody, so unbonded inputs can never move bonded medians.
- */
-bool h2_pair_has_h1_binding( const asset_object& pair, const database& d );
+/// Returns true if the asset pair has a binding to an H1 price oracle.
+bool h2_pair_has_h1_binding( const class asset_object& pair, const class database& d );
 
-/// @return whether Track-B operations are enabled. Permanently false:
-/// Track-B ops (oracle, vault, bond, accs, winddown, etc.) are fail-closed
-/// until a future governance work package enables them. The stealth swap
-/// (tag 117) shares this predicate and is therefore permanently disabled.
+/// Track-B (H2) operations are permanently fail-closed on this chain.
+/// The H2 hardfork schedule (2029-11-01/12-01/2030-01-01) precedes the PQ
+/// fork and would auto-activate on a naive merge. The track_b_enabled()
+/// predicate is the single source of truth: it returns false unconditionally.
 inline bool track_b_enabled() { return false; }
 
-} } // graphene::chain
+} } // namespace graphene::chain
+
+#endif // GRAPHENE_CHAIN_H2_ACTIVATION_HPP

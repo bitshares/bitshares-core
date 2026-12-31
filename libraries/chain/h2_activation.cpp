@@ -28,6 +28,12 @@
 
 namespace graphene { namespace chain {
 
+/// H2 hardfork times (Track-B permanently fail-closed; placeholder values)
+/// H2 schedule would be 2029-11-01/12-01/2030-01-01 but track_b_enabled() returns false.
+const fc::time_point_sec HARDFORK_H2_BONDS_TIME( 1888137600 );   // 2029-11-01 00:00:00 UTC
+const fc::time_point_sec HARDFORK_H2_GATEWAY_TIME( 1890729600 ); // 2029-12-01 00:00:00 UTC
+const fc::time_point_sec HARDFORK_H2_PRICE_TIME( 1893456000 );   // 2030-01-01 00:00:00 UTC
+
 bool h2_legs_ordered( const fc::time_point_sec& bonds,
                        const fc::time_point_sec& gateway,
                        const fc::time_point_sec& price )
