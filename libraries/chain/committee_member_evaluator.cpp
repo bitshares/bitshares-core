@@ -195,8 +195,22 @@ void_result committee_member_update_global_parameters_evaluator::do_evaluate(
             "window) is set; stealth and BSIP-141 ladder are mutually exclusive" );
       }
       // Check fee entries for the five active stealth ops (112-116)
-      // Fee parameters derive from operation::tag<op>::value which is correct
-      // for the merged tag numbering (112-116). Missing fees caught at push time.
+      const fee_schedule& fee_schedule = current_params.get_current_fees();
+      if( !fee_schedule.exists<stealth_transfer_operation>() )
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: missing fee entry for stealth_transfer_operation (tag 112)" );
+      if( !fee_schedule.exists<freeze_blind_operation>() )
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: missing fee entry for freeze_blind_operation (tag 113)" );
+      if( !fee_schedule.exists<turnstile_reproof_operation>() )
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: missing fee entry for turnstile_reproof_operation (tag 114)" );
+      if( !fee_schedule.exists<parity_review_operation>() )
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: missing fee entry for parity_review_operation (tag 115)" );
+      if( !fee_schedule.exists<stealth_explicit_spend_operation>() )
+         FC_THROW_EXCEPTION( stealth_activation_latch,
+            "Cannot activate stealth: missing fee entry for stealth_explicit_spend_operation (tag 116)" );
    }
 
    // Symmetric exclusion: reject any proposal newly setting
