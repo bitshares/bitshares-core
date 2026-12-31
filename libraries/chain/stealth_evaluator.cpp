@@ -202,7 +202,7 @@ bool stealth_vote_fresh( fc::time_point_sec now, fc::time_point_sec voted_at )
 
 fc::time_point_sec stealth_v1_sunset_time( const database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return fc::time_point_sec();
    const auto* s = find_stealth_status( db );
    if( s && s->v1_sunset_time != fc::time_point_sec() )
@@ -213,7 +213,7 @@ fc::time_point_sec stealth_v1_sunset_time( const database& db )
 
 fc::time_point_sec stealth_v2_sunset_time( const database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return fc::time_point_sec();
    const auto* s = find_stealth_status( db );
    if( s && s->v2_sunset_time != fc::time_point_sec() )
@@ -231,7 +231,7 @@ fc::time_point_sec stealth_turnstile_g2_time( const database& db )
    // gates) IS the enforcement of this date. A distinct gate here would be
    // dead code asserting the same instant twice; if a future G2 phase needs
    // its own trigger, add the gate with it, not before.
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return fc::time_point_sec();
    const auto* s = find_stealth_status( db );
    if( s && s->turnstile_g2_time != fc::time_point_sec() )
@@ -245,7 +245,7 @@ fc::time_point_sec stealth_turnstile_g2_time( const database& db )
 
 void stealth_maybe_record_activation( database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    const auto& s = get_or_create_stealth_status( db );
    if( s.stealth_activated_time != fc::time_point_sec() )
@@ -282,7 +282,7 @@ void stealth_maybe_record_activation( database& db )
 
 void stealth_reconcile_supplies( database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    stealth_maybe_record_activation( db );
    // Monero-2018 rule, per-asset scope (SUP-07): the independent
@@ -338,7 +338,7 @@ void stealth_reconcile_supplies( database& db )
 
 void stealth_check_blind_gate( const database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return; // pre-fork: legacy behavior unchanged
    FC_ASSERT( !stealth_blind_halted( db ), "Blind operations are halted (tripwire or committee freeze)" );
    FC_ASSERT( stealth_blind_count_this_block( db ) < GRAPHENE_STEALTH_MAX_BLIND_TX_PER_BLOCK,
@@ -351,7 +351,7 @@ void stealth_check_blind_gate( const database& db )
 /// reconciliation passes for it — fail-closed both directions).
 void stealth_check_asset_gate( const database& db, asset_id_type asset )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    FC_ASSERT( !stealth_asset_halted( db, asset ),
               "Blind operations of this asset are halted (supply divergence — see diverged_assets)" );
@@ -359,7 +359,7 @@ void stealth_check_asset_gate( const database& db, asset_id_type asset )
 
 void stealth_count_blind_op( database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    const auto& s = get_or_create_stealth_status( db );
    uint32_t pending = db.head_block_num() + 1;
@@ -467,7 +467,7 @@ uint32_t stealth_blind_work_this_block( const database& db )
 
 void stealth_check_blind_work_gate( const database& db, uint32_t work_us )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return; // pre-fork: legacy behavior unchanged
    // 64-bit sum: used stays <= budget by the apply invariant below, and
    // work_us is saturated above — no wrap on any input.
@@ -478,7 +478,7 @@ void stealth_check_blind_work_gate( const database& db, uint32_t work_us )
 
 void stealth_count_blind_work( database& db, uint32_t work_us )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    const auto& s = get_or_create_stealth_status( db );
    uint32_t pending = db.head_block_num() + 1;
@@ -499,7 +499,7 @@ void stealth_count_blind_work( database& db, uint32_t work_us )
 void stealth_require_sound_range_proofs( const database& db,
       const vector<protocol::blind_output>& outputs )
 {
-   FC_ASSERT( stealth_passed( db ), "Range soundness gate requires STEALTH activation" );
+   FC_ASSERT( db.is_stealth_active(), "Range soundness gate requires STEALTH activation" );
    for( const auto& out : outputs )
    {
       FC_ASSERT( !out.range_proof.empty(), "Blind output must carry a range proof post-STEALTH" );
@@ -523,7 +523,7 @@ void stealth_require_sound_range_proofs( const database& db,
 /// updates, through this independent code path. Reconciliation compares the two.
 void stealth_shadow_add( database& db, asset_id_type asset, share_type delta )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    if( delta.value == 0 )
       return;
@@ -541,7 +541,7 @@ void stealth_shadow_add( database& db, asset_id_type asset, share_type delta )
 /// metadata-bearing balances per asset (decoy candidates for the floor).
 void stealth_pool_count_add( database& db, asset_id_type asset, int32_t delta )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    if( delta == 0 )
       return;
@@ -570,7 +570,7 @@ void stealth_pool_count_add( database& db, asset_id_type asset, int32_t delta )
 void stealth_deposit_histogram_add( database& db, asset_id_type asset,
                                     account_id_type depositor, uint32_t n )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return; // grandfathered pre-fork creates never count
    FC_ASSERT( n >= 1, "Deposit window needs a positive output count" );
    const auto& s = get_or_create_stealth_status( db );
@@ -629,7 +629,7 @@ uint64_t stealth_effective_depositor_count( const database& db, asset_id_type as
 void_result stealth_transfer_evaluator::do_evaluate( const stealth_transfer_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( stealth_passed( d ),
+   FC_ASSERT( d.is_stealth_active(),
                "Stealth transfers are not allowed until the stealth hardfork" );
    stealth_check_blind_gate( d );
    // F-01 (R9B): the count gate above reserves market space; this second
@@ -1007,7 +1007,7 @@ void stealth_transfer_evaluator::pay_fee()
 void_result freeze_blind_evaluator::do_evaluate( const freeze_blind_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( stealth_passed( d ),
+   FC_ASSERT( d.is_stealth_active(),
               "Freeze-blind votes are not allowed until the stealth hardfork" );
    // Only elected committee members may vote.
    const auto& cidx = d.get_index_type<committee_member_index>().indices().get<by_account>();
@@ -1069,7 +1069,7 @@ void_result freeze_blind_evaluator::do_apply( const freeze_blind_operation& o )
 void_result turnstile_reproof_evaluator::do_evaluate( const turnstile_reproof_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( stealth_passed( d ),
+   FC_ASSERT( d.is_stealth_active(),
               "Turnstile re-proofs are not allowed until the stealth hardfork" );
    stealth_check_blind_gate( d );
     // F-01 (R9B): one BP+ output plus the conservation kernel (same excess
@@ -1607,7 +1607,7 @@ share_type stealth_gap_to_asset( const database& db, asset_id_type fee_asset,
 bool stealth_parity_available( const database& db, asset_id_type fee_asset,
                                share_type gap_core )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return false;
    if( gap_core.value <= 0 )
       return false; // no discount granted: nothing to subsidize
@@ -1653,7 +1653,7 @@ void stealth_require_blind_fee( const database& db, share_type core_fee_paid,
                                 uint32_t n_blind_outputs, share_type parity_core,
                                 uint32_t subsidy_n )
 {
-   if( !stealth_passed( db ) || !fees_enforced )
+   if( !db.is_stealth_active() || !fees_enforced )
       return;
    share_type gap = stealth_parity_gap_core( db, n_blind_outputs, parity_core,
                                              subsidy_n );
@@ -1675,7 +1675,7 @@ void stealth_consume_parity_subsidy( database& db, bool fees_enforced,
                                      share_type core_fee_paid,
                                      uint32_t subsidy_n )
 {
-   if( !stealth_passed( db ) || !fees_enforced )
+   if( !db.is_stealth_active() || !fees_enforced )
       return;
    // Same (n_blind_outputs, subsidy_n) derivation as do_evaluate's require, so
    // the debit can never exceed what the require admitted (mirror exactly;
@@ -1724,7 +1724,7 @@ void stealth_consume_parity_subsidy( database& db, bool fees_enforced,
 share_type stealth_parity_route_fee( database& db, asset_id_type recv_asset,
                                      share_type& inout_increment )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return share_type( 0 );
    if( inout_increment.value <= 0 )
       return share_type( 0 );
@@ -1782,7 +1782,7 @@ bool stealth_joint_fee_within_cap( uint32_t parity_share_bps,
 
 void stealth_window_count_add( database& db, uint32_t n )
 {
-   if( !stealth_passed( db ) || n == 0 )
+   if( !db.is_stealth_active() || n == 0 )
       return;
    const auto& s = get_or_create_stealth_status( db );
    uint32_t window = ( db.head_block_num() + 1 ) / GRAPHENE_STEALTH_SKEW_WINDOW_BLOCKS;
@@ -1797,7 +1797,7 @@ void stealth_window_count_add( database& db, uint32_t n )
 
 void stealth_parity_maintenance( database& db )
 {
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    stealth_maybe_record_activation( db );
    const auto& s = get_or_create_stealth_status( db );
@@ -1942,7 +1942,7 @@ void stealth_record_parity_review( database& db, uint8_t kind, account_id_type v
    FC_ASSERT( kind == GRAPHENE_STEALTH_REVIEW_PARITY ||
                kind == GRAPHENE_STEALTH_REVIEW_SET_REPORT,
                "Unknown parity review kind" );
-   if( !stealth_passed( db ) )
+   if( !db.is_stealth_active() )
       return;
    const auto& s = get_or_create_stealth_status( db );
    fc::time_point_sec now = db.head_block_time();
@@ -2008,7 +2008,7 @@ stealth_alarm_snapshot stealth_current_alarms( const database& db )
 void_result parity_review_evaluator::do_evaluate( const parity_review_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( stealth_passed( d ),
+   FC_ASSERT( d.is_stealth_active(),
               "Parity reviews are not allowed until the stealth hardfork" );
    // G4-02: kind gate in do_evaluate (mirrors do_apply below and the record
    // helper) so a bad kind fails fast at mempool/proposal-create instead of a
@@ -2050,7 +2050,7 @@ void_result parity_review_evaluator::do_apply( const parity_review_operation& o 
 void_result stealth_explicit_spend_evaluator::do_evaluate( const stealth_explicit_spend_operation& o )
 { try {
    const database& d = db();
-   FC_ASSERT( stealth_passed( d ),
+   FC_ASSERT( d.is_stealth_active(),
               "Explicit stealth spends are not allowed until the stealth hardfork" );
    stealth_check_blind_gate( d );
    // One kernel-class verification per input's recovery proof (163B, two
@@ -2327,7 +2327,7 @@ void_result stealth_pool_exchange_evaluator::do_evaluate( const stealth_pool_exc
 { try {
    const database& d = db();
    // (1) Fork gate.
-   FC_ASSERT( stealth_passed( d ),
+   FC_ASSERT( d.is_stealth_active(),
               "Stealth pool swaps are not allowed until the stealth hardfork" );
    // (2) Blind gate (count).
    stealth_check_blind_gate( d );
