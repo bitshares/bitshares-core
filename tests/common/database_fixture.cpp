@@ -2407,6 +2407,24 @@ void database_fixture_base::activate_stealth()
       p.parameters.extensions.value.pq_serialization_active = true;
    });
 
+   // Set fee entries for the five active stealth ops (112-116) so activation
+   // is priceable. The committee evaluator requires all five before promoting.
+   // Note: pq_governance_fixture removes stealth fee entries at genesis
+   // (test timestamp 2020 < HARDFORK_ORACLE_TIME 2030); we re-insert them here.
+   db.modify( db.get_global_properties(), []( global_property_object& p ) {
+      auto& params = p.parameters.get_mutable_fees();
+      if( !params.template exists<stealth_transfer_operation>() )
+         params.parameters.insert( stealth_transfer_operation::fee_params_t{} );
+      if( !params.template exists<freeze_blind_operation>() )
+         params.parameters.insert( freeze_blind_operation::fee_params_t{} );
+      if( !params.template exists<turnstile_reproof_operation>() )
+         params.parameters.insert( turnstile_reproof_operation::fee_params_t{} );
+      if( !params.template exists<parity_review_operation>() )
+         params.parameters.insert( parity_review_operation::fee_params_t{} );
+      if( !params.template exists<stealth_explicit_spend_operation>() )
+         params.parameters.insert( stealth_explicit_spend_operation::fee_params_t{} );
+   } );
+
    // Enable stealth_active latch (one-way, prerequisite: pq_serialization_active)
    db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
       p.parameters.extensions.value.stealth_active = true;
