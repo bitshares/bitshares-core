@@ -597,6 +597,7 @@ void database::init_genesis(const genesis_state_type& genesis_state)
       // All fields default-constructed: blind_halted=false, counters zero,
       // activation times zero (pre-activation), empty vote/shadow maps.
    } );
+   FC_ASSERT( get_index<stealth_status_object>().get_next_id() == stealth_status_id_type( 1 ) );
 
    //debug_dump(); // for debug
 
