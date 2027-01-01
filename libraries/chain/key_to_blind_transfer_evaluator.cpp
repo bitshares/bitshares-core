@@ -45,10 +45,26 @@ void_result key_to_blind_transfer_evaluator::do_evaluate(const key_to_blind_tran
    FC_ASSERT( d.get_global_properties().parameters.get_pq_key_addressing_active(),
               "pq_key_addressing_active latch must be set for key_to_blind_transfer" );
 
-   // Validate amounts
-   FC_ASSERT( !op.outputs.empty(), "key_to_blind_transfer must have at least one output" );
-   FC_ASSERT( op.amount.amount > 0, "key_to_blind_transfer amount must be positive" );
-   FC_ASSERT( op.fee.amount >= 0, "key_to_blind_transfer fee must be non-negative" );
+   // BSIP-141 gate: no new blind value enters lane C except through the ladder
+   FC_ASSERT( d.get_global_properties().parameters.get_pq_serialization_active(),
+              "pq_serialization_active must be set for key_to_blind_transfer" );
+   FC_ASSERT( !d.is_stealth_active(),
+              "key_to_blind_transfer is disabled while stealth_active is set" );
+   stealth_check_blind_gate( d );
+   stealth_check_asset_gate( d, op.amount.asset_id );
+
+   // V1 sunset
+   if( d.head_block_time() >= stealth_v1_sunset_time( d ) )
+      FC_ASSERT( false, "key_to_blind_transfer is frozen past V1 sunset" );
+
+   // Pool depth floor
+   FC_ASSERT( stealth_pool_depth( d, op.amount.asset_id ) >= GRAPHENE_STEALTH_BLIND_POOL_FLOOR,
+              "Blind pool below floor: key_to_blind_transfer halted" );
+
+   // F-01 verification-work budget: per-output range proof + conservation kernel
+   uint32_t work = GRAPHENE_STEALTH_WORK_US_PER_KERNEL;           // conservation kernel
+   work += (uint32_t)op.outputs.size() * GRAPHENE_STEALTH_WORK_US_PER_RANGE_PROOF; // per-output BP+
+   stealth_check_blind_work_gate( d, work );
 
    // Validate sender key hash
    FC_ASSERT( !op.from.is_null(), "key_to_blind_transfer from key hash must not be null" );

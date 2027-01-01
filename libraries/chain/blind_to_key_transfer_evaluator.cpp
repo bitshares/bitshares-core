@@ -46,11 +46,21 @@ void_result blind_to_key_transfer_evaluator::do_evaluate(const blind_to_key_tran
    FC_ASSERT( d.get_global_properties().parameters.get_pq_key_addressing_active(),
               "pq_key_addressing_active latch must be set for blind_to_key_transfer" );
 
-   // Stealth gate: no new blind value enters lane C except through the ladder
-   FC_ASSERT( d.is_stealth_active(),
-              "blind_to_key_transfer requires stealth_active (BSIP-141 gate)" );
+   // BSIP-141 gate: no new blind value enters lane C except through the ladder
+   FC_ASSERT( d.get_global_properties().parameters.get_pq_serialization_active(),
+              "pq_serialization_active must be set for blind_to_key_transfer" );
+   FC_ASSERT( !d.is_stealth_active(),
+              "blind_to_key_transfer is disabled while stealth_active is set" );
    stealth_check_blind_gate( d );
    stealth_check_asset_gate( d, op.fee.asset_id );
+
+   // V1 sunset
+   if( d.head_block_time() >= stealth_v1_sunset_time( d ) )
+      FC_ASSERT( false, "blind_to_key_transfer is frozen past V1 sunset" );
+
+   // Pool depth floor
+   FC_ASSERT( stealth_pool_depth( d, op.fee.asset_id ) >= GRAPHENE_STEALTH_BLIND_POOL_FLOOR,
+              "Blind pool below floor: blind_to_key_transfer halted" );
 
    // Validate amounts
    FC_ASSERT( !op.inputs.empty(), "blind_to_key_transfer must have at least one input" );
