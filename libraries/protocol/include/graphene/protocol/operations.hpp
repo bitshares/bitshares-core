@@ -54,6 +54,7 @@
 #include <graphene/protocol/witness.hpp>
 #include <graphene/protocol/worker.hpp>
 #include <graphene/protocol/key_transfer.hpp>
+#include <graphene/protocol/key_sidechain.hpp>
 #include <graphene/protocol/anchor_ops.hpp>
 
 namespace graphene { namespace protocol {
@@ -189,7 +190,11 @@ namespace graphene { namespace protocol {
             /* 122 */ accs_cancel_offer_operation,      // Track-B (stealth 114, +8), fail-closed
             /* 123 */ accs_match_offer_operation,       // Track-B (stealth 115, +8), fail-closed
             /* 124 */ accs_fulfill_operation,           // Track-B (stealth 116, +8), fail-closed
-            /* 125 */ accs_claim_griefing_operation     // Track-B (stealth 117, +8), fail-closed
+            /* 125 */ accs_claim_griefing_operation,      // Track-B (stealth 117, +8), fail-closed
+            /* 126 */ key_to_key_transfer_operation,      // PQ key → PQ key (BSIP-158)
+            /* 127 */ key_to_blind_transfer_operation,    // PQ key → stealth blind (BSIP-158)
+            /* 128 */ blind_to_key_transfer_operation,    // stealth blind → PQ key (BSIP-158)
+            /* 129 */ key_to_account_transfer_operation   // PQ key → named account (BSIP-158)
          >;
 
    /**

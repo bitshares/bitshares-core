@@ -216,6 +216,71 @@ class fee_helper<key_account_create_operation> {
       return itr->get<key_account_create_operation::fee_params_t>();
    }
 };
+// BSIP-158 PQ key sidepath fee helpers (ops 126-129)
+template<>
+class fee_helper<key_to_key_transfer_operation> {
+  public:
+   const key_to_key_transfer_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_to_key_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<key_to_key_transfer_operation::fee_params_t>();
+   }
+   typename key_to_key_transfer_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_to_key_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<key_to_key_transfer_operation::fee_params_t>();
+   }
+};
+template<>
+class fee_helper<key_to_blind_transfer_operation> {
+  public:
+   const key_to_blind_transfer_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_to_blind_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<key_to_blind_transfer_operation::fee_params_t>();
+   }
+   typename key_to_blind_transfer_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_to_blind_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<key_to_blind_transfer_operation::fee_params_t>();
+   }
+};
+template<>
+class fee_helper<blind_to_key_transfer_operation> {
+  public:
+   const blind_to_key_transfer_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( blind_to_key_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<blind_to_key_transfer_operation::fee_params_t>();
+   }
+   typename blind_to_key_transfer_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( blind_to_key_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<blind_to_key_transfer_operation::fee_params_t>();
+   }
+};
+template<>
+class fee_helper<key_to_account_transfer_operation> {
+  public:
+   const key_to_account_transfer_operation::fee_params_t& cget(const fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_to_account_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->template get<key_to_account_transfer_operation::fee_params_t>();
+   }
+   typename key_to_account_transfer_operation::fee_params_t& get(fee_parameters::flat_set_type& parameters)const
+   {
+      auto itr = parameters.find( key_to_account_transfer_operation::fee_params_t() );
+      FC_ASSERT( itr != parameters.end() );
+      return itr->get<key_to_account_transfer_operation::fee_params_t>();
+   }
+};
    /**
     *  @brief contains all of the parameters necessary to calculate the fee for any operation
     */

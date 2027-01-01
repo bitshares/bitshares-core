@@ -49,7 +49,9 @@ set( SOURCES account.cpp
                     withdraw_permission.cpp
                     worker.cpp
                     htlc.cpp
-                     src/key_transfer.cpp)
+                     htlc.cpp
+                     src/key_transfer.cpp
+                     src/key_sidechain.cpp)
 
 list(APPEND CUSTOM_AUTHS_FILES
      custom_authorities/create_predicate_fwd_1.cpp

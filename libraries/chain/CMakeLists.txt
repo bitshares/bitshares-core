@@ -55,6 +55,10 @@ add_library( graphene_chain
              key_transfer_evaluator.cpp
              key_claim_evaluator.cpp
              key_account_create_evaluator.cpp
+             key_to_key_transfer_evaluator.cpp
+             key_to_blind_transfer_evaluator.cpp
+             blind_to_key_transfer_evaluator.cpp
+             key_to_account_transfer_evaluator.cpp
              account_evaluator.cpp
              assert_evaluator.cpp
              witness_evaluator.cpp
