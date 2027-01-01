@@ -1254,6 +1254,27 @@ void_result turnstile_reproof_evaluator::do_apply( const turnstile_reproof_opera
    // semantics (a griefed balance had already left at ring-spend time) and
    // is wrong under live semantics (it never left — same drift, inverted).
    db().remove( *itr );
+    // Write nullifiers for both version-domain key images from the recovery
+    // proof. key_image_v1 is always the V1-domain image, key_image_v2 is always
+    // the V2-domain image (the recovery proof binds I1/I2 to absolute domain
+    // bases). Tag each nullifier with its OWN version, matching the
+    // stealth_explicit_spend and blind_to_key_transfer pattern.
+    const auto& ext = o.extensions.begin()->get<protocol::turnstile_recovery_v2_extension>();
+    {
+       const std::vector<char> i1( ext.key_image_v1.begin(), ext.key_image_v1.end() );
+       const std::vector<char> i2( ext.key_image_v2.begin(), ext.key_image_v2.end() );
+       db().create<stealth_nullifier_object>( [&]( stealth_nullifier_object& n ) {
+          n.key_image = nullifier_key( i1 );
+          n.proof_version = GRAPHENE_STEALTH_PROOF_V1;
+          n.created = db().head_block_time();
+       } );
+       db().create<stealth_nullifier_object>( [&]( stealth_nullifier_object& n ) {
+          n.key_image = nullifier_key( i2 );
+          n.proof_version = GRAPHENE_STEALTH_PROOF_V2;
+          n.created = db().head_block_time();
+       } );
+    }
+
    db().create<blinded_balance_object>( [&]( blinded_balance_object& b ) {
       b.asset_id = o.asset_id;
       b.owner = o.new_output.owner;
