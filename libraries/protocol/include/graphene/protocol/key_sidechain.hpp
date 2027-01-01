@@ -65,6 +65,7 @@ struct blind_to_key_transfer_operation : public base_operation
    pq_public_key_type             to_key;
    pq_key_hash_type               to;
    share_type                     amount;
+   blind_factor_type              excess; ///< sum(in blinds) - (amount+fee) mod n, for conservation kernel
    uint64_t                       to_nonce;
    account_id_type fee_payer() const { return GRAPHENE_TEMP_ACCOUNT; }
    void validate() const;
@@ -109,7 +110,7 @@ FC_REFLECT( graphene::protocol::key_to_key_transfer_operation,
 FC_REFLECT( graphene::protocol::key_to_blind_transfer_operation,
             (fee)(from)(from_key)(amount)(blinding_factor)(outputs)(from_nonce)(signature) )
 FC_REFLECT( graphene::protocol::blind_to_key_transfer_operation,
-            (fee)(inputs)(to_key)(to)(amount)(to_nonce) )
+            (fee)(inputs)(to_key)(to)(amount)(excess)(to_nonce) )
 FC_REFLECT( graphene::protocol::key_to_account_transfer_operation,
             (fee)(from)(from_key)(to)(amount)(from_nonce)(signature) )
 
