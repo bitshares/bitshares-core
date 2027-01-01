@@ -79,7 +79,11 @@ struct hardfork_visitor {
                                       protocol::recovery_commitment_operation,
                                       protocol::key_transfer_operation,
                                       protocol::key_claim_operation,
-                                      protocol::key_account_create_operation >;
+                                      protocol::key_account_create_operation,
+                                      protocol::key_to_key_transfer_operation,
+                                      protocol::key_to_blind_transfer_operation,
+                                      protocol::blind_to_key_transfer_operation,
+                                      protocol::key_to_account_transfer_operation >;
 
    // Track-B (stealth) operation type lists — fail-closed unless hardfork-gated
    using oracle_ops = fc::typelist::list< protocol::oracle_create_operation,

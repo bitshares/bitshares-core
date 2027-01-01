@@ -87,6 +87,10 @@
 #include <graphene/chain/key_transfer_evaluator.hpp>
 #include <graphene/chain/key_claim_evaluator.hpp>
 #include <graphene/chain/key_account_create_evaluator.hpp>
+#include <graphene/chain/key_to_key_transfer_evaluator.hpp>
+#include <graphene/chain/key_to_blind_transfer_evaluator.hpp>
+#include <graphene/chain/blind_to_key_transfer_evaluator.hpp>
+#include <graphene/chain/key_to_account_transfer_evaluator.hpp>
 #include <graphene/chain/htlc_evaluator.hpp>
 #include <graphene/chain/custom_authority_evaluator.hpp>
 #include <graphene/chain/stealth_evaluator.hpp>
@@ -151,6 +155,10 @@ void database::initialize_evaluators()
    register_evaluator<key_transfer_evaluator>();
    register_evaluator<key_claim_evaluator>();
    register_evaluator<key_account_create_evaluator>();
+   register_evaluator<key_to_key_transfer_evaluator>();
+   register_evaluator<key_to_blind_transfer_evaluator>();
+   register_evaluator<blind_to_key_transfer_evaluator>();
+   register_evaluator<key_to_account_transfer_evaluator>();
    register_evaluator<custom_authority_create_evaluator>();
    register_evaluator<custom_authority_update_evaluator>();
    register_evaluator<custom_authority_delete_evaluator>();

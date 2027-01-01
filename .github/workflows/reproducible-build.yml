@@ -41,9 +41,9 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Validate all CBOMs against CycloneDX 1.6 schema
+      - name: Validate CBOM against CycloneDX 1.6 schema
         run: |
-          python3 tooling/validate_cbom.py repos/*/cyclonedx.json
+          python3 tooling/validate_cbom.py cyclonedx.json
   build-1:
     name: Build Reproducible (Runner 1)
     runs-on: ubuntu-24.04

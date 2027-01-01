@@ -293,21 +293,31 @@ struct sign_state
                   auto hyb_full = pq_signature_store::hybrid_leg_digest(
                      _chain_id, _full_tx_digest, hyb.classical_signature(),
                      k.first.key_id() );
-                  fc::sha256 hyb_leg_digest;
-                  memcpy( hyb_leg_digest.data(), hyb_full.data(), 32 );
+                  // Use full 48-byte SHA-384 hybrid leg digest (matches Python, JS, and test fixture).
+                  // DA-11 fix: was truncating to 32 bytes, breaking cross-repo hybrid interop.
                   std::vector<char> hyb_leg_msg(
-                     hyb_leg_digest.data(), hyb_leg_digest.data() + 32 );
+                     hyb_full.data(), hyb_full.data() + hyb_full.size() );
 
-                  if( fc::dual_verification_required() && fc::dual_verification_available() )
+                  if( fc::dual_verification_required() )
                   {
-                     // Hybrid PQ leg is ML-DSA-87; verify with two backends.
-                     // Extract the ML-DSA-87 leg from the hybrid envelope first.
-                     fc::mldsa87_public_key pk( k.first.data() );
-                     fc::verify_result vr = fc::pq_dual_verify( pk, hyb_leg_msg, hyb.mldsa87_signature() );
-                     pq_verified = vr.verified();
+                     if( !fc::dual_verification_available() )
+                     {
+                        // PQ-DV-02 fix: Dual verification required but second backend unavailable.
+                        // Fail closed - reject hybrid signature rather than falling back to single verification.
+                        pq_verified = false;
+                     }
+                     else
+                     {
+                        // Hybrid PQ leg is ML-DSA-87; verify with two backends.
+                        // Extract the ML-DSA-87 leg from the hybrid envelope first.
+                        fc::mldsa87_public_key pk( k.first.data() );
+                        fc::verify_result vr = fc::pq_dual_verify( pk, hyb_leg_msg, hyb.mldsa87_signature() );
+                        pq_verified = vr.verified();
+                     }
                   }
                   else
                   {
+                     // Dual verification not required - use single verification
                      pq_verified = fc::pq_codec_registry::verify_leg( tag,
                         k.first.data(), hyb_leg_msg, sig );
                   }

@@ -56,6 +56,7 @@ namespace graphene { namespace chain {
          pq_key_hash_type   owner_hash;   // the PQ key hash this balance belongs to
          asset              balance;      // amount + asset_id
          time_point_sec     last_update;  // last credit/claim touch
+         uint64_t           kdf_nonce = 0;// replay-protection nonce, incremented on every debit
 
          asset_id_type asset_type() const { return balance.asset_id; }
    };
@@ -80,5 +81,5 @@ namespace graphene { namespace chain {
 
 MAP_OBJECT_ID_TO_TYPE(graphene::chain::key_balance_object)
 
-FC_REFLECT( graphene::chain::key_balance_object, (owner_hash)(balance)(last_update) )
+FC_REFLECT( graphene::chain::key_balance_object, (owner_hash)(balance)(last_update)(kdf_nonce) )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::chain::key_balance_object )

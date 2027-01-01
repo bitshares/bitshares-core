@@ -3349,13 +3349,12 @@ vector< fc::variant > database_api_impl::get_required_fees( const vector<operati
    // determine its fee, see #435
    //
 
-   // AD-9-064 / API-03: Wrap fee computation in scoped_pq_format so PQ-gated
-   // fields (authorities with pq_key_auths, signed_transaction with
-   // pq_signatures) are serialized correctly when the chain is in PQ format.
-   // Without this, PQ operations would have their PQ fields silently dropped
-   // during fee calculation, producing wrong or incomplete fee quotes.
+   // FE-07 fix: Use next-block format for fee quotes per Spec §8.2.
+   // Fee calculation must use the format that will apply to the block
+   // including this transaction (head_block_num() + 1), not the current
+   // block's format. This matches block production in db_block.cpp:546/710.
    fc::raw::scoped_pq_format fmt(
-      _db.is_pq_serialization_active() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy );
+      _db.serialization_format_for_block( _db.head_block_num() + 1 ) );
 
    vector< fc::variant > result;
    result.reserve(ops.size());
