@@ -3,7 +3,6 @@ file(GLOB HEADERS "include/graphene/protocol/*.hpp")
 set( SOURCES account.cpp
                     assert.cpp
                     asset_ops.cpp
-                    accs_ops.cpp
                     block.cpp
                     confidential.cpp
                     chain_parameters.cpp
@@ -40,16 +39,9 @@ set( SOURCES account.cpp
                     small_ops.cpp
                     transaction.cpp
                     types.cpp
-                    vault_ops.cpp
-                    challenge_ops.cpp
-                    vault_lifecycle_ops.cpp
-                    h2_economics.cpp
-                    issuance_ops.cpp
-                    seasoning_ops.cpp
                     withdraw_permission.cpp
                     worker.cpp
                     htlc.cpp
-                     htlc.cpp
                      src/key_transfer.cpp
                      src/key_sidechain.cpp)
 

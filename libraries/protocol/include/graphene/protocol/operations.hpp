@@ -30,8 +30,6 @@
 #include <graphene/protocol/committee_member.hpp>
 #include <graphene/protocol/confidential.hpp>
 #include <graphene/protocol/credit_offer.hpp>
-#include <graphene/protocol/oracle.hpp>
-#include <graphene/protocol/accs_ops.hpp>
 #include <graphene/protocol/custom.hpp>
 #include <graphene/protocol/custom_authority.hpp>
 #include <graphene/protocol/fba.hpp>
@@ -43,12 +41,6 @@
 #include <graphene/protocol/stealth.hpp>
 #include <graphene/protocol/ticket.hpp>
 #include <graphene/protocol/transfer.hpp>
-#include <graphene/protocol/vault_ops.hpp>
-#include <graphene/protocol/challenge_ops.hpp>
-#include <graphene/protocol/vault_lifecycle_ops.hpp>
-#include <graphene/protocol/h2_economics.hpp>
-#include <graphene/protocol/issuance_ops.hpp>
-#include <graphene/protocol/seasoning_ops.hpp>
 #include <graphene/protocol/vesting.hpp>
 #include <graphene/protocol/withdraw_permission.hpp>
 #include <graphene/protocol/witness.hpp>
@@ -151,50 +143,15 @@ namespace graphene { namespace protocol {
             /* 83 */ key_account_create_operation,    // BTS-KA-1: purchase name attribute
             /* 84 */ attest_anchor_operation,
             /* 85 */ dispute_anchor_operation,        // PWND: anchor attestation / dispute
-            /* 86 */ oracle_create_operation,         // Track-B (stealth 78, +8), fail-closed
-            /* 87 */ oracle_update_operation,         // Track-B (stealth 79, +8), fail-closed
-            /* 88 */ oracle_delete_operation,         // Track-B (stealth 80, +8), fail-closed
-            /* 89 */ oracle_publish_operation,        // Track-B (stealth 81, +8), fail-closed
-            /* 90 */ reference_asset_create_operation, // Track-B (stealth 82, +8), fail-closed
-            /* 91 */ vault_register_operation,         // Track-B (stealth 83, +8), fail-closed
-            /* 92 */ vault_bond_lock_operation,        // Track-B (stealth 84, +8), fail-closed
-            /* 93 */ oracle_bond_lock_operation,       // Track-B (stealth 85, +8), fail-closed
-            /* 94 */ oracle_bond_release_operation,    // Track-B (stealth 86, +8), fail-closed
-            /* 95 */ vault_challenge_operation,        // Track-B (stealth 87, +8), fail-closed
-            /* 96 */ oracle_dispute_operation,         // Track-B (stealth 88, +8), fail-closed
-            /* 97 */ oracle_dispute_escalate_operation, // Track-B (stealth 89, +8), fail-closed
-            /* 98 */ challenge_vote_operation,         // Track-B (stealth 90, +8), fail-closed
-            /* 99 */ vault_rotate_operation,           // Track-B (stealth 91, +8), fail-closed
-            /* 100 */ vault_bond_release_operation,    // Track-B (stealth 92, +8), fail-closed
-            /* 101 */ vault_resolve_operation,         // Track-B (stealth 93, +8), fail-closed
-            /* 102 */ pair_freeze_operation,           // Track-B (stealth 94, +8), fail-closed
-            /* 103 */ winddown_claim_operation,        // Track-B (stealth 95, +8), fail-closed
-            /* 104 */ oracle_fallback_set_operation,   // Track-B (stealth 96, +8), fail-closed
-            /* 105 */ oracle_unfreeze_operation,       // Track-B (stealth 97, +8), fail-closed
-            /* 106 */ seasoning_verify_operation,      // Track-B (stealth 98, +8), fail-closed
-            /* 107 */ hybrid_mint_operation,           // Track-B (stealth 99, +8), fail-closed
-            /* 108 */ hybrid_redeem_operation,         // Track-B (stealth 100, +8), fail-closed
-            /* 109 */ offset_deposit_operation,        // Track-B (stealth 101, +8), fail-closed
-            /* 110 */ offset_claim_operation,          // Track-B (stealth 102, +8), fail-closed
-            /* 111 */ issuance_exit_request_operation, // Track-B (stealth 103, +8), fail-closed
-            /* 112 */ stealth_transfer_operation,      // Stealth active (stealth 104, +8), BSIP-2, hardfork-gated
-            /* 113 */ freeze_blind_operation,          // Stealth active (stealth 105, +8), BSIP-2, hardfork-gated
-            /* 114 */ turnstile_reproof_operation,     // Stealth active (stealth 106, +8), BSIP-2, hardfork-gated
-            /* 115 */ parity_review_operation,         // Stealth active (stealth 107, +8), BSIP-2 §2, hardfork-gated
-            /* 116 */ stealth_explicit_spend_operation, // Stealth active (stealth 108, +8), hardfork-gated
-            /* 117 */ stealth_pool_exchange_operation, // RESERVED: swap, fail-closed, no evaluator (stealth 109, +8)
-            /* 118 */ oracle_foreign_publish_operation, // Track-B (stealth 110, +8), fail-closed
-            /* 119 */ accs_declare_gateway_operation,   // Track-B (stealth 111, +8), fail-closed
-            /* 120 */ accs_deactivate_gateway_operation, // Track-B (stealth 112, +8), fail-closed
-            /* 121 */ accs_create_offer_operation,      // Track-B (stealth 113, +8), fail-closed
-            /* 122 */ accs_cancel_offer_operation,      // Track-B (stealth 114, +8), fail-closed
-            /* 123 */ accs_match_offer_operation,       // Track-B (stealth 115, +8), fail-closed
-            /* 124 */ accs_fulfill_operation,           // Track-B (stealth 116, +8), fail-closed
-            /* 125 */ accs_claim_griefing_operation,      // Track-B (stealth 117, +8), fail-closed
-            /* 126 */ key_to_key_transfer_operation,      // PQ key → PQ key (BSIP-158)
-            /* 127 */ key_to_blind_transfer_operation,    // PQ key → stealth blind (BSIP-158)
-            /* 128 */ blind_to_key_transfer_operation,    // stealth blind → PQ key (BSIP-158)
-            /* 129 */ key_to_account_transfer_operation   // PQ key → named account (BSIP-158)
+            /* 86 */ stealth_transfer_operation,      // Stealth active, BSIP-2, hardfork-gated
+            /* 87 */ freeze_blind_operation,          // Stealth active, BSIP-2, hardfork-gated
+            /* 88 */ turnstile_reproof_operation,     // Stealth active, BSIP-2, hardfork-gated
+            /* 89 */ parity_review_operation,         // Stealth active, BSIP-2 §2, hardfork-gated
+            /* 90 */ stealth_explicit_spend_operation, // Stealth active, hardfork-gated
+            /* 91 */ key_to_key_transfer_operation,      // BSIP-158 PQ key → PQ key
+            /* 92 */ key_to_blind_transfer_operation,    // BSIP-158 PQ key → stealth blind
+            /* 93 */ blind_to_key_transfer_operation,    // BSIP-158 stealth blind → PQ key
+            /* 94 */ key_to_account_transfer_operation   // BSIP-158 PQ key → named account
          >;
 
    /**

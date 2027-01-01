@@ -47,10 +47,6 @@ add_library( graphene_chain
              liquidity_pool_evaluator.cpp
              samet_fund_evaluator.cpp
              credit_offer_evaluator.cpp
-             oracle_evaluator.cpp
-             oracle_object.cpp
-             reference_asset_object.cpp
-             h2_activation.cpp
              balance_evaluator.cpp
              key_transfer_evaluator.cpp
              key_claim_evaluator.cpp
@@ -98,7 +94,9 @@ add_library( graphene_chain
              asset_object.cpp
              fba_object.cpp
              market_object.cpp
+             oracle_object.cpp
              proposal_object.cpp
+             reference_asset_object.cpp
              vesting_balance_object.cpp
              ticket_object.cpp
              small_objects.cpp

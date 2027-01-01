@@ -129,7 +129,6 @@ public:
    std::string operator()(const graphene::protocol::stealth_transfer_operation& op)const;
    std::string operator()(const graphene::protocol::turnstile_reproof_operation& op)const;
    std::string operator()(const graphene::protocol::stealth_explicit_spend_operation& op)const;
-   std::string operator()(const graphene::protocol::stealth_pool_exchange_operation& op)const;
 
 protected:
    std::string print_memo( const fc::optional<graphene::protocol::memo_data>& memo)const;

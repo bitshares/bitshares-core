@@ -407,20 +407,6 @@ std::string operation_printer::operator()(const stealth_explicit_spend_operation
    return "";
 }
 
-std::string operation_printer::operator()(const stealth_pool_exchange_operation& op) const
-{
-   out << "Stealth pool swap " << op.amount_to_sell.amount.value
-       << " " << std::string( static_cast<object_id_type>( op.amount_to_sell.asset_id ) )
-       << " for at least " << op.min_to_receive.amount.value
-       << " " << std::string( static_cast<object_id_type>( op.min_to_receive.asset_id ) )
-       << " via " << std::string( static_cast<object_id_type>( op.pool ) )
-       << " (ring " << op.input.ring.size()
-       << ", V" << (unsigned)op.proof_version << ")"
-       << "   (Fee: " << op.fee.amount.value
-       << " " << std::string( static_cast<object_id_type>( op.fee.asset_id ) ) << ")";
-   print_result();
-   return "";
-}
 
 std::string operation_printer::operator()(const htlc_create_operation& op) const
 {

@@ -3557,12 +3557,6 @@ void rp3_collect_recognition( const operation& op,
                push( *o.outputs[i].recognition, o.outputs[i].commitment, i );
          break;
       }
-      case operation::tag<stealth_pool_exchange_operation>::value: {
-         const auto& o = op.get<stealth_pool_exchange_operation>();
-         if( o.output.recognition.valid() )
-            push( *o.output.recognition, o.output.commitment, 0 );
-         break;
-      }
       default: break;
    }
 }
@@ -3597,14 +3591,6 @@ void rp3_collect_nullifiers( const operation& op,
             push( std::vector<char>( in.key_image_v2.begin(), in.key_image_v2.end() ),
                   block_num, trx_in_block );
          }
-         break;
-      }
-      case operation::tag<stealth_pool_exchange_operation>::value: {
-         const auto& o = op.get<stealth_pool_exchange_operation>();
-         push( std::vector<char>( o.input.key_image.begin(), o.input.key_image.end() ),
-               block_num, trx_in_block );
-         push( std::vector<char>( o.input.alt_key_image.begin(), o.input.alt_key_image.end() ),
-               block_num, trx_in_block );
          break;
       }
       // op106 turnstile records NO nullifiers (consumes via blinded_balance_index);

@@ -202,106 +202,6 @@ void oracle_options::validate()const
               "max_deviation_ppm is out of range" );
 }
 
-void reference_asset_create_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( is_valid_reference_asset_symbol( symbol ),
-              "Reference asset symbol '${s}' is not valid: ${min}-${max} characters, uppercase "
-              "letters, digits, '.' and '-', with no leading, trailing or repeated separator",
-              ("s", symbol)("min", GRAPHENE_REFERENCE_ASSET_MIN_SYMBOL_LENGTH)
-              ("max", GRAPHENE_REFERENCE_ASSET_MAX_SYMBOL_LENGTH) );
-   FC_ASSERT( precision <= GRAPHENE_REFERENCE_ASSET_MAX_PRECISION,
-              "Reference asset precision should not exceed ${m}",
-              ("m", GRAPHENE_REFERENCE_ASSET_MAX_PRECISION) );
-   // The core asset maps 1:1 to "BTS" by protocol rule, and the core asset's precision is
-   // GRAPHENE_REFERENCE_ASSET_BTS_PRECISION: any other precision here would silently
-   // mis-scale every core-quoted conversion, so creation is refused outright.
-   if( symbol == "BTS" )
-      FC_ASSERT( precision == GRAPHENE_REFERENCE_ASSET_BTS_PRECISION,
-                 "The BTS reference asset must have precision ${p}, matching the core asset",
-                 ("p", GRAPHENE_REFERENCE_ASSET_BTS_PRECISION) );
-   FC_ASSERT( description.size() <= GRAPHENE_REFERENCE_ASSET_MAX_DESCRIPTION_LENGTH,
-              "Description should not exceed ${m} characters",
-              ("m", GRAPHENE_REFERENCE_ASSET_MAX_DESCRIPTION_LENGTH) );
-}
-
-share_type reference_asset_create_operation::calculate_fee( const fee_params_t& schedule )const
-{
-   share_type core_fee_required = schedule.fee;
-   core_fee_required += calculate_data_fee( fc::raw::pack_size(*this), schedule.price_per_kbyte );
-   return core_fee_required;
-}
-
-void oracle_create_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( is_valid_oracle_name( name ),
-              "Oracle name '${n}' is not valid: ${min}-${max} characters, uppercase letters, "
-              "digits, '.' and '-', with no leading, trailing or repeated separator",
-              ("n", name)("min", GRAPHENE_ORACLE_MIN_NAME_LENGTH)
-              ("max", GRAPHENE_ORACLE_MAX_NAME_LENGTH) );
-   FC_ASSERT( description.size() <= GRAPHENE_ORACLE_MAX_DESCRIPTION_LENGTH,
-              "Description should not exceed ${m} characters",
-              ("m", GRAPHENE_ORACLE_MAX_DESCRIPTION_LENGTH) );
-   FC_ASSERT( base != quote,
-              "Base and quote reference asset should be different" );
-   FC_ASSERT( !series.empty(), "An oracle should declare at least one series" );
-   FC_ASSERT( series.size() <= size_t( GRAPHENE_ORACLE_MAX_SERIES ),
-              "An oracle may declare at most ${m} series", ("m", GRAPHENE_ORACLE_MAX_SERIES) );
-   for( const auto& s : series )
-      s.validate();
-   options.validate();
-}
-
-share_type oracle_create_operation::calculate_fee( const fee_params_t& schedule )const
-{
-   share_type core_fee_required = schedule.fee;
-   core_fee_required += calculate_data_fee( fc::raw::pack_size(*this), schedule.price_per_kbyte );
-   return core_fee_required;
-}
-
-void oracle_update_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( new_description.valid() || new_options.valid(),
-              "Should change something" );
-   if( new_description.valid() )
-      FC_ASSERT( new_description->size() <= GRAPHENE_ORACLE_MAX_DESCRIPTION_LENGTH,
-                 "Description should not exceed ${m} characters",
-                 ("m", GRAPHENE_ORACLE_MAX_DESCRIPTION_LENGTH) );
-   if( new_options.valid() )
-      new_options->validate();
-}
-
-share_type oracle_update_operation::calculate_fee( const fee_params_t& schedule )const
-{
-   share_type core_fee_required = schedule.fee;
-   core_fee_required += calculate_data_fee( fc::raw::pack_size(*this), schedule.price_per_kbyte );
-   return core_fee_required;
-}
-
-void oracle_delete_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-}
-
-void oracle_unfreeze_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-}
-
-void oracle_publish_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( !values.empty(), "Published values should not be empty" );
-   FC_ASSERT( values.size() <= size_t( GRAPHENE_ORACLE_MAX_SERIES ),
-              "Published values exceed the maximum series count" );
-   // Whether the count matches the oracle's declared series is chain state, so it is
-   // checked in the evaluator; here each carried value must stand on its own.
-   for( const auto& v : values )
-      v.validate();
-}
-
 price convert_oracle_value_to_price(
    const oracle_value& v,
    const reference_mapping& debt_mapping, asset_id_type debt_asset,
@@ -372,19 +272,6 @@ price convert_oracle_value_to_price(
                  asset( out_den.convert_to<int64_t>(), backing_asset ) );
 }
 
-void oracle_foreign_publish_operation::validate()const
-{
-   FC_ASSERT( fee.amount >= 0, "Fee should not be negative" );
-   FC_ASSERT( value.amount > 0,
-              "A published foreign transaction record must carry a positive amount" );
-   bool nonzero = false;
-   for( const uint8_t b : value.tx_id.hash )
-      if( b != 0 )
-         nonzero = true;
-   FC_ASSERT( nonzero, "A published foreign transaction record must carry a transaction id" );
-   value.validate();
-}
-
 } } // graphene::protocol
 
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_series )
@@ -394,18 +281,5 @@ GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_producer_r
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::price_oracle )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::reference_mapping )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_options )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::reference_asset_create_operation::fee_params_t )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_create_operation::fee_params_t )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_update_operation::fee_params_t )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_delete_operation::fee_params_t )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_publish_operation::fee_params_t )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::reference_asset_create_operation )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_create_operation )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_update_operation )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_unfreeze_operation::fee_params_t )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_unfreeze_operation )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_delete_operation )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_publish_operation )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::foreign_tx_id )
 GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::foreign_tx_value )
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::oracle_foreign_publish_operation )

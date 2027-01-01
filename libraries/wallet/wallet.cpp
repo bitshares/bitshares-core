@@ -991,49 +991,6 @@ signed_transaction wallet_api::update_bitasset( const string& symbol,
    return my->update_bitasset(symbol, new_options, broadcast);
 }
 
-oracle_object wallet_api::get_oracle( const string& name_or_id )const
-{
-   return my->get_oracle( name_or_id );
-}
-
-signed_transaction wallet_api::create_reference_asset( const string& creator, const string& symbol,
-                                                       uint8_t precision, const string& description,
-                                                       bool broadcast )
-{
-   return my->create_reference_asset( creator, symbol, precision, description, broadcast );
-}
-
-signed_transaction wallet_api::create_oracle( const string& owner, const string& name,
-                                              const string& description, const string& base_symbol,
-                                              const string& quote_symbol,
-                                              const vector<oracle_series>& series,
-                                              const oracle_options& options, bool broadcast )
-{
-   return my->create_oracle( owner, name, description, base_symbol, quote_symbol, series,
-                             options, broadcast );
-}
-
-signed_transaction wallet_api::update_oracle( const string& owner, const string& name_or_id,
-                                              const fc::optional<string>& new_description,
-                                              const fc::optional<oracle_options>& new_options,
-                                              bool broadcast )
-{
-   return my->update_oracle( owner, name_or_id, new_description, new_options, broadcast );
-}
-
-signed_transaction wallet_api::delete_oracle( const string& owner, const string& name_or_id,
-                                              bool broadcast )
-{
-   return my->delete_oracle( owner, name_or_id, broadcast );
-}
-
-signed_transaction wallet_api::publish_oracle_value( const string& producer,
-                                                     const string& name_or_id,
-                                                     const vector<oracle_value>& values,
-                                                     bool broadcast )
-{
-   return my->publish_oracle_value( producer, name_or_id, values, broadcast );
-}
 
 signed_transaction wallet_api::update_asset_feed_producers( const string& symbol,
                                                             const flat_set<string>& new_feed_producers,
@@ -3803,21 +3760,6 @@ signed_transaction wallet_api::transfer_default( const string& from,
     return transfer( from, to_key_or_account, amount, asset_symbol, memo, broadcast );
 } FC_CAPTURE_AND_RETHROW( (from)(to_key_or_account)(amount)(asset_symbol)(transparent_opt_out)(broadcast) ) }
 
-signed_transaction wallet_api::stealth_pool_swap(
-   const stealth_pool_exchange_operation& op, bool broadcast )const
-{ try {
-   // Fail-closed shape check BEFORE any timing defense: a malformed op
-   // throws here and never reaches the delay choke (nor the network).
-   op.validate();
-   signed_transaction tx;
-   tx.operations = { operation( op ) };
-   // Task-6 delay choke point (BSIP-2 §1), now covering op109: sleeps
-   // exactly when broadcast=true (a 0 delay setting is an explicit off).
-   maybe_delay_blind_broadcast( broadcast );
-   // Fee payer is TEMP (threshold-0): no signing key is required for the
-   // op itself; sign_transaction envelopes (+ broadcasts) the tx.
-   return sign_transaction( tx, broadcast );
-} FC_CAPTURE_AND_RETHROW( (op)(broadcast) ) }
 
 // custom operations
 signed_transaction wallet_api::account_store_map( const string& account, const string& catalog, bool is_to_remove,

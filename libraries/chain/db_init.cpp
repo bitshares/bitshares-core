@@ -41,9 +41,6 @@
 #include <graphene/chain/committee_member_object.hpp>
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
-#include <graphene/chain/oracle_object.hpp>
-#include <graphene/chain/accs_object.hpp>
-#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/fba_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/liquidity_pool_object.hpp>
@@ -71,7 +68,6 @@
 #include <graphene/chain/committee_member_evaluator.hpp>
 #include <graphene/chain/confidential_evaluator.hpp>
 #include <graphene/chain/credit_offer_evaluator.hpp>
-#include <graphene/chain/oracle_evaluator.hpp>
 #include <graphene/chain/custom_evaluator.hpp>
 #include <graphene/chain/liquidity_pool_evaluator.hpp>
 #include <graphene/chain/market_evaluator.hpp>
@@ -183,11 +179,6 @@ void database::initialize_evaluators()
    register_evaluator<credit_deal_update_evaluator>();
 register_evaluator<attest_anchor_evaluator>();
    register_evaluator<dispute_anchor_evaluator>();
-register_evaluator<oracle_create_evaluator>();
-   register_evaluator<oracle_update_evaluator>();
-   register_evaluator<oracle_delete_evaluator>();
-   register_evaluator<oracle_publish_evaluator>();
-   register_evaluator<reference_asset_create_evaluator>();
    register_evaluator<stealth_transfer_evaluator>();
    register_evaluator<freeze_blind_evaluator>();
    register_evaluator<turnstile_reproof_evaluator>();
@@ -225,8 +216,6 @@ add_index< primary_index<registry_index> >();
    add_index< primary_index<samet_fund_index> >();
    add_index< primary_index<credit_offer_index> >();
    add_index< primary_index<credit_deal_index> >();
-   add_index< primary_index<oracle_index> >();
-   add_index< primary_index<reference_asset_index> >();
    add_index< primary_index<stealth_nullifier_index> >();
    add_index< primary_index<stealth_status_index> >();
 

@@ -138,21 +138,6 @@ class stealth_explicit_spend_evaluator : public evaluator<stealth_explicit_spend
  * cut still vests to COMMITTEE; registrar/referrer rewards are forfeited
  * (no identifiable taker). No real user balance is ever touched (TEMP leg).
  */
-class stealth_pool_exchange_evaluator : public evaluator<stealth_pool_exchange_evaluator>
-{
-   public:
-      typedef stealth_pool_exchange_operation operation_type;
-
-      void_result do_evaluate( const stealth_pool_exchange_operation& o );
-      void_result do_apply( const stealth_pool_exchange_operation& o );
-
-      virtual void pay_fee() override;
-
-   private:
-      const liquidity_pool_object* _pool = nullptr;
-      pool_exchange_amounts _amounts;
-      int64_t _F = 0;
-};
 
 // ---------------------------------------------------------------------------
 // Introspection + maintenance hooks (used by evaluators AND the test suite)
