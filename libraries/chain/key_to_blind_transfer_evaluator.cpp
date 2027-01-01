@@ -94,11 +94,12 @@ void_result key_to_blind_transfer_evaluator::do_evaluate(const key_to_blind_tran
               ("h", from_itr->balance.amount)("n", op.amount.amount + op.fee.amount) );
 
    // Verify ML-DSA-87 signature over canonical message (ML-DSA hashes internally)
-   // Canonical message: "BTS-PQ-K2B/v1" || from || amount || blinding_factor || fee || from_nonce
+   // Canonical message: "BTS-PQ-K2B/v1" || from || amount || blinding_factor || fee.asset_id || fee.amount || from_nonce
    size_t msg_size = fc::raw::pack_size(std::string("BTS-PQ-K2B/v1")) +
                      fc::raw::pack_size(op.from) +
                      fc::raw::pack_size(op.amount) +
                      fc::raw::pack_size(op.blinding_factor) +
+                     fc::raw::pack_size(op.fee.asset_id) +
                      fc::raw::pack_size(op.fee.amount) +
                      fc::raw::pack_size(op.from_nonce);
    std::vector<char> msg_buf(msg_size);
@@ -107,6 +108,7 @@ void_result key_to_blind_transfer_evaluator::do_evaluate(const key_to_blind_tran
    fc::raw::pack(ds, op.from);
    fc::raw::pack(ds, op.amount);
    fc::raw::pack(ds, op.blinding_factor);
+    fc::raw::pack(ds, op.fee.asset_id);
    fc::raw::pack(ds, op.fee.amount);
    fc::raw::pack(ds, op.from_nonce);
 
