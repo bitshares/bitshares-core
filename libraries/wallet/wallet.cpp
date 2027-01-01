@@ -2649,7 +2649,7 @@ blind_confirmation wallet_api::stealth_transfer( const string& from_key_or_label
                             const fc::sha256& nonce ) -> stealth_blind_output {
       stealth_blind_output out;
       out.commitment = com;
-      out.owner = authority( 1, public_key_type( owner_pub.child( fc::sha256::hash( nonce ) ) ), 1 );
+      out.owner = authority( 1, public_key_type( owner_pub.child( child ) ), 1 );
       if( op.proof_version == GRAPHENE_STEALTH_PROOF_V1 )
       {
          out.range_proof = fc::ecc::range_proof_sign( 0, com, bf, nonce, 0, RANGE_PROOF_MANTISSA, (uint64_t)val );
@@ -2684,7 +2684,8 @@ blind_confirmation wallet_api::stealth_transfer( const string& from_key_or_label
       out_blinds.push_back( to_blind_factor );
       if( has_change ) out_blinds.push_back( change_blind_factor );
       fc::sha256 out_sum = fc::ecc::blind_sum( out_blinds, (uint32_t)out_blinds.size() );
-      op.excess = fc::ecc::blind_sum( { real_blind, negate_scalar_mod_n( out_sum ) }, 2 );
+      op.per_output_openings = out_blinds;
+      op.excess = fc::ecc::blind_sum( { blind_P, negate_scalar_mod_n( out_sum ) }, 2 );
    }
 
    // ---- Finalize fee (depends on output count) ----
