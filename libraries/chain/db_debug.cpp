@@ -92,6 +92,7 @@ void database::debug_dump()
    {
       total_balances[asset_obj.get_id()] += asset_obj.dynamic_asset_data_id(db).accumulated_fees;
       total_balances[asset_id_type()] += asset_obj.dynamic_asset_data_id(db).fee_pool;
+      total_balances[asset_obj.get_id()] += asset_obj.dynamic_asset_data_id(db).confidential_supply;
 //      edump((total_balances[asset_obj.id])(asset_obj.dynamic_asset_data_id(db).current_supply ) );
    }
    for( const auto& htlc : htlcs )
