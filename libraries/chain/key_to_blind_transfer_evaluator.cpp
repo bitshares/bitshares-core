@@ -27,6 +27,7 @@
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/stealth_evaluator.hpp>
+#include <graphene/chain/stealth_proof.hpp>
 #include <graphene/protocol/pq_key.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/sha256.hpp>
@@ -54,12 +55,14 @@ void_result key_to_blind_transfer_evaluator::do_evaluate(const key_to_blind_tran
    stealth_check_asset_gate( d, op.amount.asset_id );
 
    // V1 sunset
-   if( d.head_block_time() >= stealth_v1_sunset_time( d ) )
+   if( d.is_stealth_active() && d.head_block_time() >= stealth_v1_sunset_time( d ) )
       FC_ASSERT( false, "key_to_blind_transfer is frozen past V1 sunset" );
 
-   // Pool depth floor
-   FC_ASSERT( stealth_pool_depth( d, op.amount.asset_id ) >= GRAPHENE_STEALTH_BLIND_POOL_FLOOR,
-              "Blind pool below floor: key_to_blind_transfer halted" );
+   // Pool depth floor (only when stealth is active; key_to_blind_transfer
+   // deposits value INTO the blind pool, so it doesn't need pre-existing depth).
+   if( d.is_stealth_active() )
+      FC_ASSERT( stealth_pool_depth( d, op.amount.asset_id ) >= GRAPHENE_STEALTH_BLIND_POOL_FLOOR,
+                 "Blind pool below floor: key_to_blind_transfer halted" );
 
    // F-01 verification-work budget: per-output range proof + conservation kernel
    uint32_t work = GRAPHENE_STEALTH_WORK_US_PER_KERNEL;           // conservation kernel
@@ -115,6 +118,63 @@ void_result key_to_blind_transfer_evaluator::do_evaluate(const key_to_blind_tran
    fc::mldsa87_public_key pk( op.from_key.data() );
    FC_ASSERT( fc::mldsa87_verify( pk, msg_buf, op.signature ),
               "key_to_blind_transfer signature verification failed" );
+
+   // ---- Deposit-side verification (E-B-1 remediation) ----
+   // Without these checks, an attacker could submit outputs whose committed
+   // values don't sum to op.amount (value creation out of thin air), or
+   // outputs with invalid range proofs (negative or oversized committed
+   // values). The sender side (balance, nonce, signature) is already
+   // verified above; this closes the deposit side.
+
+   // 1. Range proof verification for each blinded output.
+   //    Tries V1 (Borromean) first, then V2 (Bulletproofs+). Both must fail
+   //    to reject — fail-closed, no silent fallback.
+   for ( const auto& out : op.outputs )
+   {
+      FC_ASSERT( !out.range_proof.empty(),
+                 "key_to_blind_transfer output missing range proof" );
+      std::vector<char> proof( out.range_proof.begin(), out.range_proof.end() );
+
+      uint64_t min_v = 0, max_v = 0;
+      if ( stealth_verify_range_v1( out.commitment, proof, min_v, max_v ) )
+      {
+         FC_ASSERT( min_v == 0,
+                    "key_to_blind_transfer V1 range proof must claim min_value 0" );
+      }
+      else
+      {
+         std::string err;
+         std::vector<fc::ecc::commitment_type> cs = { out.commitment };
+         FC_ASSERT( stealth_verify_bp_plus( 1, proof, cs, err ),
+                    "key_to_blind_transfer range proof does not verify "
+                    "(V1 and V2 both failed): ${e}",
+                    ("e", err) );
+      }
+   }
+
+   // 2. Conservation kernel (Mimblewimble-style):
+   //    C_in == sum(C_out_i) + 0*G
+   //    C_in = blind(op.blinding_factor, amount)
+   //    The fee is paid separately and is NOT part of the conservation kernel
+   //    because it's debited through the normal fee path (db_adjust_balance).
+   //    Expanding:
+   //      blinding_factor*G + amount*H == sum(blind_i)*G + sum(amount_i)*H
+   //      => blinding_factor == sum(blind_i) (mod n) && amount == sum(amount_i)
+   {
+      std::vector<fc::ecc::commitment_type> in_cs;
+      in_cs.reserve( 1 );
+      in_cs.push_back( fc::ecc::blind( op.blinding_factor,
+                                        op.amount.amount.value ) );
+
+      std::vector<fc::ecc::commitment_type> out_cs;
+      out_cs.reserve( op.outputs.size() );
+      for ( const auto& out : op.outputs )
+         out_cs.push_back( out.commitment );
+
+      FC_ASSERT( fc::ecc::verify_sum( in_cs, out_cs, 0 ),
+                 "key_to_blind_transfer conservation mismatch: output values "
+                 "do not sum to transferred amount" );
+   }
 
    return {};
 }

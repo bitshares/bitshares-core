@@ -79,18 +79,19 @@ void_result key_to_key_transfer_evaluator::do_evaluate(const key_to_key_transfer
    // Verify ML-DSA-87 signature over canonical message (ML-DSA hashes internally)
    // Canonical message: "BTS-PQ-K2K/v1" || from || to || amount || fee.asset_id || fee.amount || from_nonce
    size_t msg_size = fc::raw::pack_size(std::string("BTS-PQ-K2K/v1")) +
-                     fc::raw::pack_size(op.from) +
-                     fc::raw::pack_size(op.to) +
-                     fc::raw::pack_size(op.amount) +
-                     fc::raw::pack_size(op.fee.asset_id) +
-                     fc::raw::pack_size(op.from_nonce);
+                      fc::raw::pack_size(op.from) +
+                      fc::raw::pack_size(op.to) +
+                      fc::raw::pack_size(op.amount) +
+                      fc::raw::pack_size(op.fee.asset_id) +
+                      fc::raw::pack_size(op.fee.amount) +
+                      fc::raw::pack_size(op.from_nonce);
    std::vector<char> msg_buf(msg_size);
    fc::datastream<char*> ds(msg_buf.data(), msg_buf.size());
    fc::raw::pack(ds, std::string("BTS-PQ-K2K/v1"));
    fc::raw::pack(ds, op.from);
    fc::raw::pack(ds, op.to);
    fc::raw::pack(ds, op.amount);
-    fc::raw::pack(ds, op.fee.asset_id);
+   fc::raw::pack(ds, op.fee.asset_id);
    fc::raw::pack(ds, op.fee.amount);
    fc::raw::pack(ds, op.from_nonce);
 
