@@ -463,6 +463,126 @@ BOOST_AUTO_TEST_CASE( fee_asset_id_tampering_rejected )
 }
 
 //------------------------------------------------------------------------------
+// Test 5b: key_to_blind_transfer — fee.asset_id tampering rejected
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( key_to_blind_transfer_fee_asset_id_tampering_rejected )
+{
+    auto pq_key = make_test_pq_key( make_test_private_key( "k2b-fee-tamper-seed" ) );
+    auto key_hash = compute_key_hash( pq_key );
+    auto sk = make_test_private_key( "k2b-fee-tamper-seed" );
+
+    activate_pq_key_addressing( *this );
+
+    fc::ecc::private_key sender_sk = fc::ecc::private_key::generate();
+    auto from = create_and_fund_account( *this, "k2b-fee-tamper-from", sender_sk );
+    fund_key_balance_via_key_transfer( *this, pq_key, from, sender_sk, 1000000 );
+
+    blind_factor_type blinding_factor = fc::sha256::hash( "blinding factor" );
+
+    fc::ecc::commitment_type commitment =
+        fc::ecc::blind( blinding_factor, 100000 );
+
+    fc::ecc::range_proof_type range_proof =
+        fc::ecc::range_proof_sign( 0, commitment, blinding_factor,
+                                   fc::ecc::private_key::generate(),
+                                   0, 50, 100000 );
+
+    stealth_blind_output out;
+    out.owner = authority();
+    out.commitment = commitment;
+    out.range_proof.assign( range_proof.begin(), range_proof.end() );
+
+    key_to_blind_transfer_operation op;
+    op.fee = asset( 1000 );
+    op.from = key_hash;
+    op.from_key = pq_key;
+    op.amount = asset( 100000, asset_id_type() );
+    op.blinding_factor = blinding_factor;
+    op.outputs.push_back( out );
+    op.from_nonce = 0;
+
+    signed_transaction trx;
+    trx.operations.push_back( op );
+    trx.set_expiration( db.head_block_time() + fc::seconds( 60 ) );
+    trx.validate();
+
+    size_t msg_size = fc::raw::pack_size(std::string("BTS-PQ-K2B/v1")) +
+                      fc::raw::pack_size(op.from) +
+                      fc::raw::pack_size(op.amount) +
+                      fc::raw::pack_size(op.blinding_factor) +
+                      fc::raw::pack_size(op.fee.asset_id) +
+                      fc::raw::pack_size(op.fee.amount) +
+                      fc::raw::pack_size(op.from_nonce);
+    std::vector<char> msg_buf(msg_size);
+    fc::datastream<char*> ds(msg_buf.data(), msg_buf.size());
+    fc::raw::pack(ds, std::string("BTS-PQ-K2B/v1"));
+    fc::raw::pack(ds, op.from);
+    fc::raw::pack(ds, op.amount);
+    fc::raw::pack(ds, op.blinding_factor);
+    fc::raw::pack(ds, op.fee.asset_id);
+    fc::raw::pack(ds, op.fee.amount);
+    fc::raw::pack(ds, op.from_nonce);
+    std::vector<char> sig = sk.sign( msg_buf );
+    trx.operations.back().get<key_to_blind_transfer_operation>().signature = sig;
+
+    // Tamper with fee.asset_id — signature should no longer verify
+    trx.operations.back().get<key_to_blind_transfer_operation>().fee.asset_id = asset_id_type( 1 );
+    BOOST_CHECK_THROW( db.push_transaction( trx, database::skip_nothing ), fc::exception );
+}
+
+//------------------------------------------------------------------------------
+// Test 5c: key_to_account_transfer — fee.asset_id tampering rejected
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( key_to_account_transfer_fee_asset_id_tampering_rejected )
+{
+    auto pq_key = make_test_pq_key( make_test_private_key( "k2a-fee-tamper-seed" ) );
+    auto key_hash = compute_key_hash( pq_key );
+    auto sk = make_test_private_key( "k2a-fee-tamper-seed" );
+
+    activate_pq_key_addressing( *this );
+
+    fc::ecc::private_key sender_sk = fc::ecc::private_key::generate();
+    auto from = create_and_fund_account( *this, "k2a-fee-tamper-from", sender_sk );
+    fund_key_balance_via_key_transfer( *this, pq_key, from, sender_sk, 1000000 );
+
+    key_to_account_transfer_operation op;
+    op.fee = asset( 1000 );
+    op.from = key_hash;
+    op.from_key = pq_key;
+    op.to = account_id_type( 1 );
+    op.amount = share_type( 50000 );
+    op.from_nonce = 0;
+
+    signed_transaction trx;
+    trx.operations.push_back( op );
+    trx.set_expiration( db.head_block_time() + fc::seconds( 60 ) );
+    trx.validate();
+
+    size_t msg_size = fc::raw::pack_size(std::string("BTS-PQ-K2A/v1")) +
+                      fc::raw::pack_size(op.from) +
+                      fc::raw::pack_size(op.to) +
+                      fc::raw::pack_size(op.amount) +
+                      fc::raw::pack_size(op.fee.asset_id) +
+                      fc::raw::pack_size(op.fee.amount) +
+                      fc::raw::pack_size(op.from_nonce);
+    std::vector<char> msg_buf(msg_size);
+    fc::datastream<char*> ds(msg_buf.data(), msg_buf.size());
+    fc::raw::pack(ds, std::string("BTS-PQ-K2A/v1"));
+    fc::raw::pack(ds, op.from);
+    fc::raw::pack(ds, op.to);
+    fc::raw::pack(ds, op.amount);
+    fc::raw::pack(ds, op.fee.asset_id);
+    fc::raw::pack(ds, op.fee.amount);
+    fc::raw::pack(ds, op.from_nonce);
+    std::vector<char> sig = sk.sign( msg_buf );
+    trx.operations.back().get<key_to_account_transfer_operation>().signature = sig;
+
+    // Tamper with fee.asset_id — signature should no longer verify
+    trx.operations.back().get<key_to_account_transfer_operation>().fee.asset_id = asset_id_type( 1 );
+    BOOST_CHECK_THROW( db.push_transaction( trx, database::skip_nothing ), fc::exception );
+}
+
+//------------------------------------------------------------------------------
 // Test 5: key_to_blind_transfer — PQ key → stealth blind
 //------------------------------------------------------------------------------
 BOOST_AUTO_TEST_CASE( key_to_blind_transfer_creates_blinded_outputs )
