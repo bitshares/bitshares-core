@@ -148,10 +148,10 @@ namespace graphene { namespace protocol {
             /* 88 */ turnstile_reproof_operation,     // Stealth active, BSIP-2, hardfork-gated
             /* 89 */ parity_review_operation,         // Stealth active, BSIP-2 §2, hardfork-gated
             /* 90 */ stealth_explicit_spend_operation, // Stealth active, hardfork-gated
-            /* 91 */ key_to_key_transfer_operation,      // BSIP-158 PQ key → PQ key
-            /* 92 */ key_to_blind_transfer_operation,    // BSIP-158 PQ key → stealth blind
-            /* 93 */ blind_to_key_transfer_operation,    // BSIP-158 stealth blind → PQ key
-            /* 94 */ key_to_account_transfer_operation,   // BSIP-158 PQ key → named account
+            /* 126 */ key_to_key_transfer_operation,      // BSIP-158 PQ key → PQ key (FS-1B renumbered from 91)
+            /* 127 */ key_to_blind_transfer_operation,    // BSIP-158 PQ key → stealth blind (FS-1B renumbered from 92)
+            /* 128 */ blind_to_key_transfer_operation,    // BSIP-158 stealth blind → PQ key (FS-1B renumbered from 93)
+            /* 129 */ key_to_account_transfer_operation,   // BSIP-158 PQ key → named account (FS-1B renumbered from 94)
             /* 95 */ committee_member_emergency_sunset_operation  // Emergency sunset acceleration (2/3 committee)
          >;
 

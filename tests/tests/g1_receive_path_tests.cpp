@@ -13,7 +13,7 @@
 
 using namespace graphene::protocol;
 using namespace graphene::wallet;
-using memo_data = graphene::protocol::stealth_confirmation::memo_data;
+using stealth_memo_data = graphene::protocol::stealth_confirmation::memo_data;
 
 BOOST_AUTO_TEST_CASE( rp2_single_key_send_scan_round_trip )
 { try {
@@ -21,7 +21,7 @@ BOOST_AUTO_TEST_CASE( rp2_single_key_send_scan_round_trip )
    auto otk     = fc::ecc::private_key::generate();
    const int64_t amt = 12345;
    auto blind = fc::sha256::hash( "rp2-single-blind", 15 );
-   memo_data memo;
+   stealth_memo_data memo;
    memo.amount = asset( amt );
    memo.blinding_factor = blind;
    memo.commitment = fc::ecc::blind( blind, amt );
@@ -54,7 +54,7 @@ BOOST_AUTO_TEST_CASE( rp2_dual_key_watch_only_tallies_without_spend_priv )
    auto otk   = fc::ecc::private_key::generate();
    const int64_t amt = 777;
    auto blind = fc::sha256::hash( "rp2-dual-blind", 13 );
-   memo_data memo;
+   stealth_memo_data memo;
    memo.amount = asset( amt );
    memo.blinding_factor = blind;
    memo.commitment = fc::ecc::blind( blind, amt );
@@ -89,7 +89,7 @@ BOOST_AUTO_TEST_CASE( rp2_memo_tamper_fails_commitment_rederivation )
    auto otk     = fc::ecc::private_key::generate();
    const int64_t amt = 42;
    auto blind = fc::sha256::hash( "rp2-tamper-blind", 16 );
-   memo_data memo;
+   stealth_memo_data memo;
    memo.amount = asset( amt );
    memo.blinding_factor = blind;
    memo.commitment = fc::ecc::blind( blind, amt );
@@ -105,7 +105,7 @@ BOOST_AUTO_TEST_CASE( rp2_memo_tamper_fails_commitment_rederivation )
    if( m.valid() )
       BOOST_CHECK( !verify_memo_commitment( m->memo ) );
    // Mandatory check helper itself:
-   memo_data bad = memo;
+   stealth_memo_data bad = memo;
    bad.amount = asset( amt + 1 ); // opening no longer matches commitment
    BOOST_CHECK( !verify_memo_commitment( bad ) );
 } FC_CAPTURE_AND_RETHROW() }
@@ -129,7 +129,7 @@ BOOST_AUTO_TEST_CASE( rp2_deterministic_address_derivation_versioned_path )
    auto otk = fc::ecc::private_key::generate();
    const int64_t amt = 10;
    auto blind = fc::sha256::hash( "rp2-det-blind", 13 );
-   memo_data memo;
+   stealth_memo_data memo;
    memo.amount = asset( amt );
    memo.blinding_factor = blind;
    memo.commitment = fc::ecc::blind( blind, amt );

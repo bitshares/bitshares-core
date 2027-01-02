@@ -26,6 +26,8 @@
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/memo.hpp>
+#include <graphene/protocol/key_memo.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -420,6 +422,8 @@ struct stealth_blind_output
    /// APPENDED-LAST optional recognition (spec §2). Wire-default absent;
    /// consensus-opaque (R1); rides the existing STEALTH gate (R3).
    optional<stealth_recognition> recognition;
+   /// FS-1A: per-output PQ memo for key-hash/stealth recipients.
+   optional<key_memo_data> memo;
 };
 
 /**
@@ -704,7 +708,7 @@ FC_REFLECT( graphene::protocol::stealth_ring_input,
             (ring_scheme)(spend_auth)(member_owner_keys) )FC_REFLECT( graphene::protocol::stealth_recognition,
             (one_time_key)(to)(encrypted_memo) )
 FC_REFLECT( graphene::protocol::stealth_blind_output,
-            (commitment)(range_proof)(owner)(recognition) )
+            (commitment)(range_proof)(owner)(recognition)(memo) )
 FC_REFLECT( graphene::protocol::stealth_transfer_operation,
             (fee)(asset_id)(proof_version)(excess)(inputs)(outputs)(extensions)(per_output_openings) )
 FC_REFLECT( graphene::protocol::freeze_blind_operation,

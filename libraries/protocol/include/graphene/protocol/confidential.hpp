@@ -27,6 +27,7 @@
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/memo.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -185,6 +186,7 @@ struct transfer_from_blind_operation : public base_operation
    account_id_type       to;
    blind_factor_type     blinding_factor;
    vector<blind_input>   inputs;
+   optional<memo_data>   memo; // FS-1A: stealth→acct exit memo via pq_memo_key
 
    account_id_type fee_payer()const { return GRAPHENE_TEMP_ACCOUNT; }
    void            validate()const;
@@ -285,6 +287,7 @@ struct unblind_to_pq_account_operation : public base_operation
    vector<blind_input>   inputs;
    account_id_type       to;           ///< destination account (may hold PQ keys)
    optional<pq_kem_key_type> pq_memo_key;  ///< new PQ memo key for the destination account
+   optional<memo_data>   memo; // FS-1A: stealth→acct exit memo via pq_memo_key
    blind_factor_type     blinding_factor;
 
    account_id_type fee_payer()const { return to; }

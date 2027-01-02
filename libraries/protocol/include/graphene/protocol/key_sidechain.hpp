@@ -6,6 +6,7 @@
 #include <graphene/protocol/pq_key.hpp>
 #include <graphene/protocol/stealth.hpp>
 #include <graphene/protocol/types.hpp>
+#include <graphene/protocol/key_memo.hpp>
 
 #include <fc/exception/exception.hpp>
 
@@ -30,6 +31,7 @@ struct key_to_key_transfer_operation : public base_operation
    share_type            amount;
    uint64_t              from_nonce;
    vector<char>          signature;
+   optional<key_memo_data> key_memo; // FS-1A: PQ memo; binding assert ties recipient_kem to `to`
    account_id_type fee_payer() const { return GRAPHENE_TEMP_ACCOUNT; }
    void validate() const;
    share_type calculate_fee(const fee_params_t&) const;
@@ -49,6 +51,7 @@ struct key_to_blind_transfer_operation : public base_operation
    vector<stealth_blind_output>   outputs;
    uint64_t                       from_nonce;
    vector<char>                   signature;
+   optional<key_memo_data> key_memo; // FS-1A: PQ memo cover note + per-output memo on stealth_blind_output
    account_id_type fee_payer() const { return GRAPHENE_TEMP_ACCOUNT; }
    void validate() const;
    share_type calculate_fee(const fee_params_t&) const;
@@ -67,6 +70,7 @@ struct blind_to_key_transfer_operation : public base_operation
    share_type                     amount;
    blind_factor_type              excess; ///< sum(in blinds) - (amount+fee) mod n, for conservation kernel
    uint64_t                       to_nonce;
+   optional<key_memo_data> key_memo; // FS-1A: PQ memo; recipient_kem MUST bind to to_key's KEM component
    account_id_type fee_payer() const { return GRAPHENE_TEMP_ACCOUNT; }
    void validate() const;
    share_type calculate_fee(const fee_params_t&) const;
@@ -84,6 +88,7 @@ struct key_to_account_transfer_operation : public base_operation
    share_type            amount;
    uint64_t              from_nonce;
    vector<char>          signature;
+   optional<memo_data> memo; // FS-1A: account path memo via pq_memo_key
    account_id_type fee_payer() const { return GRAPHENE_TEMP_ACCOUNT; }
    void validate() const;
    share_type calculate_fee(const fee_params_t&) const;
@@ -106,13 +111,13 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::blind_to_key_transf
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_to_account_transfer_operation::fee_params_t )
 
 FC_REFLECT( graphene::protocol::key_to_key_transfer_operation,
-            (fee)(from)(from_key)(to)(amount)(from_nonce)(signature) )
+            (fee)(from)(from_key)(to)(amount)(from_nonce)(signature)(key_memo) )
 FC_REFLECT( graphene::protocol::key_to_blind_transfer_operation,
-            (fee)(from)(from_key)(amount)(blinding_factor)(outputs)(from_nonce)(signature) )
+            (fee)(from)(from_key)(amount)(blinding_factor)(outputs)(from_nonce)(signature)(key_memo) )
 FC_REFLECT( graphene::protocol::blind_to_key_transfer_operation,
-            (fee)(inputs)(to_key)(to)(amount)(excess)(to_nonce) )
+            (fee)(inputs)(to_key)(to)(amount)(excess)(to_nonce)(key_memo) )
 FC_REFLECT( graphene::protocol::key_to_account_transfer_operation,
-            (fee)(from)(from_key)(to)(amount)(from_nonce)(signature) )
+            (fee)(from)(from_key)(to)(amount)(from_nonce)(signature)(memo) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_to_key_transfer_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_to_blind_transfer_operation )

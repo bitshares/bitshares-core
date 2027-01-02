@@ -28,6 +28,7 @@
 #include <graphene/protocol/memo.hpp>
 #include <graphene/protocol/pq_key.hpp>
 #include <graphene/protocol/types.hpp>
+#include <graphene/protocol/key_memo.hpp>
 
 #include <fc/exception/exception.hpp>
 
@@ -64,6 +65,7 @@ struct key_transfer_operation : public base_operation
    pq_key_hash_type   to_key_hash; // 20-byte target
    asset              amount;
    optional<memo_data> memo;        // classical fields stay null; payload in pq_ciphertext
+   optional<key_memo_data> key_memo; // FS-1A: PQ memo for hash recipients; binding assert ties recipient_kem to to_key_hash
    extensions_type    extensions;
 
    account_id_type fee_payer() const { return from; }
@@ -132,6 +134,7 @@ struct key_account_create_operation : public base_operation
    string                    name;              // the purchased attribute
    pq_public_key_type        key;               // raw PQ key published here, first time
    optional<account_id_type> fee_paying_account; // registrar-style fee payer; else swept core balance pays
+   optional<memo_data>       memo; // FS-1A: optional memo to the new account via pq_memo_key
    extensions_type           extensions;
 
    account_id_type fee_payer() const
@@ -178,11 +181,11 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_transfer_operat
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_claim_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_account_create_operation::fee_params_t )
 FC_REFLECT( graphene::protocol::key_transfer_operation,
-            (fee)(from)(to_key_hash)(amount)(memo)(extensions) )
+            (fee)(from)(to_key_hash)(amount)(memo)(key_memo)(extensions) )
 FC_REFLECT( graphene::protocol::key_claim_operation,
             (fee)(deposit_to_account)(balance_owner_key)(balances_to_claim) )
 FC_REFLECT( graphene::protocol::key_account_create_operation,
-            (fee)(name)(key)(fee_paying_account)(extensions) )
+            (fee)(name)(key)(fee_paying_account)(memo)(extensions) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_transfer_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::key_claim_operation::fee_params_t )
