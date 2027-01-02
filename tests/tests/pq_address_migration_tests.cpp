@@ -357,6 +357,51 @@ BOOST_AUTO_TEST_CASE( address_migration_rejects_conflicting_cosigner_weight )
 }
 
 //------------------------------------------------------------------------------
+// BLOCKER-6: account_migrate_pq must validate weight threshold against CURRENT
+// account state, not the proposed new authority. Migration with a threshold
+// that does not match the current authority must be rejected.
+//------------------------------------------------------------------------------
+BOOST_AUTO_TEST_CASE( account_migrate_pq_rejects_threshold_mismatch_current_state )
+{
+   database_fixture fixture;
+   auto& db = fixture.db;
+   activate_pq_serialization( db );
+
+   auto alice_key = fixture.generate_private_key( "g4-thresh-mismatch-alice" );
+   auto alice_pub = alice_key.get_public_key();
+
+   const account_object& acct = fixture.create_account( "g4-thresh-mismatch-owner", alice_pub );
+
+   // Current authority has threshold 10
+   db.modify( acct, [&]( account_object& a )
+   {
+      a.owner.clear();
+      a.owner.set_weight_threshold( 10 );
+      a.owner.key_auths[ alice_pub ] = 10;
+   } );
+
+   // Try to migrate with threshold 20 (does not match current state)
+   authority supplied;
+   supplied.set_weight_threshold( 20 );
+   supplied.key_auths[ alice_pub ] = 20;
+
+   account_migrate_pq_operation op;
+   op.fee = asset( 0 );
+   op.account = acct.id;
+   op.owner = supplied;
+
+   const authority before = db.get<account_object>( acct.id ).owner;
+
+   signed_transaction trx;
+   trx.operations.push_back( op );
+   trx.validate();
+   sign_trx( fixture, trx, { alice_key } );
+   BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
+
+   BOOST_CHECK( db.get<account_object>( acct.id ).owner == before );
+}
+
+//------------------------------------------------------------------------------
 // F2 explicit replacement: a non-empty supplied key set replaces that set, and
 // the final authority must still satisfy its threshold.
 //------------------------------------------------------------------------------
