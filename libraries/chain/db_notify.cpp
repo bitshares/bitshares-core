@@ -468,6 +468,25 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.disputing_account );
    }
+   // RS-1: key-space ops emit no impacted accounts (BTS-KA-1 §4.6 pull-only privacy).
+   // Receiving at a key hash emits no impacted account; claiming into an account
+   // is the only event that links key hashes to an account identity.
+   void operator()( const key_to_key_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
+   void operator()( const key_to_blind_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
+   void operator()( const blind_to_key_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
+   void operator()( const key_to_account_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
 };
 
 } // namespace detail

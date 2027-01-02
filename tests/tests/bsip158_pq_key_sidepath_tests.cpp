@@ -277,7 +277,10 @@ BOOST_AUTO_TEST_CASE( key_to_key_transfer_conservation_and_nonce )
    fc::raw::pack(ds, op.from_nonce);
    std::vector<char> sig = sk.sign( msg_buf );
    trx.operations.back().get<key_to_key_transfer_operation>().signature = sig;
-   db.push_transaction( trx, database::skip_nothing );
+   auto result = db.push_transaction( trx, database::skip_nothing );
+   BOOST_REQUIRE( result.operation_results.size() == 1 );
+   BOOST_REQUIRE( result.operation_results[0].impacted_accounts.valid() );
+   BOOST_CHECK( result.operation_results[0].impacted_accounts->empty() ); // key-space op: no impacted accounts
 
    auto& kbo_idx = db.get_index_type<key_balance_index>().indices().get<by_owner>();
    auto itr = kbo_idx.find( boost::make_tuple( key_hash, asset_id_type() ) );
@@ -349,7 +352,10 @@ BOOST_AUTO_TEST_CASE( key_to_account_transfer_credits_named_account )
    trx.set_expiration( db.head_block_time() + fc::seconds( 60 ) );
    trx.validate();
 
-   db.push_transaction( trx, database::skip_nothing );
+   auto result = db.push_transaction( trx, database::skip_nothing );
+   BOOST_REQUIRE( result.operation_results.size() == 1 );
+   BOOST_REQUIRE( result.operation_results[0].impacted_accounts.valid() );
+   BOOST_CHECK( result.operation_results[0].impacted_accounts->empty() ); // key-space op: no impacted accounts
 
    auto& kbo_idx = db.get_index_type<key_balance_index>().indices().get<by_owner>();
    auto itr = kbo_idx.find( boost::make_tuple( key_hash, asset_id_type() ) );
@@ -528,7 +534,10 @@ BOOST_AUTO_TEST_CASE( key_to_blind_transfer_creates_blinded_outputs )
    fc::raw::pack(ds, op.from_nonce);
    std::vector<char> sig = sk.sign( msg_buf );
    trx.operations.back().get<key_to_blind_transfer_operation>().signature = sig;
-   db.push_transaction( trx, database::skip_nothing );
+   auto result = db.push_transaction( trx, database::skip_nothing );
+   BOOST_REQUIRE( result.operation_results.size() == 1 );
+   BOOST_REQUIRE( result.operation_results[0].impacted_accounts.valid() );
+   BOOST_CHECK( result.operation_results[0].impacted_accounts->empty() ); // key-space op: no impacted accounts
 
    auto& kbo_idx = db.get_index_type<key_balance_index>().indices().get<by_owner>();
    auto itr = kbo_idx.find( boost::make_tuple( key_hash, asset_id_type() ) );
