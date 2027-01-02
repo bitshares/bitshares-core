@@ -144,6 +144,58 @@ uint8_t stealth_alt_proof_version( uint8_t proof_version )
    }
 }
 
+// Extract ViewKey commitments from an authority's pq_key_auths.
+// Each ML-DSA-87 public key in pq_key_auths is converted to a Pedersen
+// commitment: viewkey_commit = blind(blind_P, 0) = blind_P * G + 0 * H
+// Since the blind factor is unknown, we derive it from the PQ public key:
+// viewkey_commit = hash_to_point( "BitShares-G1-ViewKey-v1" || pq_key_data )
+// This is a fixed-point commitment derived from the PQ key itself.
+std::vector<fc::ecc::commitment_type>
+stealth_extract_viewkey_commits( const protocol::authority& auth )
+{
+   std::vector<fc::ecc::commitment_type> viewkey_commits;
+   for( const auto& ka : auth.pq_key_auths.value )
+   {
+      // ka.first is pq_public_key_type (tag + data)
+      const protocol::pq_public_key_type& pq_key = ka.first;
+      if( pq_key.which() == 0 )  // Tag 0 = ML-DSA-87
+      {
+         // Derive ViewKey commitment from ML-DSA-87 public key
+         const auto& key_data = pq_key.data();
+         std::string domain = "BitShares-G1-ViewKey-v1";
+         std::vector<unsigned char> input;
+         input.insert( input.end(), domain.begin(), domain.end() );
+         input.insert( input.end(), key_data.begin(), key_data.end() );
+
+         fc::sha256 hash = fc::sha256::hash( input );
+         // Hash to point on secp256k1
+         EC_POINT* pt = EC_POINT_new( secp_group() );
+         // Use the first 32 bytes as x-coordinate, find y
+         BIGNUM* x = BN_bin2bn( reinterpret_cast<const unsigned char*>( hash.data() ), 32, nullptr );
+         if( !EC_POINT_set_compressed_coordinates_GFp( secp_group(), pt, x, 0, nullptr ) ) {
+            // Try y=1
+            if( !EC_POINT_set_compressed_coordinates_GFp( secp_group(), pt, x, 1, nullptr ) ) {
+               BN_free( x );
+               EC_POINT_free( pt );
+               continue; // skip this key if hashing fails
+            }
+         }
+         BN_free( x );
+         fc::ecc::commitment_type commit;
+         // Copy the point bytes (33B compressed)
+         size_t len = EC_POINT_point2oct( secp_group(), pt, POINT_CONVERSION_COMPRESSED,
+                                          commit.data(), 33, nullptr );
+         if( len == 33 ) {
+            viewkey_commits.push_back( commit );
+         }
+         EC_POINT_free( pt );
+      }
+      // Note: other PQ key types (ML-DSA-65, SLH-DSA, commitment) don't have
+      // ViewKey binding in this version. Only ML-DSA-87 is wired.
+   }
+   return viewkey_commits;
+}
+
 // ---------------------------------------------------------------------------
 // Introspection
 // ---------------------------------------------------------------------------
@@ -2089,7 +2141,8 @@ void_result stealth_explicit_spend_evaluator::do_evaluate( const stealth_explici
    // No !empty — the exit leg is zero outputs by construction.
    FC_ASSERT( o.outputs.size() <= 8, "Explicit spend output count out of bounds" );
    FC_ASSERT( o.proof_version == GRAPHENE_STEALTH_PROOF_V1 ||
-              o.proof_version == GRAPHENE_STEALTH_PROOF_V2,
+              o.proof_version == GRAPHENE_STEALTH_PROOF_V2 ||
+              o.proof_version == GRAPHENE_STEALTH_PROOF_V3,
               "Unknown proof version" );
    // parity float rule — every other blind op calls this in do_evaluate
    // (ring :488, turnstile :879, op41 :145, op40 :225, op39 :63). Without it
@@ -2142,17 +2195,35 @@ void_result stealth_explicit_spend_evaluator::do_evaluate( const stealth_explici
                        "V1 range proof does not verify", ("min_v", min_v) );
             FC_ASSERT( min_v == 0, "V1 range proof must claim min_value 0" );
          }
-         else
+         else if( o.proof_version == GRAPHENE_STEALTH_PROOF_V2 )
          {
             std::vector<char> proof( out.range_proof.begin(), out.range_proof.end() );
             std::vector<fc::ecc::commitment_type> cs = { out.commitment };
             FC_ASSERT( stealth_verify_bp_plus( 1, proof, cs, err ),
                        "V2 range proof does not verify: ${e}", ("e", err) );
          }
-      }
-   }
+         else if( o.proof_version == GRAPHENE_STEALTH_PROOF_V3 )
+         {
+            // V3: Bulletproofs+ + ViewKey binding
+            // Extract ViewKey commitments from output.owner.pq_key_auths
+            std::vector<fc::ecc::commitment_type> viewkey_commits =
+                stealth_extract_viewkey_commits( out.owner );
 
-   // ---- PER-INPUT GATES. ORDER IS THE SECURITY PROPERTY. ----
+            FC_ASSERT( !viewkey_commits.empty(),
+                       "V3 output must have at least one ML-DSA-87 PQ key in owner authority for ViewKey binding" );
+
+            uint64_t min_v = 0, max_v = 0;
+            std::vector<char> proof( out.range_proof.begin(), out.range_proof.end() );
+            FC_ASSERT( stealth_verify_range_v3( out.commitment, proof, viewkey_commits, min_v, max_v, err ),
+                       "V3 range proof does not verify: ${e}", ("e", err) );
+            FC_ASSERT( min_v == 0, "V3 range proof must claim min_value 0" );
+         }
+         else
+         {
+            FC_ASSERT( false, "Unknown proof version" );
+         }
+      }
+   }// ---- PER-INPUT GATES. ORDER IS THE SECURITY PROPERTY. ----
    for( const auto& in : o.inputs )
    {
       auto itr = bbi.find( in.commitment );

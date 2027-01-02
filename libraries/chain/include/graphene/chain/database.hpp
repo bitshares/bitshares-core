@@ -189,6 +189,10 @@ namespace graphene { namespace chain {
           *  past 128 blocks, not including the current block.
           */
          uint32_t witness_participation_rate()const;
+
+         /// @brief Get the percentage of active witnesses that have PQ signing keys configured.
+         /// @return Percentage (0-100) of active witnesses with pq_signing_key set.
+         uint32_t witness_pq_registration_rate()const;
       private:
          uint32_t update_witness_missed_blocks( const signed_block& b );
 

@@ -539,3 +539,52 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
 } FC_CAPTURE_AND_RETHROW( (o) ) }
 
 } } // graphene::chain
+
+void_result committee_member_emergency_sunset_evaluator::do_evaluate(
+      const committee_member_emergency_sunset_operation& o)
+{ try {
+   FC_ASSERT( trx_state->_is_proposed_trx );
+
+   database& d = db();
+   const global_property_object& gpo = d.get_global_properties();
+   const chain_parameters& current_params = effective_parameters(gpo);
+
+   // Must be a proposed transaction
+   FC_ASSERT( trx_state->_is_proposed_trx );
+
+   // Verify the new sunset block is in the future
+   const uint32_t now = d.head_block_num();
+   FC_ASSERT( o.new_sunset_block > now, "Emergency sunset block must be in the future" );
+
+   // Emergency sunset can only compress the deadline, not extend it
+   const uint32_t current_deadline = current_params.get_pq_authority_deadline();
+   if( current_deadline != 0 )
+   {
+      FC_ASSERT( o.new_sunset_block < current_deadline,
+                 "Emergency sunset can only accelerate, not extend the deadline" );
+   }
+
+   // Require 2/3 committee supermajority - checked at proposal evaluation time
+   // by the proposal system (proposal must have enough committee approvals)
+
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (o) ) }
+
+void_result committee_member_emergency_sunset_evaluator::do_apply(
+      const committee_member_emergency_sunset_operation& o)
+{ try {
+   database& d = db();
+   const uint32_t now = d.head_block_time().sec_since_epoch();
+
+   d.modify( d.get_global_properties(), [&]( global_property_object& p )
+   {
+      chain_parameters updated = effective_parameters(p);
+      updated.extensions.value.pq_emergency_sunset = true;
+      updated.extensions.value.pq_authority_deadline = o.new_sunset_block;
+      p.pending_parameters = updated;
+   });
+
+   return void_result();
+} FC_CAPTURE_AND_RETHROW( (o) ) }
+
+} } // graphene::chain

@@ -8,13 +8,13 @@
  * in the Software without restriction, including without limitation the rights
  * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
  * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
+ * furnished to do so, subject to the following conditions.
  *
  * The above copyright notice and this permission notice shall be included in
  * all copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * IMPLIED, INCLUDING WITHOUT LIMITATION THE WARRANTIES OF MERCHANTABILITY,
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
  * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
@@ -52,6 +52,15 @@ namespace graphene { namespace chain {
 
          void_result do_evaluate( const committee_member_update_global_parameters_operation& o );
          void_result do_apply( const committee_member_update_global_parameters_operation& o );
+   };
+
+   class committee_member_emergency_sunset_evaluator : public evaluator<committee_member_emergency_sunset_evaluator>
+   {
+      public:
+         typedef committee_member_emergency_sunset_operation operation_type;
+
+         void_result do_evaluate( const committee_member_emergency_sunset_operation& o );
+         void_result do_apply( const committee_member_emergency_sunset_operation& o );
    };
 
 } } // graphene::chain

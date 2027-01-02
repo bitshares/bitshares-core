@@ -82,7 +82,8 @@ struct hardfork_visitor {
                                       protocol::key_to_key_transfer_operation,
                                       protocol::key_to_blind_transfer_operation,
                                       protocol::blind_to_key_transfer_operation,
-                                      protocol::key_to_account_transfer_operation >;
+                                      protocol::key_to_account_transfer_operation,
+                                      protocol::committee_member_emergency_sunset_operation >;
 
    using stealth_ops = fc::typelist::list< protocol::stealth_transfer_operation,
                                            protocol::freeze_blind_operation,

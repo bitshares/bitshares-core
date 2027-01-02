@@ -151,7 +151,8 @@ namespace graphene { namespace protocol {
             /* 91 */ key_to_key_transfer_operation,      // BSIP-158 PQ key → PQ key
             /* 92 */ key_to_blind_transfer_operation,    // BSIP-158 PQ key → stealth blind
             /* 93 */ blind_to_key_transfer_operation,    // BSIP-158 stealth blind → PQ key
-            /* 94 */ key_to_account_transfer_operation   // BSIP-158 PQ key → named account
+            /* 94 */ key_to_account_transfer_operation,   // BSIP-158 PQ key → named account
+            /* 95 */ committee_member_emergency_sunset_operation  // Emergency sunset acceleration (2/3 committee)
          >;
 
    /**

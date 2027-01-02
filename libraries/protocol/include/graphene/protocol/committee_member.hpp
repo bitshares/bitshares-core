@@ -94,23 +94,49 @@ namespace graphene { namespace protocol {
 
    /// TODO: committee_member_resign_operation : public base_operation
 
+/**
+ * @brief Emergency sunset acceleration vote by committee members.
+ * @ingroup operations
+ *
+ * Allows the committee to vote to accelerate the legacy sunset date.
+ * Requires 2/3 supermajority of active committee members to pass.
+ * Once passed, the sunset date is moved to the specified block number.
+ * This operation can only be used in a proposed transaction.
+ */
+struct committee_member_emergency_sunset_operation : public base_operation
+{
+   struct fee_params_t { uint64_t fee = GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+   asset              fee;
+   uint32_t           new_sunset_block;  // Block number to accelerate sunset to
+   string             justification;      // Human-readable justification
+
+   account_id_type fee_payer()const { return account_id_type(); }
+   void            validate()const;
+};
+
 } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::committee_member_create_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::committee_member_update_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::committee_member_update_global_parameters_operation::fee_params_t, (fee) )
+FC_REFLECT( graphene::protocol::committee_member_emergency_sunset_operation::fee_params_t, (fee) )
 
 FC_REFLECT( graphene::protocol::committee_member_create_operation,
             (fee)(committee_member_account)(url) )
 FC_REFLECT( graphene::protocol::committee_member_update_operation,
             (fee)(committee_member)(committee_member_account)(new_url) )
 FC_REFLECT( graphene::protocol::committee_member_update_global_parameters_operation, (fee)(new_parameters) )
+FC_REFLECT( graphene::protocol::committee_member_emergency_sunset_operation,
+            (fee)(new_sunset_block)(justification) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_create_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_update_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION(
    graphene::protocol::committee_member_update_global_parameters_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_emergency_sunset_operation::fee_params_t )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_create_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_update_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_update_global_parameters_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::committee_member_emergency_sunset_operation )

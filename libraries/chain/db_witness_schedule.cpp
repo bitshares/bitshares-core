@@ -104,6 +104,23 @@ uint32_t database::witness_participation_rate()const
    return uint64_t(GRAPHENE_100_PERCENT) * fc::popcount(dpo.recent_slots_filled) / 128;
 }
 
+uint32_t database::witness_pq_registration_rate()const
+{
+   const global_property_object& gpo = get_global_properties();
+   if( gpo.active_witnesses.empty() )
+      return 0;
+
+   uint32_t pq_count = 0;
+   for( const witness_id_type& wid : gpo.active_witnesses )
+   {
+      const witness_object& wit = get(wid);
+      if( wit.pq_signing_key.valid() )
+         pq_count++;
+   }
+
+   return uint64_t(GRAPHENE_100_PERCENT) * pq_count / gpo.active_witnesses.size();
+}
+
 void database::update_witness_schedule()
 {
    const witness_schedule_object& wso = get_witness_schedule_object();

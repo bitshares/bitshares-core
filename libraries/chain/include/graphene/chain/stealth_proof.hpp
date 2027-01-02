@@ -68,6 +68,11 @@ std::vector<unsigned char> stealth_BP_H( size_t i );
 constexpr size_t STEALTH_BP_N = 64;
 size_t stealth_BP_count();
 
+/// secp256k1 group accessor (defined in stealth_proof.cpp anonymous namespace).
+/// Exposed for V3 ViewKey binding verification in stealth_evaluator.cpp.
+/// Declared without namespace to match anonymous namespace definition in cpp.
+const EC_GROUP* secp_group();
+
 // ---------------------------------------------------------------------------
 // Fiat-Shamir transcript (sha256, domain-separated; order mirrors S1)
 // ---------------------------------------------------------------------------
@@ -335,6 +340,39 @@ bool stealth_verify_bp_plus( uint8_t m,
 
 /// Exact blob size for (m): rejects padded/ambiguous encodings.
 size_t stealth_bp_proof_size( uint8_t m );
+
+// ---------------------------------------------------------------------------
+// V3 Range Proof (Bulletproofs+ + ViewKey binding)
+// ---------------------------------------------------------------------------
+//
+// V3 extends V2 Bulletproofs+ (m=1, 592 bytes) with a ViewKey binding witness
+// that proves the committed value is also committed under the output owner's
+// PQ authority keys (ML-DSA-87 public keys in pq_key_auths).
+//
+// Wire format: V2_proof(592B) || ViewKey_witness(2*32B per PQ key in auth)
+// ViewKey witness per PQ key: (T_vk || s_vk) where:
+//   T_vk = k_vk * G (33B compressed)
+//   s_vk = k_vk + e * blind_P (32B canonical)
+//   e = H("BitShares-G1-VKBind-v1" || commitment || viewkey_commit || T_vk)
+//
+// Verification checks:
+// 1. Inner V2 BP+ proof verifies for the commitment
+// 2. For each PQ key in output.owner.pq_key_auths:
+//    - Convert PQ public key to Pedersen commitment (viewkey_commit)
+//    - Verify Schnorr proof of knowledge of same blind_P under viewkey_commit
+//
+// Fail-closed: if output.owner.pq_key_auths is empty when proof_version == V3,
+// reject (V3 requires at least one PQ key for ViewKey channel).
+
+bool stealth_verify_range_v3( const fc::ecc::commitment_type& c,
+                              const std::vector<char>& proof,
+                              const std::vector<fc::ecc::commitment_type>& viewkey_commits,
+                              uint64_t& min_value, uint64_t& max_value,
+                              std::string& err );
+
+// Exact blob size for V3 proof (V2 592B + ViewKey witness per PQ key)
+size_t stealth_v3_proof_size( size_t num_pq_keys );
+
 
 // ---------------------------------------------------------------------------
 // Decoy policy (pure function of chain-recorded metadata)
