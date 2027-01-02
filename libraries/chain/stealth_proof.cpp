@@ -77,6 +77,8 @@ struct pt {
    pt& operator=( const pt& ) = delete;
 };
 
+} // anonymous namespace
+
 const EC_GROUP* secp_group()
 {
    static EC_GROUP* g = EC_GROUP_new_by_curve_name( NID_secp256k1 );
@@ -104,6 +106,8 @@ BIGNUM* secp_field()
    } );
    return p;
 }
+
+namespace {
 
 /// Strict parse: 32B big-endian must encode a canonical NON-ZERO scalar
 /// (0 < s < n). NC-16: zero was admitted by the < n check alone;
@@ -948,6 +952,21 @@ bool stealth_verify_range_v1( const fc::ecc::commitment_type& c,
    if( proof.empty() || proof.size() > 4096 ) return false;
    fc::ecc::range_proof_type p( proof.begin(), proof.end() );
    return fc::ecc::verify_range( min_value, max_value, c, p );
+}
+
+// ---------------------------------------------------------------------------
+// V3 range proofs — ViewKey channel (not yet implemented; fail-closed stub).
+// Returns false so any V3 stealth spend is rejected until the implementation
+// lands. This is a build unblocker, not a functional V3 verifier.
+// ---------------------------------------------------------------------------
+bool stealth_verify_range_v3( const fc::ecc::commitment_type& c,
+                               const std::vector<char>& proof,
+                               const std::vector<fc::ecc::commitment_type>& viewkey_commits,
+                               uint64_t& min_value, uint64_t& max_value,
+                               std::string& err )
+{
+   err = "stealth V3 range proof not implemented (fail-closed)";
+   return false;
 }
 
 // ---------------------------------------------------------------------------
