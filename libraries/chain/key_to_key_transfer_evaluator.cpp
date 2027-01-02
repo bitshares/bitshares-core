@@ -26,6 +26,7 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/key_memo.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/exception/exception.hpp>
@@ -98,6 +99,13 @@ void_result key_to_key_transfer_evaluator::do_evaluate(const key_to_key_transfer
    fc::mldsa87_public_key pk( op.from_key.data() );
    FC_ASSERT( fc::mldsa87_verify( pk, msg_buf, op.signature ),
               "key_to_key_transfer signature verification failed" );
+
+   // FS-1A binding assert: key_memo recipient_kem must hash to op.to
+   if ( op.key_memo.valid() )
+   {
+      FC_ASSERT( key_memo_key_hash( op.key_memo->recipient_kem ) == op.to,
+                 "key_to_key_transfer key_memo recipient_kem must bind to to" );
+   }
 
    return {};
 }

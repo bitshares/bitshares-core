@@ -30,6 +30,7 @@
 #include <graphene/chain/stealth_evaluator.hpp>
 #include <graphene/chain/stealth_proof.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/key_memo.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/exception/exception.hpp>
 #include <fc/io/raw.hpp>
@@ -150,6 +151,11 @@ void_result blind_to_key_transfer_evaluator::do_evaluate(const blind_to_key_tran
       FC_ASSERT( fc::ecc::verify_sum( in_cs, out_cs, 0 ),
                  "blind_to_key_transfer conservation mismatch" );
    }
+
+   // FS-1A binding assert note: blind_to_key_transfer's to_key is ML-DSA-87
+   // (pq_public_key_type), not a KEM key. Direct recipient_kem comparison is
+   // not possible until bts1k full-key address form (WP-F3) provides a KEM
+   // component on the address. Binding is deferred to WP-F3.
 
    return {};
 }

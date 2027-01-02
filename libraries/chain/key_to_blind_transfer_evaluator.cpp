@@ -29,6 +29,7 @@
 #include <graphene/chain/stealth_evaluator.hpp>
 #include <graphene/chain/stealth_proof.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/key_memo.hpp>
 #include <fc/crypto/mldsa.hpp>
 #include <fc/crypto/sha256.hpp>
 #include <fc/exception/exception.hpp>
@@ -174,6 +175,15 @@ void_result key_to_blind_transfer_evaluator::do_evaluate(const key_to_blind_tran
       FC_ASSERT( fc::ecc::verify_sum( in_cs, out_cs, 0 ),
                  "key_to_blind_transfer conservation mismatch: output values "
                  "do not sum to transferred amount" );
+   }
+
+   // FS-1A binding assert: key_memo recipient_kem must hash to op.from (sender)
+   // for key_to_blind_transfer — the memo is encrypted to the sender's key hash
+   // as a cover note; per-output memo on stealth_blind_output binds to outputs.
+   if ( op.key_memo.valid() )
+   {
+      FC_ASSERT( key_memo_key_hash( op.key_memo->recipient_kem ) == op.from,
+                 "key_to_blind_transfer key_memo recipient_kem must bind to from" );
    }
 
    return {};

@@ -26,6 +26,7 @@
 #include <graphene/chain/database.hpp>
 #include <graphene/chain/hardfork.hpp>
 #include <graphene/protocol/pq_key.hpp>
+#include <graphene/protocol/key_memo.hpp>
 #include <fc/exception/exception.hpp>
 
 namespace graphene { namespace chain {
@@ -52,6 +53,13 @@ void_result key_transfer_evaluator::do_evaluate(const key_transfer_operation& op
                  "key_transfer memo classical from key must be zeroed (PQ-only path)" );
       FC_ASSERT( op.memo->to == public_key_type(),
                  "key_transfer memo classical to key must be zeroed (PQ-only path)" );
+   }
+
+   // FS-1A binding assert: key_memo recipient_kem must hash to op.to_key_hash
+   if ( op.key_memo.valid() )
+   {
+      FC_ASSERT( key_memo_key_hash( op.key_memo->recipient_kem ) == op.to_key_hash,
+                 "key_transfer key_memo recipient_kem must bind to to_key_hash" );
    }
 
    return {};
