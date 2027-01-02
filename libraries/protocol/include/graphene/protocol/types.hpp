@@ -27,6 +27,8 @@
 #include <vector>
 #include <deque>
 #include <cstdint>
+#include <array>
+#include <string>
 
 #include <boost/preprocessor/seq/for_each.hpp>
 #include <boost/preprocessor/seq/transform.hpp>
@@ -46,6 +48,9 @@
 #include <fc/crypto/sha256.hpp>
 #include <fc/crypto/hash160.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/slhdsa.hpp>
+#include <fc/crypto/pq_types.hpp>
 #include <fc/reflect/reflect.hpp>
 #include <fc/reflect/variant.hpp>
 #include <fc/optional.hpp>
@@ -149,79 +154,130 @@ using private_key_type = fc::ecc::private_key;
 using chain_id_type = fc::sha256;
 using ratio_type = boost::rational<int32_t>;
 
-/**
- * @note
- * If one of the following bits is set in asset issuer permissions,
- * it means the asset issuer (or owner for bitassets) has the permission to update
- * the corresponding flag, parameters or perform certain actions.
- * - @ref charge_market_fee
- * - @ref white_list
- * - @ref override_authority
- * - @ref transfer_restricted
- * - @ref disable_force_settle
- * - @ref global_settle
- * - @ref disable_confidential
- * - @ref witness_fed_asset
- * - @ref committee_fed_asset
- *
- * @note
- * If one of the following bits is set in asset issuer permissions,
- * it means the asset issuer (or owner for bitassets) does NOT have the permission to update
- * the corresponding flag, parameters or perform certain actions.
- * This is to be compatible with old client software.
- * - @ref lock_max_supply
- * - @ref disable_new_supply
- * - @ref disable_mcr_update
- * - @ref disable_icr_update
- * - @ref disable_mssr_update
- * - @ref disable_bsrm_update
- * - @ref disable_collateral_bidding
- *
- * @note
- * For @ref disable_mcr_update, @ref disable_icr_update and @ref disable_mssr_update,
- * if one of these is set in asset issuer permissions, and
- * - if the bitasset owner has set a value for the corresponding parameter, the value can not be updated,
- * - if the bitasset owner has not set a value for the corresponding parameter, the parameter can still be
- *   updated by the price feed producers.
- *
- */
-enum asset_issuer_permission_flags {
-    // Permission-enabling bits begin
-    // If one of the following bits is set in asset issuer permissions,
-    // it means the asset issuer (or owner for bitassets) has the permission to update
-    // the corresponding flag, parameters or perform certain actions.
-    // Note: This comment is copied and reformatted above for better Doxygen documentation formatting.
-    charge_market_fee    = 0x01, ///< market trades in this asset may be charged
-    white_list           = 0x02, ///< accounts must be whitelisted in order to hold or transact this asset
-    override_authority   = 0x04, ///< issuer may transfer asset back to himself
-    transfer_restricted  = 0x08, ///< require the issuer to be one party to every transfer
-    disable_force_settle = 0x10, ///< disable force settling
-    global_settle        = 0x20, ///< allow the bitasset owner to force a global settlement, permission only
-    disable_confidential = 0x40, ///< disallow the asset to be used with confidential transactions
-    witness_fed_asset    = 0x80, ///< the bitasset is to be fed by witnesses
-    committee_fed_asset  = 0x100, ///< the bitasset is to be fed by the committee
-    // Permission-enabling bits end
+//------------------------------------------------------------------------------
+// public_key_type: restored as legacy 33-byte secp256k1 wrapper.
+// PQ keys use the separate pq_public_key_type (see pq_key.hpp).
+//------------------------------------------------------------------------------
+struct public_key_type
+{
+   fc::ecc::public_key_data _key;
 
-    // Permission-disabling bits begin
-    // If one of the following bits is set in asset issuer permissions,
-    // it means the asset issuer (or owner for bitassets) does NOT have the permission to update
-    // the corresponding flag, parameters or perform certain actions.
-    // This is to be compatible with old client software.
-    // Note: This comment is copied and reformatted above for better Doxygen documentation formatting.
-    lock_max_supply      = 0x200, ///< the max supply of the asset can not be updated
-    disable_new_supply   = 0x400, ///< unable to create new supply for the asset
-    // For disable_mcr_update, disable_icr_update and disable_mssr_update,
-    // if one of these is set in asset issuer permissions, and
-    // - if the bitasset owner has set a value for the corresponding parameter, the value can not be updated,
-    // - if the bitasset owner has not set a value for the corresponding parameter, the parameter can still be
-    //   updated by the price feed producers.
-    // Note: This comment is copied and reformatted above for better Doxygen documentation formatting.
-    disable_mcr_update   = 0x800, ///< the bitasset owner can not update MCR, permission only
-    disable_icr_update   = 0x1000, ///< the bitasset owner can not update ICR, permission only
-    disable_mssr_update  = 0x2000, ///< the bitasset owner can not update MSSR, permission only
-    disable_bsrm_update  = 0x4000, ///< the bitasset owner can not update BSRM, permission only
-    disable_collateral_bidding = 0x8000  ///< Can not bid collateral after a global settlement
-    // Permission-disabling bits end
+   public_key_type() : _key() {}
+   public_key_type( const fc::ecc::public_key_data& data ) : _key( data ) {}
+   public_key_type( const fc::ecc::public_key& pubkey );
+   explicit public_key_type( const std::string& base58str );
+
+   explicit operator fc::ecc::public_key_data() const { return _key; }
+   explicit operator fc::ecc::public_key() const { return fc::ecc::public_key( _key ); }
+   explicit operator std::string() const;
+
+   uint8_t which() const { return 0; }  // Always tag 0 (legacy secp256k1)
+
+   static bool is_valid( const std::string& base58str, const std::string& prefix = GRAPHENE_ADDRESS_PREFIX );
+};
+
+inline bool operator == ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key == p2._key; }
+inline bool operator != ( const public_key_type& p1, const public_key_type& p2 ) { return p1._key != p2._key; }
+
+// WIRE-6: upstream-compatible ordering. order by address(a) < address(b), where
+// address = ripemd160( sha512( compressed_ecc_public_key ) ), not by raw key
+// bytes. Defined in types.cpp (address.hpp includes this header, so the
+// definition cannot live here without a circular include).
+bool operator <  ( const public_key_type& p1, const public_key_type& p2 );
+
+class pubkey_comparator {
+public:
+    inline bool operator()( const public_key_type& a, const public_key_type& b ) const {
+        return a < b;
+    }
+};
+
+//------------------------------------------------------------------------------
+// pq_public_key_type: new post-quantum key type with stable tags.
+//   0 = ML-DSA-87 (2592 B public key)
+//   1 = ML-DSA-65 (1952 B public key, reserved, not implemented)
+//   2 = SLH-DSA (32/64 B key, agility registry only)
+//   3 = SHA-256 key commitment (32 B)
+//------------------------------------------------------------------------------
+struct pq_public_key_type
+{
+   uint8_t  _tag = 0;   // 0=ML-DSA-87, 1=ML-DSA-65(reserved), 2=SLH-DSA, 3=SHA-256 commitment
+   std::vector<char> _data;
+
+   pq_public_key_type() : _tag(0) {}
+   pq_public_key_type( uint8_t tag, const std::vector<char>& data ) : _tag(tag), _data(data) {}
+   pq_public_key_type( uint8_t tag, const char* data, size_t size ) : _tag(tag), _data(data, data + size) {}
+
+   uint8_t  which() const { return _tag; }
+   const std::vector<char>& data() const { return _data; }
+   size_t   data_size() const { return _data.size(); }
+
+   fc::sha256 key_id() const;  // Spec F.1 / BSIP-151: SHA-256(tag || data)
+
+   std::string to_string() const;
+   static pq_public_key_type from_string( const std::string& s );
+};
+
+inline bool operator == ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return p1._tag == p2._tag && p1._data == p2._data; }
+inline bool operator != ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return p1._tag != p2._tag || p1._data != p2._data; }
+inline bool operator <  ( const pq_public_key_type& p1, const pq_public_key_type& p2 ) { return std::tie(p1._tag, p1._data) < std::tie(p2._tag, p2._data); }
+
+//------------------------------------------------------------------------------
+// pq_kem_key_type: ML-KEM-1024 encapsulation key for PQ memos.
+//   Tag 0 = ML-KEM-1024 encapsulation key (1568 B)
+//   Uses BTSKEM base58 prefix with SHA-384 checksum.
+//   Separate from pq_public_key_type to avoid confusion with signature keys.
+//------------------------------------------------------------------------------
+struct pq_kem_key_type
+{
+   uint8_t  _tag = 0;   // 0 = ML-KEM-1024 encapsulation key (1568 B)
+   std::vector<char> _data;
+
+   pq_kem_key_type() : _tag(0) {}
+   pq_kem_key_type( const std::vector<char>& data ) : _tag(0), _data(data)
+   {
+      FC_ASSERT( data.size() == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+                 "pq_kem_key_type: ML-KEM-1024 EK must be ${n} bytes, got ${a}",
+                 ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", data.size()) );
+   }
+   pq_kem_key_type( const char* data, size_t size ) : _tag(0), _data(data, data + size)
+   {
+      FC_ASSERT( size == fc::ML_KEM_1024_ENCAP_KEY_SIZE,
+                 "pq_kem_key_type: ML-KEM-1024 EK must be ${n} bytes, got ${a}",
+                 ("n", fc::ML_KEM_1024_ENCAP_KEY_SIZE)("a", size) );
+   }
+
+   uint8_t  which() const { return _tag; }
+   const std::vector<char>& data() const { return _data; }
+   size_t   data_size() const { return _data.size(); }
+
+   fc::sha256 key_id() const;  // Spec F.1 / BSIP-151: SHA-384(tag || data)[0:32]
+
+   std::string to_string() const;
+   static pq_kem_key_type from_string( const std::string& s );
+};
+
+inline bool operator == ( const pq_kem_key_type& p1, const pq_kem_key_type& p2 ) { return p1._tag == p2._tag && p1._data == p2._data; }
+inline bool operator != ( const pq_kem_key_type& p1, const pq_kem_key_type& p2 ) { return p1._tag != p2._tag || p1._data != p2._data; }
+inline bool operator <  ( const pq_kem_key_type& p1, const pq_kem_key_type& p2 ) { return std::tie(p1._tag, p1._data) < std::tie(p2._tag, p2._data); }
+
+enum asset_issuer_permission_flags {
+    charge_market_fee    = 0x01,
+    white_list           = 0x02,
+    override_authority   = 0x04,
+    transfer_restricted  = 0x08,
+    disable_force_settle = 0x10,
+    global_settle        = 0x20,
+    disable_confidential = 0x40,
+    witness_fed_asset    = 0x80,
+    committee_fed_asset  = 0x100,
+    lock_max_supply      = 0x200,
+    disable_new_supply   = 0x400,
+    disable_mcr_update   = 0x800,
+    disable_icr_update   = 0x1000,
+    disable_mssr_update  = 0x2000,
+    disable_bsrm_update  = 0x4000,
+    disable_collateral_bidding = 0x8000
 };
 
 /// The bits that can be used in asset issuer permissions for non-UIA assets
@@ -290,7 +346,7 @@ const static uint16_t PERMISSION_ONLY_MASK =
         | disable_bsrm_update;
 /// The bits that can be used in flags for non-UIA assets
 const static uint16_t VALID_FLAGS_MASK = ASSET_ISSUER_PERMISSION_MASK & (uint16_t)(~PERMISSION_ONLY_MASK);
-/// the bits that can be used in flags for UIA assets
+/// The bits that can be used in flags for UIA assets
 const static uint16_t UIA_VALID_FLAGS_MASK = UIA_ASSET_ISSUER_PERMISSION_MASK;
 
 enum reserved_spaces {
@@ -309,39 +365,15 @@ using signature_type = fc::ecc::compact_signature;
 using share_type = safe<int64_t>;
 using weight_type = uint16_t;
 
-struct public_key_type {
-    struct binary_key {
-        binary_key() = default;
-        uint32_t check = 0;
-        fc::ecc::public_key_data data;
-    };
-    fc::ecc::public_key_data key_data;
-    public_key_type();
-    public_key_type(const fc::ecc::public_key_data& data);
-    public_key_type(const fc::ecc::public_key& pubkey);
-    explicit public_key_type(const std::string& base58str);
-    operator fc::ecc::public_key_data() const;
-    operator fc::ecc::public_key() const;
-    explicit operator std::string() const;
-    friend bool operator == (const public_key_type& p1, const fc::ecc::public_key& p2);
-    friend bool operator == (const public_key_type& p1, const public_key_type& p2);
-    friend bool operator != (const public_key_type& p1, const public_key_type& p2);
-    friend bool operator <  (const public_key_type& p1, const public_key_type& p2);
-};
-
-class pubkey_comparator {
-public:
-    inline bool operator()(const public_key_type& a, const public_key_type& b) const {
-        return a.key_data < b.key_data;
-    }
-};
-
 struct fee_schedule;
+
 } }  // graphene::protocol
 
+FC_REFLECT( graphene::protocol::public_key_type, (_key) )
+FC_REFLECT( graphene::protocol::pq_public_key_type, (_tag)(_data) )
+FC_REFLECT( graphene::protocol::pq_kem_key_type, (_tag)(_data) )
+
 namespace fc {
-void to_variant(const graphene::protocol::public_key_type& var,  fc::variant& vo, uint32_t max_depth = 2);
-void from_variant(const fc::variant& var,  graphene::protocol::public_key_type& vo, uint32_t max_depth = 2);
 
 
 template<>
@@ -383,10 +415,11 @@ GRAPHENE_DEFINE_IDS(protocol, protocol_ids, /*protocol objects are not prefixed*
                     /* 1.20.x */ (samet_fund)
                     /* 1.21.x */ (credit_offer)
                     /* 1.22.x */ (credit_deal)
-                   )
+                    /* 1.23.x */ (key_balance) // BTS-KA-1: key balance object (Fork 3)
+                    /* 1.24.x */ (oracle)       // oracle_id_type used by asset_ops.hpp price_oracle_id
 
-FC_REFLECT(graphene::protocol::public_key_type, (key_data))
-FC_REFLECT(graphene::protocol::public_key_type::binary_key, (data)(check))
+                     /* 1.25.x */ (reference_asset) // reference_asset_id_type used by reference_mapping in oracle.hpp
+                   )
 
 FC_REFLECT_TYPENAME(graphene::protocol::share_type)
 FC_REFLECT(graphene::protocol::void_t,)
@@ -410,11 +443,12 @@ FC_REFLECT_ENUM(graphene::protocol::asset_issuer_permission_flags,
                 (disable_collateral_bidding)
                )
 
-namespace fc { namespace raw {
-   extern template void pack( datastream<size_t>& s, const graphene::protocol::public_key_type& tx,
-                              uint32_t _max_depth );
-   extern template void pack( datastream<char*>& s, const graphene::protocol::public_key_type& tx,
-                              uint32_t _max_depth );
-   extern template void unpack( datastream<const char*>& s, graphene::protocol::public_key_type& tx,
-                                uint32_t _max_depth );
-} } // fc::raw
+
+// Include the exact-size PQ key codec here so every translation unit that
+// includes the fundamental protocol types also sees its fc::raw overloads and
+// the reflected-dispatch specialization. Without this, a nested
+// pq_public_key_type (map value, pair member, static_variant alternative)
+// would serialize through the reflected member layout (length-prefixed
+// vector<char>) instead of the exact-size BSIP-137 format. pq_key.hpp includes
+// this header first, so the include guard makes the ordering safe.
+#include <graphene/protocol/pq_key.hpp>

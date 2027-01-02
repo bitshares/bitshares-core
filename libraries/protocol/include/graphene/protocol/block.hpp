@@ -50,15 +50,32 @@ namespace graphene { namespace protocol {
       const block_id_type&       id()const;
       const fc::ecc::public_key& signee()const;
       void                       sign( const fc::ecc::private_key& signer );
+      /** Sign the block with an ML-DSA-87 witness key. The PQ signature covers the
+       *  block header, the classical witness signature, and the witness PQ key id. */
+      void                       sign_pq( const fc::mldsa87_private_key& signer,
+                                          const fc::sha256& chain_id,
+                                          const pq_public_key_type& pq_key );
       bool                       validate_signee( const fc::ecc::public_key& expected_signee )const;
+      /** Verify the block's PQ signature against the expected witness PQ key. */
+      bool                       validate_pq_signee( const fc::sha256& chain_id,
+                                                    const pq_public_key_type& expected_pq_key )const;
+      /** Recompute the PQ signing digest over this header. */
+      fc::sha256                 pq_signing_digest( const fc::sha256& chain_id,
+                                                   const pq_public_key_type& pq_key )const;
 
       signature_type             witness_signature;
+      /** Post-quantum witness signature (gated: zero bytes in legacy format). */
+      fc::raw::pq_gated< pq_signature_type > witness_pq_signature;
+      /** BTS-PQ-1 Task 3.3: Post-quantum state anchor (gated: zero bytes in legacy format).
+       *  Emitted 10 minutes after PQ serialization activation. */
+      fc::raw::pq_gated< fc::sha256 > state_anchor;
 
       signed_block_header() = default;
       explicit signed_block_header( const block_header& header ) : block_header( header ) {}
    protected:
       mutable fc::ecc::public_key _signee;
       mutable block_id_type       _block_id;
+      mutable fc::raw::pq_format  _block_id_format = fc::raw::pq_format::legacy;
    };
 
    class signed_block : public signed_block_header
@@ -73,7 +90,7 @@ namespace graphene { namespace protocol {
 } } // graphene::protocol
 
 FC_REFLECT( graphene::protocol::block_header, (previous)(timestamp)(witness)(transaction_merkle_root)(extensions) )
-FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature) )
+FC_REFLECT_DERIVED( graphene::protocol::signed_block_header, (graphene::protocol::block_header), (witness_signature)(witness_pq_signature)(state_anchor) )
 FC_REFLECT_DERIVED( graphene::protocol::signed_block, (graphene::protocol::signed_block_header), (transactions) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::block_header)

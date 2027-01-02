@@ -32,7 +32,7 @@
 
 #define GRAPHENE_MAX_NESTED_OBJECTS (200)
 
-const std::string GRAPHENE_CURRENT_DB_VERSION = "20230906";
+const std::string GRAPHENE_CURRENT_DB_VERSION = "4"; // BTS-PQ-1: PQ authorities, pq_key_auths, key_balance_object, PQ-signed checkpoints
 
 #define GRAPHENE_RECENTLY_MISSED_COUNT_INCREMENT             4
 #define GRAPHENE_RECENTLY_MISSED_COUNT_DECREMENT             3

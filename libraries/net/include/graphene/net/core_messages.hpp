@@ -27,12 +27,16 @@
 
 #include <fc/crypto/ripemd160.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <fc/crypto/sha224.hpp>
 #include <fc/crypto/sha256.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/mlkem.hpp>
 #include <fc/network/ip.hpp>
 #include <fc/time.hpp>
 #include <fc/variant_object.hpp>
 #include <fc/exception/exception.hpp>
 #include <fc/io/enum_type.hpp>
+#include <fc/static_variant.hpp>
 
 #include <graphene/protocol/block.hpp>
 
@@ -44,6 +48,10 @@ namespace graphene { namespace net {
   using graphene::protocol::transaction_id_type;
   using graphene::protocol::signed_block;
 
+  // BTS-PQ-1 R4-PT-02: node_id_t restored to public_key_data (33 bytes) so
+  // hello node_public_key serialises as exactly 33 bytes for legacy framing
+  // compatibility. ML-DSA-87 identity travels in hello user_data (pq_identity_key)
+  // rather than in node_id_t.
   typedef fc::ecc::public_key_data node_id_t;
   typedef fc::ripemd160 item_hash_t;
   struct item_id
@@ -85,6 +93,11 @@ namespace graphene { namespace net {
     check_firewall_reply_message_type            = 5015,
     get_current_connections_request_message_type = 5016,
     get_current_connections_reply_message_type   = 5017,
+    pq_key_confirmation_message_type             = 5098,
+    chunk_manifest_request_message_type          = 5050,
+    chunk_manifest_response_message_type         = 5051,
+    segment_request_message_type                 = 5052,
+    segment_response_message_type                = 5053,
     core_message_type_last                       = 5099
   };
 
@@ -186,6 +199,74 @@ namespace graphene { namespace net {
     {}
   };
 
+  // Summary of one segment within a chunk, carried in chunk manifest responses.
+  struct segment_summary
+  {
+    static const core_message_type_enum type;
+
+    uint32_t      segment_index = 0;
+    uint32_t      start_height = 0;
+    uint32_t      end_height = 0;
+    uint32_t      block_count = 0;
+    uint64_t      stored_size = 0;       // byte length of stored (codec) bytes on wire
+    uint64_t      uncompressed_size = 0; // byte length of canonical uncompressed bytes
+    uint8_t       codec = 0;             // segment_codec: 0=raw, 1=zlib, 2=zstd
+    fc::sha256    segment_hash;          // SHA256 over stored bytes
+
+    segment_summary() {}
+  };
+
+  struct chunk_manifest_request
+  {
+    static const core_message_type_enum type;
+
+    uint32_t start_height = 0; // anchor height at chunk start (exclusive)
+    uint32_t end_height = 0;   // anchor height at chunk end (inclusive)
+
+    chunk_manifest_request() {}
+    chunk_manifest_request( uint32_t s, uint32_t e ) : start_height( s ), end_height( e ) {}
+  };
+
+  struct chunk_manifest_response
+  {
+    static const core_message_type_enum type;
+
+    uint32_t        start_height = 0;
+    uint32_t        end_height = 0;
+    block_id_type   start_block_id;
+    block_id_type   end_block_id;
+    uint32_t        block_count = 0;
+    fc::sha256      chunk_hash; // SHA256 over canonical uncompressed bytes
+    std::vector<segment_summary> segments;
+
+    chunk_manifest_response() {}
+  };
+
+  struct segment_request
+  {
+    static const core_message_type_enum type;
+
+    uint32_t start_height = 0;
+    uint32_t end_height = 0;
+    uint32_t segment_index = 0;
+
+    segment_request() {}
+    segment_request( uint32_t s, uint32_t e, uint32_t i )
+      : start_height( s ), end_height( e ), segment_index( i ) {}
+  };
+
+  struct segment_response
+  {
+    static const core_message_type_enum type;
+
+    uint32_t       start_height = 0;
+    uint32_t       end_height = 0;
+    uint32_t       segment_index = 0;
+    std::vector<char> data; // stored (codec) segment bytes
+
+    segment_response() {}
+  };
+
   struct hello_message
   {
     static const core_message_type_enum type;
@@ -196,6 +277,8 @@ namespace graphene { namespace net {
     uint16_t                   inbound_port;
     uint16_t                   outbound_port;
     node_id_t                  node_public_key;
+    // BTS-PQ-1 Task 3.2: signed_shared_secret is a plain compact_signature (65 bytes)
+    // for legacy compatibility. PQ transcript signature is in user_data only.
     fc::ecc::compact_signature signed_shared_secret;
     fc::sha256                 chain_id;
     fc::variant_object         user_data;
@@ -225,6 +308,19 @@ namespace graphene { namespace net {
   struct connection_accepted_message
   {
     static const core_message_type_enum type;
+
+    // BTS-PQ-1 Task 3.2: P2P bidirectional KEM handshake
+    // Responder's PQ memo key (ML-KEM-1024 encapsulation key, base58)
+    fc::optional< std::string > pq_memo_key;
+    // Responder's ML-DSA-87 identity key (base58), used to verify the transcript signature
+    fc::optional< std::string > pq_identity_key;
+    // Responder's KEM encapsulation to the initiator's key (base58)
+    fc::optional< std::string > kem_ct_to_initiator;
+    // BTS-PQ-1 Task 3.2: P2P transcript-signed downgrade protection
+    // ML-DSA-87 signature over connection_accepted transcript
+    fc::optional< std::string > pq_transcript_signature;
+    // BTS-PQ-1 Arena R4-PT-08: responder's PQ format fingerprint
+    fc::optional< std::string > pq_format;
 
     connection_accepted_message() {}
   };
@@ -264,7 +360,27 @@ namespace graphene { namespace net {
   {
     static const core_message_type_enum type;
 
+    // BTS-PQ-1 Task 3.2: initiator-to-responder ML-KEM-1024 ciphertext (base58).
+    // Sent after connection_accepted so the responder can complete the
+    // bidirectional KEM handshake.
+    fc::optional< std::string > pq_kem_ct_to_responder;
+
     address_request_message() {}
+  };
+
+  struct pq_key_confirmation_message
+  {
+    static const core_message_type_enum type;
+
+    // BTS-PQ-1 Task 3.2 / P2P-01: key confirmation after bidirectional KEM handshake.
+    // Payload = HMAC-SHA-256(confirm_key, role || transcript_hash), where:
+    //   - confirm_key = HKDF-SHA384(pq_session_secret, "BTS-PQ-P2P/confirm-key")
+    //   - role = "initiator" (sent by initiator) or "responder" (sent by responder)
+    //   - transcript_hash = SHA-384 of full handshake transcript (hello, both KEM CTs, ECDH secret)
+    // This binds confirmation to role and full transcript to prevent reflection attacks.
+    std::vector<char> confirmation;
+
+    pq_key_confirmation_message() {}
   };
 
   enum class peer_connection_direction { unknown, inbound, outbound };
@@ -422,6 +538,11 @@ FC_REFLECT_ENUM( graphene::net::core_message_type_enum,
                  (check_firewall_reply_message_type)
                  (get_current_connections_request_message_type)
                  (get_current_connections_reply_message_type)
+                 (pq_key_confirmation_message_type)
+                 (chunk_manifest_request_message_type)
+                 (chunk_manifest_response_message_type)
+                 (segment_request_message_type)
+                 (segment_response_message_type)
                  (core_message_type_last) )
 FC_REFLECT_ENUM(graphene::net::rejection_reason_code, (unspecified)
                                                  (different_chain)
@@ -453,6 +574,7 @@ FC_REFLECT_TYPENAME( graphene::net::hello_message )
 FC_REFLECT_TYPENAME( graphene::net::connection_accepted_message )
 FC_REFLECT_TYPENAME( graphene::net::connection_rejected_message )
 FC_REFLECT_TYPENAME( graphene::net::address_request_message )
+FC_REFLECT_TYPENAME( graphene::net::pq_key_confirmation_message )
 FC_REFLECT_TYPENAME( graphene::net::address_info )
 FC_REFLECT_TYPENAME( graphene::net::address_message )
 FC_REFLECT_TYPENAME( graphene::net::closing_connection_message )
@@ -463,6 +585,11 @@ FC_REFLECT_TYPENAME( graphene::net::check_firewall_reply_message )
 FC_REFLECT_TYPENAME( graphene::net::get_current_connections_request_message )
 FC_REFLECT_TYPENAME( graphene::net::current_connection_data )
 FC_REFLECT_TYPENAME( graphene::net::get_current_connections_reply_message )
+FC_REFLECT_TYPENAME( graphene::net::segment_summary )
+FC_REFLECT_TYPENAME( graphene::net::chunk_manifest_request )
+FC_REFLECT_TYPENAME( graphene::net::chunk_manifest_response )
+FC_REFLECT_TYPENAME( graphene::net::segment_request )
+FC_REFLECT_TYPENAME( graphene::net::segment_response )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::trx_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::block_message )
@@ -476,6 +603,7 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::hello_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::connection_accepted_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::connection_rejected_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_request_message )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::pq_key_confirmation_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_info )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::address_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::closing_connection_message )
@@ -486,10 +614,106 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::check_firewall_reply_mes
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_request_message )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::current_connection_data )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::get_current_connections_reply_message )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::segment_summary )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::chunk_manifest_request )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::chunk_manifest_response )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::segment_request )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::net::segment_response )
+
+//------------------------------------------------------------------------------
+// BTS-PQ-1 F1: legacy-compatible optional-field codecs for handshake messages.
+// Upstream (pre-PQ) connection_accepted_message and address_request_message had
+// empty payloads. Emit zero bytes when every PQ optional is absent so a legacy
+// peer receives the exact upstream bytes; otherwise emit the full optional
+// sequence. Unpack treats an empty payload as legacy with all fields absent.
+//------------------------------------------------------------------------------
+namespace fc { namespace raw {
+
+   inline bool has_pq_optional( const graphene::net::connection_accepted_message& v )
+   {
+      return v.pq_memo_key.valid() || v.pq_identity_key.valid() ||
+             v.kem_ct_to_initiator.valid() || v.pq_transcript_signature.valid() ||
+             v.pq_format.valid();
+   }
+
+   template<typename Stream>
+   inline void pack( Stream& s, const graphene::net::connection_accepted_message& v,
+                     uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( !has_pq_optional( v ) )
+         return;
+      fc::raw::pack( s, v.pq_memo_key, _max_depth );
+      fc::raw::pack( s, v.pq_identity_key, _max_depth );
+      fc::raw::pack( s, v.kem_ct_to_initiator, _max_depth );
+      fc::raw::pack( s, v.pq_transcript_signature, _max_depth );
+      fc::raw::pack( s, v.pq_format, _max_depth );
+   }
+
+   template<typename Stream>
+   inline void unpack( Stream& s, graphene::net::connection_accepted_message& v,
+                       uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( s.remaining() == 0 )
+      {
+         // Legacy empty payload: all PQ optionals absent.
+         v = graphene::net::connection_accepted_message();
+         return;
+      }
+      fc::raw::unpack( s, v.pq_memo_key, _max_depth );
+      fc::raw::unpack( s, v.pq_identity_key, _max_depth );
+      fc::raw::unpack( s, v.kem_ct_to_initiator, _max_depth );
+      fc::raw::unpack( s, v.pq_transcript_signature, _max_depth );
+      fc::raw::unpack( s, v.pq_format, _max_depth );
+   }
+
+   inline size_t pack_size( const graphene::net::connection_accepted_message& v )
+   {
+      if( !has_pq_optional( v ) )
+         return 0;
+      return fc::raw::pack_size( v.pq_memo_key ) +
+             fc::raw::pack_size( v.pq_identity_key ) +
+             fc::raw::pack_size( v.kem_ct_to_initiator ) +
+             fc::raw::pack_size( v.pq_transcript_signature ) +
+             fc::raw::pack_size( v.pq_format );
+   }
+
+   template<typename Stream>
+   inline void pack( Stream& s, const graphene::net::address_request_message& v,
+                     uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( !v.pq_kem_ct_to_responder.valid() )
+         return;
+      fc::raw::pack( s, v.pq_kem_ct_to_responder, _max_depth );
+   }
+
+   template<typename Stream>
+   inline void unpack( Stream& s, graphene::net::address_request_message& v,
+                       uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      if( s.remaining() == 0 )
+      {
+         // Legacy empty payload: PQ optional absent.
+         v = graphene::net::address_request_message();
+         return;
+      }
+      fc::raw::unpack( s, v.pq_kem_ct_to_responder, _max_depth );
+   }
+
+   inline size_t pack_size( const graphene::net::address_request_message& v )
+   {
+      if( !v.pq_kem_ct_to_responder.valid() )
+         return 0;
+      return fc::raw::pack_size( v.pq_kem_ct_to_responder );
+   }
+
+} } // fc::raw
 
 #include <unordered_map>
 #include <fc/crypto/city.hpp>
-#include <fc/crypto/sha224.hpp>
 namespace std
 {
     template<>

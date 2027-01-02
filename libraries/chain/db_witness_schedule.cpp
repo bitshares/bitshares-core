@@ -37,6 +37,8 @@ witness_id_type database::get_scheduled_witness( uint32_t slot_num )const
 {
    const dynamic_global_property_object& dpo = get_dynamic_global_properties();
    const witness_schedule_object& wso = get_witness_schedule_object();
+   FC_ASSERT( !wso.current_shuffled_witnesses.empty(),
+              "Cannot select a scheduled witness: witness schedule is empty" );
    uint64_t current_aslot = dpo.current_aslot + slot_num;
    return wso.current_shuffled_witnesses[ current_aslot % wso.current_shuffled_witnesses.size() ];
 }
@@ -87,7 +89,8 @@ uint32_t database::update_witness_missed_blocks( const signed_block& b )
    const auto& witnesses = witness_schedule_id_type()(*this).current_shuffled_witnesses;
    if( missed_blocks < witnesses.size() )
       for( uint32_t i = 0; i < missed_blocks; ++i ) {
-         const auto& witness_missed = get_scheduled_witness( i+1 )(*this);
+         auto witness_id = get_scheduled_witness( i+1 );
+         const auto& witness_missed = witness_id(*this);
          modify( witness_missed, []( witness_object& w ) {
             w.total_missed++;
          });
@@ -101,10 +104,43 @@ uint32_t database::witness_participation_rate()const
    return uint64_t(GRAPHENE_100_PERCENT) * fc::popcount(dpo.recent_slots_filled) / 128;
 }
 
+uint32_t database::witness_pq_registration_rate()const
+{
+   const global_property_object& gpo = get_global_properties();
+   if( gpo.active_witnesses.empty() )
+      return 0;
+
+   uint32_t pq_count = 0;
+   for( const witness_id_type& wid : gpo.active_witnesses )
+   {
+      const witness_object& wit = get(wid);
+      if( wit.pq_signing_key.valid() )
+         pq_count++;
+   }
+
+   return uint64_t(GRAPHENE_100_PERCENT) * pq_count / gpo.active_witnesses.size();
+}
+
 void database::update_witness_schedule()
 {
    const witness_schedule_object& wso = get_witness_schedule_object();
    const global_property_object& gpo = get_global_properties();
+
+   if( gpo.active_witnesses.empty() )
+   {
+      // An empty active set can occur after the PQ witness deadline when no
+      // PQ-keyed witness exists. Keep an empty schedule instead of dividing by
+      // zero; block production must stall rather than re-admit a classical-only
+      // witness.
+      if( !wso.current_shuffled_witnesses.empty() )
+      {
+         modify( wso, []( witness_schedule_object& _wso )
+         {
+            _wso.current_shuffled_witnesses.clear();
+         } );
+      }
+      return;
+   }
 
    if( head_block_num() % gpo.active_witnesses.size() == 0 )
    {

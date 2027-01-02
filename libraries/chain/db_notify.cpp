@@ -21,6 +21,8 @@
 #include <graphene/chain/liquidity_pool_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
+#include <graphene/chain/oracle_object.hpp>
+#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/impacted.hpp>
 #include <graphene/chain/hardfork.hpp>
 
@@ -38,6 +40,12 @@ struct get_impacted_account_visitor
    {}
 
    using result_type = void;
+
+   template<typename T>
+   void operator()( const T& op )
+   {
+      _impacted.insert( op.fee_payer() );
+   }
 
    void operator()( const transfer_operation& op )
    {
@@ -268,6 +276,13 @@ struct get_impacted_account_visitor
       for( const auto& in : op.inputs )
          add_authority_accounts( _impacted, in.owner );
    }
+   void operator()( const unblind_to_pq_account_operation& op )
+   {
+      _impacted.insert( op.fee_payer() );
+      _impacted.insert( op.to );
+      for( const auto& in : op.inputs )
+         add_authority_accounts( _impacted, in.owner );
+   }
    void operator()( const asset_settle_cancel_operation& op )
    {
       _impacted.insert( op.fee_payer() ); // account
@@ -386,6 +401,34 @@ struct get_impacted_account_visitor
    {
       _impacted.insert( op.fee_payer() ); // account
    }
+   void operator()( const stealth_transfer_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      for( const auto& out : op.outputs )
+         add_authority_accounts( _impacted, out.owner );
+   }
+   void operator()( const freeze_blind_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // voter
+   }
+   void operator()( const turnstile_reproof_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      add_authority_accounts( _impacted, op.owner );
+      add_authority_accounts( _impacted, op.new_output.owner );
+   }
+   void operator()( const parity_review_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // voter
+   }
+   void operator()( const stealth_explicit_spend_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // GRAPHENE_TEMP_ACCOUNT
+      for( const auto& in : op.inputs )
+         add_authority_accounts( _impacted, in.owner );
+      for( const auto& out : op.outputs )
+         add_authority_accounts( _impacted, out.owner );
+   }
    void operator()( const credit_deal_expired_operation& op )
    {
       _impacted.insert( op.offer_owner );
@@ -394,6 +437,55 @@ struct get_impacted_account_visitor
    void operator()( const credit_deal_update_operation& op )
    {
       _impacted.insert( op.fee_payer() ); // account
+   }
+   void operator()( const account_migrate_pq_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // account
+   }
+   void operator()( const recovery_commitment_operation& op )
+   {
+      _impacted.insert( op.fee_payer() ); // account
+   }
+   void operator()( const key_transfer_operation& op )
+   {
+      _impacted.insert( op.from ); // sender only; recipient has no account yet
+   }
+   void operator()( const key_claim_operation& op )
+   {
+      _impacted.insert( op.deposit_to_account ); // recipient account
+   }
+   void operator()( const key_account_create_operation& op )
+   {
+      if( op.fee_paying_account.valid() )
+         _impacted.insert( *op.fee_paying_account ); // registrar-style fee payer
+      // else: new account id not knowable client-side; object-creation notification emits history
+   }
+   void operator()( const protocol::attest_anchor_operation& op )
+   {
+      _impacted.insert( op.witness );
+   }
+   void operator()( const protocol::dispute_anchor_operation& op )
+   {
+      _impacted.insert( op.disputing_account );
+   }
+   // RS-1: key-space ops emit no impacted accounts (BTS-KA-1 §4.6 pull-only privacy).
+   // Receiving at a key hash emits no impacted account; claiming into an account
+   // is the only event that links key hashes to an account identity.
+   void operator()( const key_to_key_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
+   void operator()( const key_to_blind_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
+   void operator()( const blind_to_key_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
+   }
+   void operator()( const key_to_account_transfer_operation& op )
+   {
+      // intentionally empty — key-space op, no impacted accounts
    }
 };
 
@@ -510,6 +602,18 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
            accounts.insert( aobj->offer_owner );
            accounts.insert( aobj->borrower );
            break;
+        } case oracle_object_type:{
+           const auto* aobj = dynamic_cast<const oracle_object*>( obj );
+           accounts.insert( aobj->owner );
+           // Producers are impacted too: an account learns that an oracle it publishes to
+           // was reconfigured or removed from under it.
+           for( const auto& p : aobj->options.producers )
+              accounts.insert( p.first );
+           break;
+        } case reference_asset_object_type:{
+           const auto* aobj = dynamic_cast<const reference_asset_object*>( obj );
+           accounts.insert( aobj->creator );
+           break;
         }
         // Do not have a default fallback so that there will be a compiler warning when a new type is added
       }
@@ -574,6 +678,22 @@ static void get_relevant_accounts( const object* obj, flat_set<account_id_type>&
               accounts.insert( aobj->borrower );
               break;
            }
+           case impl_registry_object_object_type: {
+               break;
+            }
+            case impl_anchor_object_type: {
+               // The anchor chain is not owned by an account; attestations
+               // carry witness account IDs in their operations instead.
+               break;
+            }
+            case impl_stealth_nullifier_object_type: {
+               /** key-image nullifiers carry no account info */
+               break;
+            }
+            case impl_stealth_status_object_type: {
+               /** singleton consensus state carries no account info */
+               break;
+            }
            // Do not have a default fallback so that there will be a compiler warning when a new type is added
       }
    }

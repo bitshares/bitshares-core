@@ -28,6 +28,7 @@
 #include <graphene/net/message_oriented_connection.hpp>
 #include <graphene/net/config.hpp>
 
+#include <array>
 #include <boost/tuple/tuple.hpp>
 
 #include <boost/multi_index_container.hpp>
@@ -191,6 +192,10 @@ namespace graphene { namespace net
       fc::optional<std::string> platform;
       fc::optional<uint32_t> bitness;
 
+      // P2P block-history transport (see P2P_HISTORY_SPEC.md): advertised in hello
+      fc::optional<uint32_t> oldest_retained_block_num;
+      bool serves_p2p_history_chunk = false;
+
       // Initially, these fields record info about our local socket,
       // they are useless (except the remote_inbound_endpoint field for outbound connections).
       // After we receive a hello message, they are replaced with the info in the hello message.
@@ -204,6 +209,40 @@ namespace graphene { namespace net
       /// Potential inbound endpoints of the peer
       fc::flat_map<fc::ip::endpoint, firewalled_state> potential_inbound_endpoints;
       /// @}
+
+      /// BTS-PQ-1 Task 3.2: P2P PQ KEM handshake shared secret
+      /// Derived from ML-KEM encapsulation during hello handshake
+      std::array<unsigned char, 32> pq_session_secret;
+      bool has_pq_session_secret = false;
+      /// Peer's ML-KEM-1024 encapsulation key (raw bytes)
+      std::vector<char> pq_peer_encapsulation_key;
+      /// Directional ML-KEM shared secrets for the bidirectional handshake
+      std::vector<char> pq_ss_i2r;
+      std::vector<char> pq_ss_r2i;
+      /// Transcript hash (SHA-384) bound into the session key derivation
+      fc::optional<fc::sha384> pq_transcript_hash;
+      /// @}
+      
+      /// BTS-PQ-1 Task 3.2: Store the hello message for transcript hash computation
+      fc::optional< hello_message > last_hello_message;
+
+      /// BTS-PQ-1 R4-PT-04: Responder's own connection_accepted PQ fields, stored
+      /// when sending connection_accepted so the full transcript (including the
+      /// initiator's KEM CT from address_request) can be recomputed later.
+      fc::optional< std::string > pq_our_memo_key;
+      fc::optional< std::string > pq_our_kem_ct_to_initiator;
+      fc::optional< std::string > pq_our_identity_key;
+
+      /// BTS-PQ-1 R4-PT-05: PQ handshake confirmation state.
+      enum class pq_handshake_state { none, awaiting_confirmation, confirmed };
+      pq_handshake_state pq_hs_state = pq_handshake_state::none;
+      bool pq_peer_confirmed = false;
+      /// Local peer has sent its confirmation (last legacy record in our direction).
+      bool pq_local_confirmed = false;
+      /// Send queue is paused waiting for peer confirmation before resuming under GCM.
+      bool pq_send_paused = false;
+      /// Our own sent hello message (never overwritten), used for transcript binding.
+      fc::optional< hello_message > our_hello_message;
 
       using item_to_time_map_type = std::unordered_map<item_id, fc::time_point>;
 
@@ -291,12 +330,21 @@ namespace graphene { namespace net
       virtual ~peer_connection();
 
       fc::tcp_socket& get_socket();
-      void accept_connection();
+      void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
+      void             rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+      void             set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
+      void             accept_connection();
       void connect_to(const fc::ip::endpoint& remote_endpoint,
                       const fc::optional<fc::ip::endpoint>& local_endpoint = fc::optional<fc::ip::endpoint>());
 
       void on_message(message_oriented_connection* originating_connection, const message& received_message) override;
       void on_connection_closed(message_oriented_connection* originating_connection) override;
+      bool on_pq_key_confirmed(message_oriented_connection* originating_connection) override;
+      void on_pq_key_confirmation_received(message_oriented_connection* originating_connection,
+                                            const std::vector<char>& confirmation_data) override;
+      /// Complete PQ rekey once both peers have confirmed; rekeys to GCM and resumes
+      /// the send queue. Requires pq_hs_state == awaiting_confirmation.
+      void maybe_complete_pq_rekey();
 
       void send_queueable_message(std::unique_ptr<queued_message>&& message_to_send);
       virtual void send_message( const message& message_to_send, size_t message_send_time_field_offset = (size_t)-1 );

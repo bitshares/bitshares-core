@@ -100,7 +100,7 @@ public:
 
    graphene::net::node_id_t get_public_key() const
    {
-      return generated_private_key.get_public_key();
+      return generated_private_key.get_public_key().serialize();
    }
 
    void set_configured_node_id( const graphene::net::node_id_t& id )
@@ -123,7 +123,7 @@ public:
       hello.inbound_port = get_remote_endpoint()->port();
       hello.outbound_port = hello.inbound_port;
 
-      hello.node_public_key = generated_private_key.get_public_key();
+      hello.node_public_key = generated_private_key.get_public_key().serialize();
 
       fc::sha256::encoder shared_secret_encoder;
       fc::sha512 shared_secret = get_shared_secret(); // note: the shared secret is now just a zero-initialized array
@@ -245,6 +245,33 @@ public:
       ilog( "${name} get_current_block_interval_in_seconds was called", ("name",node_name) );
       return 0;
    }
+   uint32_t get_pq_activation_height() const
+   {
+      ilog( "${name} get_pq_activation_height was called", ("name",node_name) );
+      return 0; // Tests use legacy format by default
+    }
+   // P2P block-history transport stubs (test delegate does not serve chunks)
+   bool has_chunk_manifest( uint32_t start_height, uint32_t end_height )
+   {
+      return false;
+   }
+   graphene::net::message get_chunk_manifest( uint32_t start_height, uint32_t end_height )
+   {
+      return graphene::net::message();
+   }
+   bool has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index )
+   {
+      return false;
+   }
+   graphene::net::message get_segment( uint32_t start_height, uint32_t end_height,
+                                       uint32_t segment_index )
+   {
+      return graphene::net::message();
+   }
+   uint32_t get_oldest_retained_block_num() const
+   {
+      return 0;
+    }
 };
 
 class test_node : public graphene::net::node
@@ -280,6 +307,41 @@ public:
    const graphene::net::node_id_t& get_node_id() const
    {
       return my->_node_id;
+   }
+
+   // PQ configuration accessors (must be called on node's thread)
+   bool get_pq_required() const
+   {
+      return this->my->get_thread()->async( [&]() {
+         return my->_node_configuration.pq_required;
+      } ).wait();
+   }
+   void set_pq_required( bool value )
+   {
+      this->my->get_thread()->async( [&, value]() {
+         my->_node_configuration.pq_required = value;
+      } ).wait();
+   }
+   fc::optional<fc::mlkem_encapsulation_key> get_pq_encapsulation_key() const
+   {
+      // Copy the value to avoid async issues with fc::optional
+      fc::optional<fc::mlkem_encapsulation_key> result;
+      this->my->get_thread()->async( [&]() {
+         result = my->_node_configuration.pq_encapsulation_key;
+      } ).wait();
+      return result;
+   }
+   void set_pq_encapsulation_key( fc::optional<fc::mlkem_encapsulation_key> value )
+   {
+      this->my->get_thread()->async( [&, value]() {
+         my->_node_configuration.pq_encapsulation_key = value;
+      } ).wait();
+   }
+   void set_pq_signing_key( fc::optional<fc::mldsa87_private_key> value )
+   {
+      this->my->get_thread()->async( [&, value]() {
+         my->_node_configuration.pq_signing_key = value;
+      } ).wait();
    }
 
    void start_fake_network_connect_loop()
@@ -391,7 +453,7 @@ BOOST_AUTO_TEST_CASE( hello_test )
    peer3_ptr->direction = graphene::net::peer_connection_direction::inbound;
    // simulate that peer3 has a node_id that is different than its public key
    graphene::net::node_id_t peer3_public_key = peer3_ptr->get_public_key();
-   graphene::net::node_id_t peer3_node_id = fc::ecc::private_key::generate().get_public_key();
+   graphene::net::node_id_t peer3_node_id = fc::ecc::private_key::generate().get_public_key().serialize();
    peer3_ptr->set_configured_node_id( peer3_node_id );
    BOOST_CHECK( peer3_node_id == peer3_ptr->get_configured_node_id() );
    BOOST_CHECK( peer3_node_id != peer3_ptr->node_id );
@@ -1113,5 +1175,237 @@ BOOST_AUTO_TEST_CASE( set_reuse_address_does_not_let_two_servers_share_a_port )
    second.close();
    first.close();
 } FC_LOG_AND_RETHROW() }
+
+/****
+ * Task 3.2: Bidirectional P2P KEM Tests
+ * These tests verify the ML-KEM-1024 handshake implementation
+ */
+BOOST_AUTO_TEST_CASE( both_peers_derive_same_key )
+{ try {
+   // Create two nodes with PQ keys
+   fc::temp_directory node1_dir( graphene::utilities::temp_directory_path() );
+   test_node node1( "Node1", node1_dir.path() );
+   fake_network_connect_guard guard1( node1 );
+
+   fc::temp_directory node2_dir( graphene::utilities::temp_directory_path() );
+   test_node node2( "Node2", node2_dir.path() );
+   fake_network_connect_guard guard2( node2 );
+
+   // Ensure both nodes have PQ encapsulation keys configured
+   BOOST_CHECK( node1.get_pq_encapsulation_key().valid() );
+   BOOST_CHECK( node2.get_pq_encapsulation_key().valid() );
+
+   // Create a peer on the receiving node. peer_connection binds its owner
+   // thread at construction, and on_message runs on the receiving node's
+   // thread, so the peer must be built there. The hello still simulates a
+   // connection that started on node2 because the chain ID is the shared
+   // test constant and the test_peer supplies its own key material.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer2
+         = node1.create_test_peer( "127.0.0.1:5678" );
+   std::shared_ptr<test_peer> peer2_ptr = peer2.second;
+   peer2_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer2_ptr->direction = graphene::net::peer_connection_direction::inbound;
+
+   // Send hello from peer2 (on node2) to node1
+   graphene::net::hello_message req = node1.create_hello_message_from_peer( peer2_ptr, node2.get_chain_id() );
+   node1.on_message( peer2_ptr, req );
+
+   // Check that connection was accepted
+   BOOST_REQUIRE_EQUAL( peer2_ptr->messages_received.size(), 1U );
+   const auto& msg = peer2_ptr->messages_received.front();
+
+   // Verify connection_accepted message was sent
+   BOOST_CHECK( msg.msg_type.value() == graphene::net::connection_accepted_message_type ); // connection_accepted_message type
+
+   // Verify the connection_accepted message contains PQ memo key
+   auto conn_accepted = msg.as<graphene::net::connection_accepted_message>();
+   BOOST_CHECK( conn_accepted.pq_memo_key.valid() );
+   BOOST_CHECK( !conn_accepted.pq_memo_key->empty() );
+
+} FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
+
+BOOST_AUTO_TEST_CASE( direction_order_doesnt_matter )
+{ try {
+   // Test that the KEM handshake works regardless of which peer initiates
+   fc::temp_directory node1_dir( graphene::utilities::temp_directory_path() );
+   test_node node1( "Node1", node1_dir.path() );
+   fake_network_connect_guard guard1( node1 );
+
+   fc::temp_directory node2_dir( graphene::utilities::temp_directory_path() );
+   test_node node2( "Node2", node2_dir.path() );
+   fake_network_connect_guard guard2( node2 );
+
+   // Test 1: node2 -> node1. The peer lives on the receiving node because
+   // peer_connection binds its owner thread at construction.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer2
+         = node1.create_test_peer( "127.0.0.1:5678" );
+   std::shared_ptr<test_peer> peer2_ptr = peer2.second;
+   peer2_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer2_ptr->direction = graphene::net::peer_connection_direction::inbound;
+
+   graphene::net::hello_message req1 = node1.create_hello_message_from_peer( peer2_ptr, node2.get_chain_id() );
+   node1.on_message( peer2_ptr, req1 );
+
+   BOOST_REQUIRE_EQUAL( peer2_ptr->messages_received.size(), 1U );
+   auto conn_accepted1 = peer2_ptr->messages_received.front().as<graphene::net::connection_accepted_message>();
+   BOOST_CHECK( conn_accepted1.pq_memo_key.valid() );
+   BOOST_CHECK( !conn_accepted1.pq_memo_key->empty() );
+
+   // Test 2: node1 -> node2. The peer lives on the receiving node.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer3
+         = node2.create_test_peer( "127.0.0.1:5679" );
+   std::shared_ptr<test_peer> peer3_ptr = peer3.second;
+   peer3_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer3_ptr->direction = graphene::net::peer_connection_direction::inbound;
+
+   graphene::net::hello_message req2 = node2.create_hello_message_from_peer( peer3_ptr, node1.get_chain_id() );
+   node2.on_message( peer3_ptr, req2 );
+
+   BOOST_REQUIRE_EQUAL( peer3_ptr->messages_received.size(), 1U );
+   auto conn_accepted2 = peer3_ptr->messages_received.front().as<graphene::net::connection_accepted_message>();
+   BOOST_CHECK( conn_accepted2.pq_memo_key.valid() );
+   BOOST_CHECK( !conn_accepted2.pq_memo_key->empty() );
+
+   // Both directions should produce connection_accepted messages with PQ keys
+   BOOST_CHECK( conn_accepted1.pq_memo_key.valid() );
+   BOOST_CHECK( conn_accepted2.pq_memo_key.valid() );
+
+} FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
+
+BOOST_AUTO_TEST_CASE( legacy_peer_stays_connected_when_not_required )
+{ try {
+   // Test that a legacy peer (no PQ key) can connect when pq_required=false
+   fc::temp_directory node1_dir( graphene::utilities::temp_directory_path() );
+   test_node node1( "Node1", node1_dir.path() );
+   // Explicitly disable pq_required
+   node1.set_pq_required(false);
+   // Explicitly remove the auto-generated PQ keys so node1 doesn't include them
+   node1.set_pq_encapsulation_key(fc::optional<fc::mlkem_encapsulation_key>());
+   node1.set_pq_signing_key(fc::optional<fc::mldsa87_private_key>());
+   fake_network_connect_guard guard1( node1 );
+
+   fc::temp_directory node2_dir( graphene::utilities::temp_directory_path() );
+   test_node node2( "Node2", node2_dir.path() );
+   // Disable PQ on node2
+   node2.set_pq_encapsulation_key(fc::optional<fc::mlkem_encapsulation_key>());
+   node2.set_pq_signing_key(fc::optional<fc::mldsa87_private_key>());
+   fake_network_connect_guard guard2( node2 );
+
+   // Create the peer on the receiving node. A peer_connection binds its
+   // owner thread at construction, and on_message runs on the receiver.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer2
+         = node1.create_test_peer( "127.0.0.1:5678" );
+   std::shared_ptr<test_peer> peer2_ptr = peer2.second;
+   peer2_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer2_ptr->direction = graphene::net::peer_connection_direction::inbound;
+
+   // Send hello from legacy node (no pq_memo_key in user_data)
+   graphene::net::hello_message req = node1.create_hello_message_from_peer( peer2_ptr, node2.get_chain_id() );
+   node1.on_message( peer2_ptr, req );
+
+   // Should be accepted since pq_required=false
+   BOOST_REQUIRE_EQUAL( peer2_ptr->messages_received.size(), 1U );
+   BOOST_CHECK( test_peer::their_connection_state::connection_accepted == peer2_ptr->their_state );
+   // Verify no PQ handshake was attempted (no PQ memo key in connection_accepted)
+   auto conn_accepted = peer2_ptr->messages_received.front().as<graphene::net::connection_accepted_message>();
+   BOOST_CHECK( !conn_accepted.pq_memo_key.valid() );
+
+} FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
+
+BOOST_AUTO_TEST_CASE( legacy_peer_refused_when_required )
+{ try {
+   // Test that a legacy peer (no PQ key) is rejected when pq_required=true
+   fc::temp_directory node1_dir( graphene::utilities::temp_directory_path() );
+   test_node node1( "Node1", node1_dir.path() );
+   // Enable pq_required
+   node1.set_pq_required(true);
+   fake_network_connect_guard guard1( node1 );
+
+   fc::temp_directory node2_dir( graphene::utilities::temp_directory_path() );
+   test_node node2( "Node2", node2_dir.path() );
+   // Disable PQ on node2
+   node2.set_pq_encapsulation_key(fc::optional<fc::mlkem_encapsulation_key>());
+   node2.set_pq_signing_key(fc::optional<fc::mldsa87_private_key>());
+   fake_network_connect_guard guard2( node2 );
+
+   // Create the peer on the receiving node because peer_connection binds its
+   // owner thread at construction.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer2
+         = node1.create_test_peer( "127.0.0.1:5678" );
+   std::shared_ptr<test_peer> peer2_ptr = peer2.second;
+   peer2_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer2_ptr->direction = graphene::net::peer_connection_direction::inbound;
+
+   // Send hello from legacy node (no pq_memo_key in user_data)
+   graphene::net::hello_message req = node1.create_hello_message_from_peer( peer2_ptr, node2.get_chain_id() );
+   node1.on_message( peer2_ptr, req );
+
+   // Debug: print all messages before the check
+   for( size_t i = 0; i < peer2_ptr->messages_received.size(); ++i ) {
+      ilog( "DEBUG: message ${i} type = ${type}", ("i", i)("type", peer2_ptr->messages_received[i].msg_type.value()) );
+      if( peer2_ptr->messages_received[i].msg_type.value() == graphene::net::connection_rejected_message_type ) {
+         auto r = peer2_ptr->messages_received[i].as<graphene::net::connection_rejected_message>();
+         ilog( "DEBUG: rejection reason = ${reason}", ("reason", r.reason_string) );
+      }
+   }
+   // Should be rejected with "pq_required_but_peer_is_legacy"
+   // We may get two messages: connection_rejected + closing_connection
+   BOOST_REQUIRE_GE( peer2_ptr->messages_received.size(), 1U );
+   const auto& msg = peer2_ptr->messages_received.front();
+
+   // Verify it's a connection_rejected_message
+   BOOST_CHECK( msg.msg_type.value() == graphene::net::connection_rejected_message_type ); // connection_rejected_message type
+
+   // Check the reason string contains pq_required_but_peer_is_legacy
+   auto conn_rejected = msg.as<graphene::net::connection_rejected_message>();
+   BOOST_CHECK( conn_rejected.reason_string.find("pq_required_but_peer_is_legacy") != std::string::npos );
+
+} FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
+
+/****
+ * Downgrade attack: a PQ-required initiator must refuse a legacy responder
+ * (connection_accepted with no PQ fields) instead of silently completing a
+ * classical-only session. This is the initiator-side counterpart of
+ * legacy_peer_refused_when_required (which covers the responder side).
+ */
+BOOST_AUTO_TEST_CASE( pq_required_initiator_refuses_legacy_responder )
+{ try {
+   fc::temp_directory node1_dir( graphene::utilities::temp_directory_path() );
+   test_node node1( "Node1", node1_dir.path() );
+   // Enable pq_required on the initiator.
+   node1.set_pq_required( true );
+   fake_network_connect_guard guard1( node1 );
+
+   // The peer models the connection we initiated: we sent hello and are
+   // awaiting connection_accepted, so our_state == just_connected.
+   std::pair<std::shared_ptr<test_delegate>, std::shared_ptr<test_peer>> peer2
+         = node1.create_test_peer( "127.0.0.1:5678" );
+   std::shared_ptr<test_peer> peer2_ptr = peer2.second;
+   peer2_ptr->their_state = test_peer::their_connection_state::just_connected;
+   peer2_ptr->direction = graphene::net::peer_connection_direction::outbound;
+   peer2_ptr->our_state = graphene::net::peer_connection::our_connection_state::just_connected;
+
+   // Legacy responder: connection_accepted with no PQ fields at all.
+   graphene::net::connection_accepted_message legacy_accepted;
+
+   node1.on_message( peer2_ptr, legacy_accepted );
+
+   // The initiator must refuse the legacy responder (no silent downgrade).
+   // We may get connection_rejected (+ closing_connection).
+   BOOST_REQUIRE_GE( peer2_ptr->messages_received.size(), 1U );
+   bool refused = false;
+   for( size_t i = 0; i < peer2_ptr->messages_received.size(); ++i )
+   {
+      if( peer2_ptr->messages_received[i].msg_type.value() == graphene::net::connection_rejected_message_type )
+      {
+         refused = true;
+         auto r = peer2_ptr->messages_received[i].as<graphene::net::connection_rejected_message>();
+         ilog( "DEBUG: rejection reason = ${reason}", ("reason", r.reason_string) );
+         BOOST_CHECK( r.reason_string.find( "pq_required" ) != std::string::npos );
+      }
+   }
+   BOOST_CHECK_MESSAGE( refused, "PQ-required initiator accepted a legacy responder (silent downgrade)" );
+
+} FC_CAPTURE_LOG_AND_RETHROW( (0) ) }
 
 BOOST_AUTO_TEST_SUITE_END()

@@ -39,7 +39,7 @@ BOOST_AUTO_TEST_CASE(api_limit_get_grouped_limit_orders) {
    {
    app.enable_plugin("grouped_orders");
    graphene::app::orders_api orders_api(app);
-   optional<price> start;
+   fc::optional<price> start;
 
    //account_id_type() do 3 ops
    create_bitasset("USD", account_id_type());

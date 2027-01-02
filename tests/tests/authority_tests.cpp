@@ -980,7 +980,7 @@ BOOST_FIXTURE_TEST_CASE( max_authority_membership, database_fixture )
          // try registering account with n keys
 
          authority test_authority;
-         test_authority.weight_threshold = num_keys;
+         test_authority.set_weight_threshold(num_keys);
 
          for( int i=0; i<num_keys; i++ )
             test_authority.key_auths[ key_ids[i] ] = 1;
@@ -2310,7 +2310,7 @@ BOOST_AUTO_TEST_CASE( irrelevant_signatures )
    const fc::ecc::private_key test3 = fc::ecc::private_key::regenerate( fc::sha256::hash( std::string( "test-3" ) ) );
    const public_key_type test3_pub( test3.get_public_key() );
 
-   BOOST_REQUIRE( test2_pub.key_data < test3_pub.key_data );
+   BOOST_REQUIRE( test2_pub._key < test3_pub._key );
    BOOST_REQUIRE( address( test3_pub ) < address( test2_pub ) );
 
    account_update_operation auo;
@@ -2323,15 +2323,16 @@ BOOST_AUTO_TEST_CASE( irrelevant_signatures )
    sign( trx, alice_private_key );
    PUSH_TX( db, trx );
    trx.clear();
+   trx.clear_signatures();
 
    transfer_operation to;
    to.amount = asset( 1 );
    to.from = alice_id;
    to.to = bob_id;
    trx.operations.push_back( to );
-   sign( trx, test2 );
-   sign( trx, test3 );
-   PUSH_TX( db, trx );
+   sign( trx, test2 );        // valid: weight 2 meets threshold 2
+   sign( trx, alice_private_key ); // irrelevant: alice no longer in active authority
+   BOOST_CHECK_THROW( PUSH_TX( db, trx ), fc::exception );
 } FC_LOG_AND_RETHROW() }
 
 BOOST_AUTO_TEST_CASE( self_approving_proposal )

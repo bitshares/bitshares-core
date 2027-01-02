@@ -28,14 +28,21 @@
 #include <graphene/protocol/types.hpp>
 
 #include <graphene/chain/database.hpp>
+#include <graphene/chain/state_snapshot.hpp>
 
 #include <graphene/chain/balance_object.hpp>
 #include <graphene/chain/chain_property_object.hpp>
 #include <graphene/chain/committee_member_object.hpp>
 #include <graphene/chain/confidential_object.hpp>
 #include <graphene/chain/credit_offer_object.hpp>
+#include <graphene/chain/key_balance_object.hpp>
+#include <graphene/chain/oracle_object.hpp>
+#include <graphene/chain/reference_asset_object.hpp>
 #include <graphene/chain/operation_history_object.hpp>
+#include <graphene/chain/pq_authority_classification.hpp>
+#include <graphene/chain/registry_object.hpp>
 #include <graphene/chain/samet_fund_object.hpp>
+#include <graphene/chain/stealth_object.hpp>
 #include <graphene/chain/ticket_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/witness_object.hpp>
@@ -59,6 +66,28 @@ using std::vector;
 using std::map;
 
 class database_api_impl;
+
+/// Max block span for stealth bulk-by-height scans (enumerate-don't-compute;
+/// same hygiene class as history API limits). App-layer, not consensus.
+static constexpr uint32_t GRAPHENE_STEALTH_SCAN_MAX_BLOCKS = 2000;
+
+/// One on-chain recognition datum (receive-path RP3). Carries the output's
+/// actual commitment so the wallet can run the mandatory memo re-derivation
+/// (spec §2 R6) against chain truth.
+struct stealth_recognition_entry {
+   uint32_t                    block_num = 0;
+   uint32_t                    trx_in_block = 0;
+   uint32_t                    op_in_trx = 0;
+   uint32_t                    output_index = 0;
+   commitment_type             commitment;
+   graphene::protocol::stealth_recognition recognition;
+};
+
+struct stealth_nullifier_entry {
+   uint32_t    block_num = 0;
+   uint32_t    trx_in_block = 0;
+   fc::sha256  key_image; ///< sha256(33B image) — matches stealth_nullifier_object
+};
 
 /**
  * @brief The database_api class implements the RPC API for the chain database.
@@ -224,6 +253,15 @@ class database_api
       chain_id_type get_chain_id()const;
 
       /**
+       * @brief Get node health status including PQ dual verification state.
+       *
+       * Returns whether dual verification is required and available,
+       * the disagreement count, and whether block production is gated
+       * on dual verification.
+       */
+      fc::variant_object get_node_health()const;
+
+      /**
        * @brief Retrieve the current @ref graphene::chain::dynamic_global_property_object
        */
       dynamic_global_property_object get_dynamic_global_properties()const;
@@ -254,6 +292,16 @@ class database_api
       vector<flat_set<account_id_type>> get_key_references( vector<public_key_type> keys )const;
 
       /**
+       * @brief Get all accounts that refer to the specified PQ public keys in their
+       *        owner or active authorities, or as memo key
+       * @param keys a list of PQ public keys to query,
+       *              the quantity should not be greater than the configured value of
+       *              @a api_limit_get_key_references
+       * @return ID of all accounts that refer to the specified PQ keys
+       */
+      vector<flat_set<account_id_type>> get_key_references_pq( vector<protocol::pq_public_key_type> keys )const;
+
+      /**
        * Determine whether a textual representation of a public key
        * (in Base-58 format) is *currently* linked
        * to any *registered* (i.e. non-stealth) account on the blockchain
@@ -261,6 +309,26 @@ class database_api
        * @return Whether a public key is known
        */
       bool is_public_key_registered(string public_key) const;
+
+      /**
+       * @brief Get all key_balance_objects owned by the given PQ key hash.
+       * @param key_hash the 20-byte PQ key hash (BSIP-137 / BTS-KA-1 §4.1)
+       * @return list of key_balance_objects for this key hash (all assets)
+       */
+      vector<key_balance_object> get_key_balances( const protocol::pq_key_hash_type& key_hash )const;
+
+      /**
+       * @brief Find the account that has the given PQ public key in its owner or active authority.
+       * @param key the raw PQ public key
+       * @return the account id, or none if no account uses this key
+       */
+      optional<account_id_type> get_key_account( const protocol::pq_public_key_type& key )const;
+
+      /**
+       * @brief List all account IDs that have a PQ key in their owner or active authority.
+       * @return list of account IDs with PQ authority
+       */
+      vector<account_id_type> list_key_accounts()const;
 
       //////////////
       // Accounts //
@@ -948,6 +1016,69 @@ class database_api
             const optional<uint32_t>& limit = optional<uint32_t>(),
             const optional<credit_offer_id_type>& start_id = optional<credit_offer_id_type>() )const;
 
+      /////////////
+      // Oracles //
+      /////////////
+
+      /**
+       * @brief Get a list of oracles by ID
+       * @param oracle_ids IDs of the oracles to retrieve
+       * @return The oracles corresponding to the provided IDs
+       *
+       * @note An empty result is returned in the position of any ID that cannot be tied to an
+       *       oracle, rather than an error, so one bad id does not lose the whole batch.
+       */
+      vector<optional<oracle_object>> get_oracles( const vector<oracle_id_type>& oracle_ids )const;
+
+      /**
+       * @brief Get an oracle by its name
+       * @param name the oracle's name, e.g. "BTC.USD"
+       * @return The oracle, or null if there is no oracle with that name
+       */
+      optional<oracle_object> get_oracle_by_name( const string& name )const;
+
+      /**
+       * @brief Get a list of oracles
+       * @param limit The limitation of items each query can fetch, not greater than the
+       *              configured value of @a api_limit_get_oracles
+       * @param start_id Start oracle id, fetch items whose IDs are greater than or equal to
+       *                 this ID
+       * @return The oracles
+       */
+      vector<oracle_object> list_oracles(
+            const optional<uint32_t>& limit = optional<uint32_t>(),
+            const optional<oracle_id_type>& start_id = optional<oracle_id_type>() )const;
+
+      /**
+       * @brief Get a list of oracles administered by an account
+       * @param account_name_or_id name or ID of the owner account
+       * @param limit The limitation of items each query can fetch, not greater than the
+       *              configured value of @a api_limit_get_oracles
+       * @param start_id Start oracle id, fetch items whose IDs are greater than or equal to
+       *                 this ID
+       * @return The oracles
+       */
+      vector<oracle_object> get_oracles_by_owner(
+            const std::string& account_name_or_id,
+            const optional<uint32_t>& limit = optional<uint32_t>(),
+            const optional<oracle_id_type>& start_id = optional<oracle_id_type>() )const;
+
+      /**
+       * @brief Get the reference assets with the given ids
+       * @param reference_ids IDs of the reference assets to retrieve
+       * @return The reference assets, with an empty slot for each unknown id
+       */
+      vector<optional<reference_asset_object>> get_reference_assets(
+            const vector<reference_asset_id_type>& reference_ids )const;
+
+      /**
+       * @brief Get the reference asset with the given symbol
+       * @param symbol Symbol of the reference asset, e.g. "USD"
+       * @return The reference asset, or nothing if there is no such symbol
+       */
+      optional<reference_asset_object> get_reference_asset_by_symbol(
+            const string& symbol )const;
+
       /**
        * @brief Get a list of credit offers by the name or ID of the owner account
        * @param account_name_or_id name or ID of the owner account
@@ -1273,6 +1404,29 @@ class database_api
       set<public_key_type> get_potential_signatures( const signed_transaction& trx )const;
 
       /**
+       *  PQ counterpart of @ref get_required_signatures. Returns the subset of
+       *  @p available_pq_keys that must sign the transaction using ML-DSA keys
+       *  from pq_key_auths.
+       *
+       *  @param trx the transaction to be signed
+       *  @param available_pq_keys PQ public keys the client can sign with
+       *  @return a subset of @p available_pq_keys
+       */
+      set<protocol::pq_public_key_type> get_required_signatures_pq(
+            const signed_transaction& trx,
+            const flat_set<protocol::pq_public_key_type>& available_pq_keys )const;
+
+      /**
+       *  PQ counterpart of @ref get_potential_signatures. Returns every PQ
+       *  public key that could possibly sign the transaction.
+       *
+       *  @param trx the transaction to be signed
+       *  @return a set of PQ public keys
+       */
+      set<protocol::pq_public_key_type> get_potential_signatures_pq(
+            const signed_transaction& trx )const;
+
+      /**
        *  This method will return the set of all addresses that could possibly sign for a given transaction.
        *
        *  @param trx the transaction to be signed
@@ -1295,6 +1449,66 @@ class database_api
        */
       bool verify_account_authority( const string& account_name_or_id,
                                      const flat_set<public_key_type>& signers )const;
+
+      /**
+       * @brief Verify that the PQ public keys have enough authority to approve an operation for this account
+       * @param account_name_or_id name or ID of an account to check
+       * @param signers the PQ public keys
+       * @return true if the passed in PQ keys have enough authority to approve an operation for this account
+       */
+      bool verify_account_authority_pq( const string& account_name_or_id,
+                                        const flat_set<pq_public_key_type>& signers )const;
+
+      /**
+       * @brief Get PQ migration statistics (Gate G2 metric).
+       *
+       * Returns counts and total weight for each authority class:
+       *   classical_only: only secp256k1 keys
+       *   mixed:          both classical and PQ keys
+       *   pq_only:        only PQ keys (counts toward Gate G2)
+       *   and_hybrid:     both required together (counts toward Gate G2)
+       *
+       * @return pq_migration_stats with counts, values, and gate_g2_migrated_value()
+       */
+      chain::pq_migration_stats get_pq_migration_stats()const;
+
+      /**
+       * @brief Construct a witness_create operation with a PQ signing key.
+       *
+       * PQ-first convenience: the legacy block_signing_key field is left empty
+       * (frozen), and only new_pq_signing_key is populated. The returned
+       * transaction is unsigned — the caller must sign it with the account's
+       * active key before broadcasting.
+       *
+       * @param owner_account name or ID of the account registering as witness
+       * @param url witness URL
+       * @param pq_signing_key base58-encoded PQ public key (BTSMLD prefix)
+       * @param broadcast whether to broadcast immediately (database_api does not sign)
+       * @return signed_transaction containing the witness_create operation
+       */
+      signed_transaction create_witness_pq( const string& owner_account,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
+
+      /**
+       * @brief Construct a witness_update operation with a PQ signing key.
+       *
+       * PQ-first convenience: the legacy new_signing_key field is left
+       * unchanged, and only new_pq_signing_key is populated. The returned
+       * transaction is unsigned — the caller must sign it with the account's
+       * active key before broadcasting.
+       *
+       * @param witness_name name of the witness to update
+       * @param url new witness URL (empty to leave unchanged)
+       * @param pq_signing_key base58-encoded PQ public key (BTSMLD prefix)
+       * @param broadcast whether to broadcast immediately (database_api does not sign)
+       * @return signed_transaction containing the witness_update operation
+       */
+      signed_transaction update_witness_pq( const string& witness_name,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
 
       /**
        * @brief Validates a transaction against the current state without broadcasting it on the network
@@ -1335,6 +1549,61 @@ class database_api
        * @return the set of blinded balance objects by commitment ID
        */
       vector<blinded_balance_object> get_blinded_balances( const flat_set<commitment_type>& commitments )const;
+
+      /**
+       * @brief per-asset honest decoy depth backing the blind-pool floor
+       * (BSIP-2 §1 alarms)
+       *
+       * Live copy of the consensus unspent-decoy-candidate counters
+       * (metadata-bearing unspent blinded balances; spent-but-retained
+       * outputs excluded, grandfathered never counted). Read-only: the same
+       * map the maintenance alarm snapshot carries as effective_set.
+       * Empty pre-activation (or when no asset holds blind balances).
+       * @return map from asset id to fresh-decoy count
+       */
+       flat_map<asset_id_type, uint32_t> get_stealth_effective_set()const;
+
+       /**
+        * @brief enumerate stealth outputs of one asset for decoy selection
+        * (G2 wallets, BSIP-2)
+        *
+        * Index-backed enumeration over blinded_balance_index (no chain
+        * scan): every entry with asset_id match carrying post-fork
+        * creation metadata (created_block != 0 — grandfathered outputs are
+        * never decoy-eligible). With unspent_only=true (the sampler's view)
+        * entries flagged spent are excluded; false includes them (they stay
+        * consensus-decoy-eligible under nullifier semantics, but wallets
+        * should prefer live handles). Returns full objects (commitment for
+        * the ring, created_block/created_time for the decoy-policy check).
+        * Read-only; empty when the asset holds no (matching) blinds.
+        */
+      vector<blinded_balance_object> get_stealth_outputs(
+         asset_id_type asset_id, bool unspent_only )const;
+
+      /**
+       * @brief bulk-by-height recognition download (spec §5): every output in
+       * {op39,40,41 stealth_memo} ∪ {op104,106,108,109 recognition} in the
+       * range that carries recognition data. Enumerate-don't-compute over
+       * blocks the node already stores; privacy-preserving (wallet reveals
+       * nothing about which outputs it cares about).
+       */
+      vector<stealth_recognition_entry> get_stealth_recognitions(
+         uint32_t from_block, uint32_t to_block )const;
+
+      /**
+       * @brief bulk-by-height spent download (spec §5): every nullifier
+       * RECORDED by ops in the range (op104 key_image+alt; op108 v1+v2;
+       * op109 key_image+alt). Wallet tests its own images against the list;
+       * absent ⇒ still live. Values match stealth_nullifier_object::key_image
+       * (nullifier_key = sha256 of the 33B point).
+       */
+      vector<stealth_nullifier_entry> get_stealth_nullifiers(
+         uint32_t from_block, uint32_t to_block )const;
+
+       /**
+        * @brief read-only snapshot of the stealth subsystem singleton status.
+        */
+       stealth_status_object get_stealth_status()const;
 
       /////////////////
       // Withdrawals //
@@ -1413,6 +1682,13 @@ class database_api
       */
       vector<htlc_object> list_htlcs(const htlc_id_type start, uint32_t limit) const;
 
+      /**
+       * @brief Get a PQ key registry entry by account ID
+       * @param account_id Account ID to look up
+       * @return Registry object for the account, or nullopt if not found
+       */
+      optional<registry_object> get_registry_entry( const std::string& account_id_or_name ) const;
+
 
       /////////////
       // Tickets //
@@ -1457,6 +1733,33 @@ class database_api
             const optional<uint32_t>& limit = optional<uint32_t>(),
             const optional<ticket_id_type>& start_id = optional<ticket_id_type>() )const;
 
+      //////////////////////////////
+      // State sync (Phase M8) ////
+      //////////////////////////////
+
+      /**
+       * @brief Get state anchor information at a given height (§8).
+       * @param anchor_height Height of the anchor to look up
+       * @return Anchor record, attesting witnesses, active witnesses, and
+       *         pinning/finality state. Empty if no anchor at that height.
+       */
+      cse::state_anchor_info get_state_anchor( uint32_t anchor_height )const;
+
+      /**
+       * @brief Get state snapshot manifest for an anchor (§8).
+       * @param anchor_id ID of the state_anchor_object
+       * @return Segment hashes, object count, state digests (muhash, mmr_root)
+       */
+      cse::snapshot_manifest get_state_manifest( object_id_type anchor_id )const;
+
+      /**
+       * @brief Get a state snapshot segment by index (§8).
+       * @param anchor_id ID of the state_anchor_object
+       * @param segment_index Index of the segment to retrieve
+       * @return Raw segment bytes, or empty vector if index out of range
+       */
+      std::vector<char> get_state_segment( object_id_type anchor_id, uint32_t segment_index )const;
+
 private:
       std::shared_ptr< database_api_impl > my;
 };
@@ -1488,12 +1791,18 @@ FC_API(graphene::app::database_api,
    (get_global_properties)
    (get_config)
    (get_chain_id)
+   (get_node_health)
    (get_dynamic_global_properties)
    (get_next_object_id)
 
    // Keys
    (get_key_references)
    (is_public_key_registered)
+
+   // Key-addressed transfers (BTS-KA-1 / Fork 3)
+   (get_key_balances)
+   (get_key_account)
+   (list_key_accounts)
 
    // Accounts
    (get_account_id_from_string)
@@ -1558,6 +1867,12 @@ FC_API(graphene::app::database_api,
    // Credit offers and credit deals
    (list_credit_offers)
    (get_credit_offers_by_owner)
+   (get_oracles)
+   (get_oracle_by_name)
+   (list_oracles)
+   (get_oracles_by_owner)
+   (get_reference_assets)
+   (get_reference_asset_by_symbol)
    (get_credit_offers_by_asset)
    (list_credit_deals)
    (get_credit_deals_by_offer_id)
@@ -1571,6 +1886,8 @@ FC_API(graphene::app::database_api,
    (get_witness_by_account)
    (lookup_witness_accounts)
    (get_witness_count)
+   (create_witness_pq)
+   (update_witness_pq)
 
    // Committee members
    (get_committee_members)
@@ -1591,17 +1908,26 @@ FC_API(graphene::app::database_api,
    (get_transaction_hex_without_sig)
    (get_required_signatures)
    (get_potential_signatures)
+   (get_required_signatures_pq)
+   (get_potential_signatures_pq)
    (get_potential_address_signatures)
    (verify_authority)
    (verify_account_authority)
+   (verify_account_authority_pq)
+   (get_pq_migration_stats)
    (validate_transaction)
    (get_required_fees)
 
    // Proposed transactions
    (get_proposed_transactions)
 
-   // Blinded balances
-   (get_blinded_balances)
+    // Blinded balances
+    (get_blinded_balances)
+    (get_stealth_effective_set)
+    (get_stealth_outputs)
+    (get_stealth_recognitions)
+    (get_stealth_nullifiers)
+     (get_stealth_status)
 
    // Withdrawals
    (get_withdraw_permissions_by_giver)
@@ -1612,8 +1938,19 @@ FC_API(graphene::app::database_api,
    (get_htlc_by_from)
    (get_htlc_by_to)
    (list_htlcs)
+   (get_registry_entry)
 
    // Tickets
    (list_tickets)
    (get_tickets_by_account)
+
+   // State sync (Phase M8)
+   (get_state_anchor)
+   (get_state_manifest)
+   (get_state_segment)
 )
+
+FC_REFLECT( graphene::app::stealth_recognition_entry,
+            (block_num)(trx_in_block)(op_in_trx)(output_index)(commitment)(recognition) )
+FC_REFLECT( graphene::app::stealth_nullifier_entry,
+            (block_num)(trx_in_block)(key_image) )

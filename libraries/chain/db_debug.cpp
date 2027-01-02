@@ -27,6 +27,7 @@
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
 #include <graphene/chain/htlc_object.hpp>
+#include <graphene/chain/key_balance_object.hpp>
 #include <graphene/chain/market_object.hpp>
 #include <graphene/chain/vesting_balance_object.hpp>
 #include <graphene/chain/witness_object.hpp>
@@ -92,8 +93,14 @@ void database::debug_dump()
    {
       total_balances[asset_obj.get_id()] += asset_obj.dynamic_asset_data_id(db).accumulated_fees;
       total_balances[asset_id_type()] += asset_obj.dynamic_asset_data_id(db).fee_pool;
-//      edump((total_balances[asset_obj.id])(asset_obj.dynamic_asset_data_id(db).current_supply ) );
+      total_balances[asset_obj.get_id()] += asset_obj.dynamic_asset_data_id(db).confidential_supply;
    }
+   // RS-1: include key_balance_object balances (key-space sidepath, ops 91-94)
+   for( const key_balance_object& kbo : db.get_index_type<key_balance_index>().indices() )
+   {
+      total_balances[kbo.balance.asset_id] += kbo.balance.amount;
+   }
+//      edump((total_balances[asset_obj.id])(asset_obj.dynamic_asset_data_id(db).current_supply ) );
    for( const auto& htlc : htlcs )
       total_balances[htlc.transfer.asset_id] += htlc.transfer.amount;
 

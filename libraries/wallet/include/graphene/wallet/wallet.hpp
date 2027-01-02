@@ -24,7 +24,10 @@
 #pragma once
 
 #include <fc/optional.hpp>
+#include <fc/crypto/elliptic.hpp>
+#include <functional>
 #include <graphene/chain/htlc_object.hpp>
+#include <graphene/chain/oracle_object.hpp>
 #include <graphene/app/api.hpp>
 #include <graphene/utilities/key_conversion.hpp>
 #include "wallet_structs.hpp"
@@ -41,7 +44,7 @@ namespace graphene { namespace wallet {
  * This class takes a variant and turns it into an object
  * of the given type, with the new operator.
  */
-object* create_object( const variant& v );
+object* create_object( const fc::variant& v );
 
 /**
  * This wallet assumes it is connected to the database server with a high-bandwidth, low-latency connection and
@@ -66,7 +69,7 @@ class wallet_api
        * committee members.
        * @returns runtime info about the blockchain
        */
-      variant                           info()const;
+      fc::variant                           info()const;
       /** Returns info such as client version, git version of graphene/fc, version of boost, openssl.
        * @returns compile time info and client and dependencies versions
        */
@@ -75,7 +78,7 @@ class wallet_api
        * @param num height of the block to retrieve
        * @returns info about the block, or null if not found
        */
-      optional<signed_block_with_info>    get_block( uint32_t num )const;
+      fc::optional<signed_block_with_info>    get_block( uint32_t num )const;
       /** Returns the number of accounts registered on the blockchain
        * @returns the number of registered accounts
        */
@@ -189,8 +192,8 @@ class wallet_api
                                             const string& base,
                                             const string& quote,
                                             uint32_t limit = 101,
-                                            const optional<limit_order_id_type>& ostart_id = {},
-                                            const optional<price>& ostart_price = optional<price>() )const;
+                                            const fc::optional<limit_order_id_type>& ostart_id = {},
+                                            const fc::optional<price>& ostart_price = fc::optional<price>() )const;
 
       /**
        * @brief Get limit orders in a given market
@@ -284,7 +287,7 @@ class wallet_api
        * @param htlc_id the id of the HTLC object.
        * @returns the information about the HTLC object
        */
-      optional<variant>                 get_htlc( const htlc_id_type& htlc_id ) const;
+      fc::optional<fc::variant>                 get_htlc( const htlc_id_type& htlc_id ) const;
 
       /** Lookup the id of a named account.
        * @param account_name_or_id the name or ID of the account to look up
@@ -333,7 +336,7 @@ class wallet_api
        * @param id the id of the object to return
        * @returns the requested object
        */
-      variant                           get_object( const object_id_type& id ) const;
+      fc::variant                           get_object( const object_id_type& id ) const;
 
       /** Returns the current wallet filename.
        *
@@ -616,6 +619,37 @@ class wallet_api
      vector<brain_key_info> derive_owner_keys_from_brain_key( const string& brain_key,
                                                               uint32_t number_of_desired_keys = 1 ) const;
 
+     /** Suggest a brain key that mixes OS entropy with caller-supplied entropy
+      *  (HKDF-SHA-384). Use when a password or hardware entropy source exists.
+      *
+      * @param user_entropy caller entropy, at least 8 characters
+      * @return suggested brain_key_info
+      */
+     brain_key_info suggest_brain_key_with_entropy( const string& user_entropy )const;
+
+     /** BSIP-138: derive ML-DSA-87 and ML-KEM-1024 keys for the owner, active
+      *  and memo roles from a brainkey. Deterministic and chain-bound.
+      *
+      * @param brain_key existing 16-word brainkey
+      * @param account_index account index for multiple accounts per brainkey
+      * @return one entry per role with seeds, PQ-WIF, and public keys
+      */
+     vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
+                                                              uint32_t account_index = 0,
+                                                              const std::vector<char>& extra_entropy = {} )const;
+
+     /** BSIP-138: derive a role key from a brainkey and register it in the
+      *  wallet. For role "memo" the ML-KEM decapsulation key is registered for
+      *  PQ memo reading.
+      *
+      * @param brain_key existing 16-word brainkey
+      * @param account_index account index
+      * @param role "owner", "active" or "memo"
+      * @return the ML-DSA-87 public key (base58)
+      */
+     string import_pq_key_from_brain_key( const string& brain_key, uint32_t account_index,
+                                          const string& role = "active" );
+
      /**
       * Determine whether a textual representation of a public key
       * (in Base-58 format) is *currently* linked
@@ -758,6 +792,35 @@ class wallet_api
                                                         const string& referrer_account,
                                                         bool broadcast = false )const;
 
+
+      /**
+       *  Claim key balances owned by a PQ key and sweep them into an account.
+       *  The PQ private key (WIF) authorizes the claim via PQ signature authority.
+       *
+       *  @param deposit_account the account to receive the swept balances
+       *  @param key_wif the WIF-encoded ML-DSA-87 private key owning the key balances
+       *  @param broadcast true to broadcast the transaction on the network
+       *  @returns the signed transaction claiming the key balances
+       */
+      signed_transaction claim_key_balances( const string& deposit_account,
+                                             const string& key_wif,
+                                             bool broadcast = false )const;
+
+      /**
+       *  Create a new account bound to a PQ key and sweep all key balances of
+       *  that key into it. The name attribute is purchased at this moment.
+       *
+       *  @param name the account name to register
+       *  @param key the PQ public key (BTSMLD base58) binding owner/active authority
+       *  @param fee_paying_account optional account paying the name fee
+       *  @param broadcast true to broadcast the transaction on the network
+       *  @returns the signed transaction creating the key account
+       */
+      signed_transaction create_key_account( const string& name,
+                                             const string& key,
+                                             const string& fee_paying_account = "",
+                                             bool broadcast = false )const;
+
       /** Transfer an amount from one account to another.
        * @param from the name or id of the account sending the funds
        * @param to the name or id of the account receiving the funds
@@ -799,6 +862,26 @@ class wallet_api
          return std::make_pair(trx.id(),trx);
       }
 
+      /**
+       *  Transfer an asset to a post-quantum key hash (bts1 address).
+       *  The receiver is identified by a 20-byte PQ key hash, not an account.
+       *  Creates or credits a key_balance_object on the chain (BTS-KA-1 / Fork 3).
+       *
+       *  @param from the name or id of the account sending the funds
+       *  @param bts1addr the 40-hex-char PQ key hash (bech32m "bts1" address) of the receiver
+       *  @param amount the amount to send (in nominal units)
+       *  @param asset_symbol_or_id the symbol or id of the asset to send
+       *  @param memo optional memo (classical fields zeroed; PQ payload in pq_ciphertext)
+       *  @param broadcast whether to broadcast the transaction
+       *  @returns the signed transaction
+       */
+      signed_transaction transfer_to_key( const string& from,
+                                          const string& bts1addr,
+                                          const string& amount,
+                                          const string& asset_symbol_or_id,
+                                          const string& memo = "",
+                                          bool broadcast = false )const;
+
 
       /**
        *  This method is used to convert a JSON transaction to its transactin ID.
@@ -823,6 +906,65 @@ class wallet_api
        * @returns string with decrypted message.
        */
       string read_memo( const memo_data& memo )const;
+
+      /** Sign a memo message using post-quantum encryption (ML-KEM-1024 + AES-256-GCM).
+       *
+       * Uses the PQ memo format (pq_memo_envelope) with ML-KEM-1024 encapsulation
+       * to the recipient's PQ memo key and AES-256-GCM for the message.
+       *
+       * Fail-closed: if PQ encryption fails, throws exception. Does NOT fall back to classical.
+       * Sender-read asymmetry: sender cannot decrypt from chain; keeps local plaintext copy.
+       *
+       * @param from the name or id of signing account (must have PQ memo key)
+       * @param to the name or id of receiving account (must have PQ memo key published)
+       * @param memo text to sign
+       * @return memo_data with pq_ciphertext populated (classical fields zero/empty)
+       */
+      memo_data sign_memo_pq( const string& from, const string& to, const string& memo )const;
+
+      /** Read a post-quantum memo message.
+       *
+       * Decrypts a PQ memo envelope (pq_memo_envelope) using the wallet's PQ decapsulation key.
+       * Fail-closed: throws on any decryption failure. Never falls back to classical.
+       *
+       * @param memo memo_data containing pq_ciphertext with pq_memo_envelope
+       * @returns decrypted plaintext message
+       * @throws fc::exception on any decryption failure (wrong key, corrupted data, etc.)
+       */
+      string read_memo_pq( const memo_data& memo, const string& account_name = "" )const;
+
+      /** Import a PQ private key so the wallet can sign with it.
+       *
+       * Accepts "PQ-WIF:" followed by the base58 32-byte ML-DSA-87 seed.
+       * The derived public key is registered for PQ signing.
+       *
+       * @param account_name_or_id account the key belongs to
+       * @param pq_wif_key PQ private key (PQ-WIF:base58)
+       * @returns true on success
+       */
+      bool import_pq_key( const string& account_name_or_id, const string& pq_wif_key );
+
+      /** Import an ML-KEM-1024 memo decapsulation key (hex) so the wallet can read
+       *  PQ memos addressed to this account (BTS-PQ-1, BSIP-139).
+       *
+       * @param account_name_or_id account the key belongs to
+       * @param dk_hex 3168-byte ML-KEM-1024 decapsulation key, hex encoded
+       * @returns true on success
+       */
+      bool import_pq_memo_key( const string& account_name_or_id, const string& dk_hex );
+
+      /**
+       * Export the ML-KEM-1024 memo decapsulation key held for an account.
+       *
+       * The key is returned as hex. Treat it as a secret: it decrypts every
+       * PQ memo addressed to the account.
+       *
+       * @param account_name_or_id the account whose published PQ memo key is held
+       * @returns the decapsulation key as hex
+       * @throws fc::exception when the account has no PQ memo key or the wallet
+       *         does not hold the matching decapsulation key
+       */
+      string export_pq_memo_key( const string& account_name_or_id )const;
 
 
       /** Sign a message using an account's memo key. The signature is generated as in
@@ -859,6 +1001,23 @@ class wallet_api
        * @return true if signature matches
        */
       bool verify_encapsulated_message( const string& message )const;
+
+    /** BSIP-149: Verify the ECDSA canary signature.
+     *
+     * Verifies the published ECDSA canary signature against the published seed
+     * and public key. If verification fails, secp256k1 is cryptographically
+     * compromised and the pq_emergency_sunset path is justified.
+     *
+     * Per BSIP-149:
+     *   seed_hash = SHA-256(CANARY_SEED)
+     *   private_key = regenerate(seed_hash)  (deterministic secp256k1 keygen)
+     *   public_key = private_key.get_public_key()
+     *   signature = private_key.sign(CANARY_MESSAGE)  (deterministic RFC 6979)
+     *
+     * @return true if secp256k1 canary verifies successfully (secp256k1 still holds)
+     * @return false if canary verification failed (classical crypto compromised)
+     */
+    bool verify_ecdsa_canary()const;
 
       /** These methods are used for stealth transfers */
       ///@{
@@ -925,6 +1084,12 @@ class wallet_api
        * that it exists in the blockchain.  If it exists then it will report the amount received and
        * who sent it.
        *
+       * RP4 (spec §7): receipts built by post-RP4 senders carry the derived
+       * AuthKey in `to` (never the address key); legacy receipts naming the
+       * address key still work via the direct-hit branch, otherwise the
+       * address set is scanned (derive child per OTK, compare, decrypt).
+       * Both paths re-derive the opening before trusting the memo.
+       *
        * @param confirmation_receipt a base58 encoded stealth confirmation
        * @param opt_from if not empty and the sender is a unknown public key,
        *                 then the unknown public key will be given the label \c opt_from
@@ -934,6 +1099,112 @@ class wallet_api
       blind_receipt receive_blind_transfer( const string& confirmation_receipt,
                                             const string& opt_from,
                                             const string& opt_memo )const;
+
+      /**
+       * Record the receipt for an op40/op41 CHANGE output.
+       *
+       * The change output's opening is a conservation difference (the sum of
+       * the spent inputs' openings minus the to-output's), so the chain
+       * carries no opening for it and the receiver cannot re-derive it. The
+       * wallet computed it when it built the operation, so it hands it over
+       * here and the receipt (which holds the opening) is the durable
+       * landing: the sender's change is never stranded.
+       *
+       * Not remote-callable (no FC_API entry by design): this is the
+       * wallet's own hand-off of a value it computed.
+       */
+      void record_change_receipt( const blind_confirmation::output& change_output,
+                                   const string& from_label, const string& memo )const;
+
+      /**
+       * Record a receipt for an output whose opening the WALLET computed
+       * itself and the chain does not carry: the change output of an op40
+       * (its opening is the conservation difference — the sum of the spent
+       * inputs' openings minus the to-output's — and the memo must not
+       * reveal the recipient's opening as a difference, so the chain carries
+       * no opening for it).
+       *
+       * The value is checked against the memo's commitment, so a wrong one is
+       * rejected. It is NOT remote-callable (no FC_API entry by design): a
+       * remote party must not be able to choose the reading of an output
+       * (the age gate exists for exactly that reason).
+       */
+      blind_receipt receive_blind_transfer_with_opening( const string& confirmation_receipt,
+                                                         const string& opt_from,
+                                                         const string& opt_memo,
+                                                         const fc::sha256& known_opening )const;
+
+      /**
+       * RP5: create a deterministic dual-key stealth address from a brainkey
+       * (BSIP-0054 salvage; versioned path — wallet release, not a fork).
+       * @return the view public key (base58); label indexes the record.
+       */
+      public_key_type create_stealth_address( const string& label,
+                                              const string& brain_key,
+                                              uint32_t index )const;
+
+      /**
+       * RP5: import a watch-only stealth address (view priv + spend pub).
+       * Scanning tallies; spending is impossible without the spend key.
+       */
+      vector<stealth_address_record> import_stealth_view_key(
+            const string& label, const string& view_wif,
+            const public_key_type& spend_pub )const;
+
+      /**
+       * Import a REMOTE dual-key stealth address by its two public keys AND a
+       * proof that the pair belongs together.
+       *
+       * A remote dual-key recipient shares its view pub and its spend pub.
+       * Without the spend pub the sender cannot derive the output's opening
+       * from the spend key, and the single-key fallback would publish a
+       * view-derived opening (openable by every view-key holder), so the
+       * wallet refuses to build for a recipient it cannot classify. This
+       * record is what makes the remote dual path reachable.
+       *
+       * The pair is proved by BOTH of its holders: the view key holder and
+       * the spend key holder each sign the domain-separated digest that binds
+       * the two public keys (`stealth_pair_proof_digest`). An unproved pair
+       * is refused:
+       *
+       *  - a SWAPPED pair (the two keys exchanged) changes the digest, so
+       *    neither signature verifies — without this check the payments would
+       *    be unopenable by the recipient and the funds stuck;
+       *  - a pair whose SPEND pub the supplier holds (the substitution case)
+       *    can only be vouched for by the holder of the view pub, so the
+       *    supplier cannot open and ring-spend the payments made to it.
+       *
+       * The proof binds the pair; it does NOT authenticate the address
+       * against the person you meant to pay — verify the address with the
+       * recipient over a channel you trust (the consensus owner-key leg is
+       * the structural fix).
+       *
+       * No private key is stored: the record is watch-only (the sender never
+       * holds the recipient's keys).
+       *
+       * @param label the local label of the record
+       * @param view_pub the recipient's view public key
+       * @param spend_pub the recipient's spend public key
+       * @param view_proof the view key holder signing
+       *                `stealth_pair_proof_digest( view_pub, spend_pub )`
+       * @param spend_proof the spend key holder signing the same digest
+       */
+      vector<stealth_address_record> import_stealth_address_pubs(
+            const string& label, const public_key_type& view_pub,
+            const public_key_type& spend_pub,
+            const fc::ecc::compact_signature& view_proof,
+            const fc::ecc::compact_signature& spend_proof )const;
+
+      /**
+       * RP5: bulk scan over the node's recognition API; verifies each memo
+       * against its on-chain commitment; stores blind_receipts. Watch-only
+       * wallets tally without deriving spend keys. Idempotent.
+       */
+      vector<blind_receipt> scan_stealth_recognitions( uint32_t from_block,
+                                                       uint32_t to_block )const;
+
+      /// RP5: list the dual-key address book.
+      vector<stealth_address_record> get_stealth_addresses()const;
 
       /**
        * Transfers a public balance from \c from_account_name_or_id to one or more blinded balances using a
@@ -978,6 +1249,106 @@ class wallet_api
                                          const string& amount,
                                          const string& symbol_or_id,
                                          bool broadcast = false )const;
+
+      /**
+       * Ring-signature stealth transfer (op106, BSIP-2): spend one or more of
+       * this wallet's blinded balances to a blinded recipient, hiding the
+       * spent input in a linkable ring.
+       *
+       * For proof_version >= V3 the operation carries spend_auth: a CLSAG ring
+       * signature over the ring members' owner keys proving the wallet holds
+       * the spend scalar of the real member without naming it. The spend
+       * scalar is derived from the wallet's own spend key, so a watch-only
+       * wallet (view key only, tally-only receipts) cannot build one and this
+       * call fails closed.
+       *
+       * @param from_key_or_label a public key in Base58 format or a label to transfer from
+       * @param to_key_or_label a public key in Base58 format or a label to transfer to
+       * @param amount the amount to be transferred
+       * @param symbol_or_id symbol or ID of the asset to be transferred
+       * @param broadcast true to broadcast the transaction on the network
+       * @return a blind confirmation
+       * @see docs/superpowers/specs/2026-10-19-viewkey-ring-auth-construction.md section 3 step 5
+       */
+      blind_confirmation stealth_transfer( const string& from_key_or_label,
+                                           const string& to_key_or_label,
+                                           const string& amount,
+                                           const string& symbol_or_id,
+                                           bool broadcast = false )const;
+
+      /**
+       * Query the blind-by-default settings (BSIP-2 §2). Conformance
+       * hook: tests and the browser-wallet contract assert these values.
+       */
+      blind_transfer_defaults get_blind_defaults()const;
+
+      /**
+       * Flip the default-blind switch (session-local). false = new
+       * transfer_default calls route transparent unless asked otherwise.
+       */
+      void set_blind_by_default( bool blind_by_default )const;
+
+      /**
+       * Replace the full blind-defaults struct (batching, broadcast delay,
+       * reserved mix hold). Session-local; see BLIND_DEFAULTS_CONTRACT.md.
+       */
+      void set_blind_defaults( const blind_transfer_defaults& defaults )const;
+
+      /**
+       * Network-hygiene hook: sleep min_broadcast_delay_sec before a blind
+       * broadcast (timing defense). Called by every blind-sending path when
+       * broadcast=true. Not remote-callable (no FC_API entry by design).
+       */
+      void blind_broadcast_delay()const;
+
+      /**
+       * Single choke point for the broadcast delay (): every
+       * blind-sending path (transfer_from_blind, blind_transfer_help,
+       * transfer_to_blind — including the transfer_default blind branch,
+       * which routes through transfer_to_blind) calls this instead of
+       * invoking the sleep directly. Sleeps exactly when broadcast=true
+       * (blind_broadcast_delay honors a 0 setting as an explicit off).
+       * Hook-testable: set_blind_sleep_hook observes every path's delay.
+       */
+      void maybe_delay_blind_broadcast( bool broadcast )const;
+
+      /**
+       * G3-05 test hook: replace the sleep behind blind_broadcast_delay
+       * with a caller-supplied hook (takes whole seconds). Empty hook
+       * restores the real fc::usleep. Session-local, never serialized, no
+       * consensus effect. Not remote-callable (no FC_API entry by design).
+       */
+      void set_blind_sleep_hook( std::function<void(uint32_t)> hook )const;
+
+      /**
+       * G3-05 test hook: mark the wallet unlocked without keys (offline
+       * unit tests only — the production unlock() path is untouched).
+       * Session-local, no consensus effect. Not remote-callable (no FC_API
+       * entry by design).
+       */
+      void set_unlocked_for_tests()const;
+
+      /**
+       * Default-routed transfer (BSIP-2 §2): blind unless the caller
+       * opts out. Blind routing needs the recipient's blind key or label
+       * (same addressing as transfer_to_blind) and carries no memo — a
+       * non-empty memo or an unresolvable blind recipient fails CLOSED
+       * (never silently falls back to transparent; pass
+       * transparent_opt_out=true explicitly for the compliant path).
+       * @param transparent_opt_out one-tap transparent path (compliance,
+       * exchange deposits)
+       */
+       signed_transaction transfer_default( const string& from,
+                                            const string& to_key_or_account,
+                                            const string& amount,
+                                            const string& asset_symbol,
+                                            const string& memo,
+                                            bool transparent_opt_out,
+                                            bool broadcast = false )const;
+
+       /**
+        * Submit a prebuilt op109 stealth pool swap (G2, BSIP-2).
+        *
 
       /** Place a limit order attempting to sell one asset for another.
        *
@@ -1101,7 +1472,7 @@ class wallet_api
                                        const string& symbol,
                                        uint8_t precision,
                                        const asset_options& common,
-                                       const optional<bitasset_options>& bitasset_opts,
+                                        const fc::optional<bitasset_options>& bitasset_opts,
                                        bool broadcast = false )const;
 
       /** Create the specified amount of the specified asset and credit into the specified account.
@@ -1135,7 +1506,7 @@ class wallet_api
        * @returns the signed transaction updating the asset
        */
       signed_transaction update_asset( const string& symbol_or_id,
-                                       const optional<string>& new_issuer,
+                                       const fc::optional<string>& new_issuer,
                                        const asset_options& new_options,
                                        bool broadcast = false )const;
 
@@ -1167,6 +1538,106 @@ class wallet_api
        * @param broadcast true to broadcast the transaction on the network
        * @returns the signed transaction updating the bitasset
        */
+      /** Looks up an oracle by name or id.
+       *
+       * @param name_or_id the oracle's name (e.g. "BTC.USD") or its object id
+       * @returns the oracle
+       */
+      oracle_object get_oracle( const string& name_or_id )const;
+
+      /** Creates a named price series that consumers can reference by id.
+       *
+       *  An oracle is not tied to any asset: several consumers can reference the same series,
+       *  and a price that is not the settlement price of any smartcoin has somewhere to live.
+       *  To feed a smartcoin from it afterwards, set \c price_oracle_binding
+       *  ({oracle, series}) in the asset's bitasset options with \c update_bitasset().
+       *
+       * @param owner the account that will administer the oracle and pay the fee
+       * @param name unique, e.g. "BTC.USD"; uppercase letters, digits, '.' and '-'
+       * @param description free text
+       * @param base_symbol symbol of the base reference asset of the quoted price
+       * @param quote_symbol symbol of the quote reference asset of the quoted price
+       * @param series the ordered series list, fixed at creation; every publish carries
+       *               one value per entry, in order
+       * @param options producers and their weights, quorum, staleness, aggregation method
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction
+       */
+      signed_transaction create_oracle( const string& owner, const string& name,
+                                        const string& description, const string& base_symbol,
+                                        const string& quote_symbol,
+                                        const vector<oracle_series>& series,
+                                        const oracle_options& options, bool broadcast );
+
+      /** Changes an oracle's description or policy.
+       *
+       *  Takes effect immediately: dropping a producer or tightening the quorum recomputes the
+       *  value at once, and any asset fed by the oracle sees the change in the same block,
+       *  rather than at whatever time someone next publishes.
+       *
+       *  The quoted asset pair and the name cannot be changed. Consumers reference an oracle
+       *  by id and would have no way to notice that what it measures had changed underneath
+       *  them.
+       *
+       * @param owner the oracle's owner
+       * @param name_or_id the oracle's name or id
+       * @param new_description new description, or null to leave it alone
+       * @param new_options new policy, or null to leave it alone
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction
+       */
+      signed_transaction update_oracle( const string& owner, const string& name_or_id,
+                                        const fc::optional<string>& new_description,
+                                        const fc::optional<oracle_options>& new_options,
+                                        bool broadcast );
+
+       /** Removes an oracle.
+        *
+        *  Refused while any market-issued asset still reads it through a live binding; clear
+        *  those assets' \c price_oracle_binding first, or they would be left unable to
+        *  margin call. Bindings left stale by mapping drift are pruned, not blocking.
+        *
+       * @param owner the oracle's owner
+       * @param name_or_id the oracle's name or id
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction
+       */
+      signed_transaction delete_oracle( const string& owner, const string& name_or_id,
+                                        bool broadcast );
+
+      /** Submits one value per declared series to an oracle, as one of its producers.
+       *
+       *  The values must arrive one per series the oracle declared, in order, and satisfy
+       *  the submission relations (bid <= ask, down-rounded <= up-rounded of the same kind).
+       *
+       * @param producer the publishing account, which must be a producer of this oracle
+       * @param name_or_id the oracle's name or id
+       * @param values one value per declared series, in order
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction
+       */
+      signed_transaction publish_oracle_value( const string& producer, const string& name_or_id,
+                                               const vector<oracle_value>& values, bool broadcast );
+
+      /** Creates a reference asset (the quoted legs oracles price against).
+       *
+       *  Reference assets live in their own symbol namespace, disjoint from
+       *  on-chain assets: creating "USD" here does not touch any UIA/MIA.
+       *  Creation is committee-gated at consensus until the committee opens
+       *  it, and refused before the oracle hardfork — both fail closed on
+       *  chain; this command only builds, validates locally, and signs.
+       *
+       * @param creator the account paying the fee (committee member while gated)
+       * @param symbol unique reference symbol, e.g. "USD" ("BTS" forces precision 5)
+       * @param precision decimals the reference quotes at
+       * @param description free text
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction
+       */
+      signed_transaction create_reference_asset( const string& creator, const string& symbol,
+                                                 uint8_t precision, const string& description,
+                                                 bool broadcast );
+
       signed_transaction update_bitasset( const string& symbol_or_id,
                                           const bitasset_options& new_options,
                                           bool broadcast = false )const;
@@ -1422,7 +1893,27 @@ class wallet_api
        */
       signed_transaction create_witness( const string& owner_account,
                                          const string& url,
+                                         const string& block_signing_key,
+                                         const string& pq_signing_key,
                                          bool broadcast = false )const;
+
+      /**
+       * Register a witness with a post-quantum block signing key.
+       *
+       * PQ-first convenience over @ref create_witness. The legacy block
+       * signing key field stays on the wire (frozen) and is derived
+       * automatically.
+       *
+       * @param owner_account the name or id of the account which is creating the witness
+       * @param url a URL to include in the witness record. May be blank.
+       * @param pq_signing_key ML-DSA-87 public key (BTSMLD...) or a PQ-WIF seed
+       * @param broadcast true to broadcast the transaction on the network
+       * @returns the signed transaction registering a witness
+       */
+      signed_transaction create_witness_pq( const string& owner_account,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
 
       /**
        * Update a witness object owned by the given account.
@@ -1431,13 +1922,32 @@ class wallet_api
        *                     Also accepts the ID of the owner account or the ID of the witness.
        * @param url Same as for create_witness.  The empty string makes it remain the same.
        * @param block_signing_key The new block signing public key.  The empty string makes it remain the same.
+       * @param pq_signing_key The new PQ signing public key (base58).  The empty string makes it remain the same.
        * @param broadcast true if you wish to broadcast the transaction.
        * @return the signed transaction
        */
       signed_transaction update_witness( const string& witness_name,
                                          const string& url,
                                          const string& block_signing_key,
+                                         const string& pq_signing_key,
                                          bool broadcast = false )const;
+
+      /**
+       * Update a witness's post-quantum signing key.
+       *
+       * PQ-first convenience over @ref update_witness. Leaves the legacy
+       * signing key and URL unchanged when the arguments are empty.
+       *
+       * @param witness_name The name of the witness's owner account.
+       * @param url Same as for update_witness. The empty string leaves it unchanged.
+       * @param pq_signing_key ML-DSA-87 public key (BTSMLD...) or a PQ-WIF seed
+       * @param broadcast true if you wish to broadcast the transaction.
+       * @return the signed transaction
+       */
+      signed_transaction update_witness_pq( const string& witness_name,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
 
 
       /**
@@ -1460,7 +1970,7 @@ class wallet_api
          const share_type& daily_pay,
          const string& name,
          const string& url,
-         const variant& worker_settings,
+         const fc::variant& worker_settings,
          bool broadcast = false
          )const;
 
@@ -1607,7 +2117,7 @@ class wallet_api
        * @return the signed transaction changing your vote proxy settings
        */
       signed_transaction set_voting_proxy( const string& account_to_modify,
-                                           const optional<string>& voting_account,
+                                           const fc::optional<string>& voting_account,
                                            bool broadcast = false )const;
 
       /** Set your vote for the number of witnesses and committee_members in the system.
@@ -1776,7 +2286,7 @@ class wallet_api
       void flood_network( const string& prefix, uint32_t number_of_transactions )const;
 
       void network_add_nodes( const vector<string>& nodes )const;
-      vector< variant > network_get_connected_peers()const;
+      vector< fc::variant > network_get_connected_peers()const;
 
       /**
        *  Used to transfer from one set of blinded balances to another
@@ -1789,7 +2299,7 @@ class wallet_api
                                               bool to_temp = false )const;
 
 
-      std::map< string, std::function< string( const variant&, const fc::variants& ) >, std::less<> >
+      std::map< string, std::function< string( const fc::variant&, const fc::variants& ) >, std::less<> >
             get_result_formatters() const;
 
       void encrypt_keys()const;
@@ -1809,7 +2319,7 @@ class wallet_api
        * @return The signed transaction
        */
       signed_transaction account_store_map( const string& account, const string& catalog, bool is_to_remove,
-            const flat_map<string, optional<string>>& key_values, bool broadcast )const;
+            const flat_map<string, fc::optional<string>>& key_values, bool broadcast )const;
 
       /**
        * Get \c account_storage_object of an account by using the custom operations plugin.
@@ -1860,6 +2370,14 @@ FC_API( graphene::wallet::wallet_api,
         (import_balance)
         (suggest_brain_key)
         (derive_owner_keys_from_brain_key)
+        (suggest_brain_key_with_entropy)
+        (derive_pq_keys_from_brain_key)
+        (import_pq_key_from_brain_key)
+        (import_pq_key)
+        (import_pq_memo_key)
+        (export_pq_memo_key)
+        (sign_memo_pq)
+        (read_memo_pq)
         (register_account)
         (upgrade_account)
         (create_account_with_brain_key)
@@ -1874,6 +2392,12 @@ FC_API( graphene::wallet::wallet_api,
         (update_asset)
         (update_asset_issuer)
         (update_bitasset)
+        (get_oracle)
+        (create_reference_asset)
+        (create_oracle)
+        (update_oracle)
+        (delete_oracle)
+        (publish_oracle_value)
         (get_htlc)
         (update_asset_feed_producers)
         (publish_asset_feed)
@@ -1896,7 +2420,9 @@ FC_API( graphene::wallet::wallet_api,
         (list_witnesses)
         (list_committee_members)
         (create_witness)
+        (create_witness_pq)
         (update_witness)
+        (update_witness_pq)
         (create_worker)
         (update_worker_votes)
         (htlc_create)
@@ -1966,8 +2492,18 @@ FC_API( graphene::wallet::wallet_api,
         (transfer_to_blind)
         (transfer_from_blind)
         (blind_transfer)
+        (stealth_transfer)
+        (get_blind_defaults)
+        (set_blind_by_default)
+        (set_blind_defaults)
+        (transfer_default)
         (blind_history)
         (receive_blind_transfer)
+        (create_stealth_address)
+        (import_stealth_view_key)
+        (import_stealth_address_pubs)
+        (scan_stealth_recognitions)
+        (get_stealth_addresses)
         (get_order_book)
         (account_store_map)
         (get_account_storage)

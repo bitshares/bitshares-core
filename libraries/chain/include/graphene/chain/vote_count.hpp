@@ -59,7 +59,7 @@ struct vote_counter
       assert( total_votes <= std::numeric_limits<uint32_t>::max() );
       uint32_t weight = uint32_t( total_votes );
       weight = (weight >> 1)+1;
-      auth.weight_threshold = weight;
+      auth.set_weight_threshold(weight);
       out_auth = auth;
    }
 

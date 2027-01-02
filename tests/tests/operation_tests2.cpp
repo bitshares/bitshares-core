@@ -714,21 +714,9 @@ BOOST_AUTO_TEST_CASE( withdraw_permission_delete )
 BOOST_AUTO_TEST_CASE( mia_feeds )
 { try {
    ACTORS((nathan)(dan)(ben)(vikram));
-   asset_id_type bit_usd_id = create_bitasset("USDBIT").get_id();
+   asset_id_type bit_usd_id = create_bitasset("USDBIT", nathan_id).get_id();
+   generate_block();
 
-   {
-      asset_update_operation op;
-      const asset_object& obj = bit_usd_id(db);
-      op.asset_to_update = bit_usd_id;
-      op.issuer = obj.issuer;
-      op.new_issuer = nathan_id;
-      op.new_options = obj.options;
-      op.new_options.flags &= ~witness_fed_asset;
-      trx.operations.push_back(op);
-      PUSH_TX( db, trx, ~0 );
-      generate_block();
-      trx.clear();
-   }
    {
       asset_update_feed_producers_operation op;
       op.asset_to_update = bit_usd_id;
@@ -1802,7 +1790,7 @@ BOOST_AUTO_TEST_CASE(transfer_with_memo) {
       op.to = bob_id;
       op.amount = asset(500);
       op.memo = memo_data();
-      op.memo->set_message(alice_private_key, bob_public_key, "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      op.memo->set_message(alice_private_key, static_cast<fc::ecc::public_key>(bob_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
       trx.operations = {op};
       trx.sign(alice_private_key, db.get_chain_id());
       PUSH_TX(db, trx);
@@ -1812,7 +1800,7 @@ BOOST_AUTO_TEST_CASE(transfer_with_memo) {
 
       auto memo = db.get_recent_transaction(trx.id()).operations.front().get<transfer_operation>().memo;
       BOOST_CHECK(memo);
-      BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, alice_public_key), "Dear Bob,\n\nMoney!\n\nLove, Alice");
+      BOOST_CHECK_EQUAL(memo->get_message(bob_private_key, static_cast<fc::ecc::public_key>(alice_public_key)), "Dear Bob,\n\nMoney!\n\nLove, Alice");
    } FC_LOG_AND_RETHROW()
 }
 

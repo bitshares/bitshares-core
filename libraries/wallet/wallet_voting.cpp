@@ -23,6 +23,10 @@
  */
 #include "wallet_api_impl.hpp"
 #include <graphene/utilities/key_conversion.hpp>
+#include <fc/crypto/mldsa.hpp>
+#include <fc/crypto/pq_types.hpp>
+#include <array>
+#include <cstring>
 
 /*
  * Methods to handle voting / workers / committee
@@ -30,6 +34,27 @@
 
 namespace graphene { namespace wallet { namespace detail {
 
+   /**
+    * Parse a PQ signing key for witness operations.
+    *
+    * Accepts the base58 public key form (BTSMLD..., BSIP-137) or a
+    * "PQ-WIF:" 32-byte ML-DSA-87 seed, from which the public key is derived.
+    * The on-chain field is a public key only; a private key never enters the
+    * operation.
+    */
+   static chain::pq_public_key_type parse_witness_pq_signing_key( const std::string& key )
+   {
+      if( key.rfind( fc::PQ_WIF_PREFIX, 0 ) == 0 )
+      {
+         std::vector<char> seed_bytes = fc::from_base58( key.substr( strlen( fc::PQ_WIF_PREFIX ) ) );
+         FC_ASSERT( seed_bytes.size() == 32, "PQ-WIF seed must be 32 bytes" );
+         std::array<unsigned char, 32> seed{};
+         std::memcpy( seed.data(), seed_bytes.data(), 32 );
+         fc::mldsa87_private_key priv = fc::mldsa87_private_key::from_seed( seed );
+         return chain::pq_public_key_type( 0, priv.public_key().data() );
+      }
+      return chain::pq_public_key_type::from_string( key );
+   }
 using graphene::utilities::key_to_wif;
 
    template<typename WorkerInit>
@@ -68,7 +93,7 @@ using graphene::utilities::key_to_wif;
       }
 
       // should be enforced by FC_ASSERT's above
-      assert( merged.size() == delta.vote_for.size() + delta.vote_against.size() + delta.vote_abstain.size() );
+      FC_ASSERT( merged.size() == delta.vote_for.size() + delta.vote_against.size() + delta.vote_abstain.size() );
 
       vector< object_id_type > query_ids;
       for( const worker_id_type& wid : merged )
@@ -89,7 +114,7 @@ using graphene::utilities::key_to_wif;
          else if( delta.vote_against.find( wo_id ) != delta.vote_against.end() )
             new_votes.insert( wo.vote_against );
          else
-            assert( delta.vote_abstain.find( wo_id ) != delta.vote_abstain.end() );
+            FC_ASSERT( delta.vote_abstain.find( wo_id ) != delta.vote_abstain.end() );
       }
 
       account_update_operation update_op;
@@ -196,7 +221,8 @@ using graphene::utilities::key_to_wif;
    }
 
    signed_transaction wallet_api_impl::create_witness(string owner_account,
-         string url, bool broadcast /* = false */)
+         string url, string block_signing_key, string pq_signing_key,
+         bool broadcast /* = false */)
    { try {
       account_object witness_account = get_account(owner_account);
       fc::ecc::private_key active_private_key = get_private_key_for_account(witness_account);
@@ -210,6 +236,10 @@ using graphene::utilities::key_to_wif;
       witness_create_op.block_signing_key = witness_public_key;
       witness_create_op.url = url;
 
+      // Set PQ signing key if provided
+      if( !pq_signing_key.empty() )
+         witness_create_op.new_pq_signing_key.value = parse_witness_pq_signing_key( pq_signing_key );
+
       if (_remote_db->get_witness_by_account(std::string(witness_create_op.witness_account)))
          FC_THROW("Account ${owner_account} is already a witness", ("owner_account", owner_account));
 
@@ -221,10 +251,10 @@ using graphene::utilities::key_to_wif;
       _wallet.pending_witness_registrations[owner_account] = key_to_wif(witness_private_key);
 
       return sign_transaction( tx, broadcast );
-   } FC_CAPTURE_AND_RETHROW( (owner_account)(broadcast) ) }
+   } FC_CAPTURE_AND_RETHROW( (owner_account)(url)(block_signing_key)(pq_signing_key)(broadcast) ) }
 
    signed_transaction wallet_api_impl::update_witness(string witness_name, string url,
-         string block_signing_key, bool broadcast )
+         string block_signing_key, string pq_signing_key, bool broadcast )
    { try {
       witness_object witness = get_witness(witness_name);
       account_object witness_account = get_account( witness.witness_account );
@@ -236,6 +266,8 @@ using graphene::utilities::key_to_wif;
          witness_update_op.new_url = url;
       if( block_signing_key != "" )
          witness_update_op.new_signing_key = public_key_type( block_signing_key );
+      if( !pq_signing_key.empty() )
+         witness_update_op.new_pq_signing_key.value = parse_witness_pq_signing_key( pq_signing_key );
 
       signed_transaction tx;
       tx.operations.push_back( witness_update_op );
@@ -243,7 +275,7 @@ using graphene::utilities::key_to_wif;
       tx.validate();
 
       return sign_transaction( tx, broadcast );
-   } FC_CAPTURE_AND_RETHROW( (witness_name)(url)(block_signing_key)(broadcast) ) }
+   } FC_CAPTURE_AND_RETHROW( (witness_name)(url)(block_signing_key)(pq_signing_key)(broadcast) ) }
 
    signed_transaction wallet_api_impl::create_worker( string owner_account, time_point_sec work_begin_date,
          time_point_sec work_end_date, share_type daily_pay, string name, string url,

@@ -24,7 +24,11 @@
 #pragma once
 #include <fc/network/tcp_socket.hpp>
 #include <fc/crypto/aes.hpp>
+#include <fc/crypto/aes_gcm.hpp>
 #include <fc/crypto/elliptic.hpp>
+#include <array>
+#include <cstdint>
+#include <vector>
 
 namespace graphene { namespace net {
 
@@ -56,6 +60,34 @@ class stcp_socket : public virtual fc::iostream
     using istream::get;
     void             get( char& c ) { read( &c, 1 ); }
     fc::sha512       get_shared_secret() const { return _shared_secret; }
+
+    /// Rekey the socket with a PQ-derived session secret (32 bytes).
+    /// Replaces the current AES-256-CBC keys with AES-256-GCM keys derived from the
+    /// PQ session secret established by the bidirectional KEM handshake.
+    /// After rekey, all records are encrypted with AES-256-GCM using per-record
+    /// nonces derived from an incrementing counter.
+    /// @param is_initiator true if this peer is the connection initiator (affects key derivation labels).
+    void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
+
+    /// Store the PQ session secret without switching to GCM yet.
+    /// Used to defer rekey until both peers have confirmed the session key.
+    void set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
+
+    /// Returns the stored PQ session secret (for deferred rekey after confirmation).
+    const std::array<unsigned char, 32>& get_pq_session_secret() const { return _pq_session_secret; }
+    bool has_pq_session_secret_stored() const { return _pq_session_secret_set; }
+
+    /// Returns true if the socket has been rekeyed with a PQ session secret.
+    bool has_pq_session_secret() const { return _using_pq_gcm; }
+
+    /// Returns the PQ send record key (for key confirmation HMAC verification).
+    const std::array<unsigned char, 32>& get_pq_send_key() const { return _pq_send_key; }
+
+    /// Returns the PQ recv record key.
+    const std::array<unsigned char, 32>& get_pq_recv_key() const { return _pq_recv_key; }
+
+    /// Returns the PQ confirmation key (for HMAC-SHA-384 key confirmation).
+    const std::array<unsigned char, 32>& get_pq_confirm_key() const { return _pq_confirm_key; }
   private:
     void do_key_exchange();
 
@@ -70,6 +102,23 @@ class stcp_socket : public virtual fc::iostream
     bool _read_buffer_in_use;
     bool _write_buffer_in_use;
 #endif
+    // PQ AES-256-GCM record layer (active after rekey_with_pq_secret).
+    // Directional keys: separate keys for send and recv to avoid GCM nonce
+    // reuse across directions (GLM F17).
+    std::array<unsigned char, 32> _pq_send_key;
+    std::array<unsigned char, 32> _pq_recv_key;
+    // PQ HMAC-SHA-384 confirmation key (active after rekey_with_pq_secret).
+    std::array<unsigned char, 32> _pq_confirm_key;
+    // Stored PQ session secret for deferred rekey after mutual confirmation (R4-PT-05).
+    std::array<unsigned char, 32> _pq_session_secret;
+    bool                          _pq_session_secret_set = false;
+    uint64_t                      _send_nonce_counter = 0;
+    uint64_t                      _recv_nonce_counter = 0;
+    bool                          _using_pq_gcm = false;
+    // Buffer for leftover plaintext when GCM record > caller's buffer.
+    std::vector<char>             _pq_read_plaintext_buffer;
+    // Buffer for leftover plaintext in legacy AES-CBC framing (P2P-11-004).
+    std::vector<char>             _legacy_read_plaintext_buffer;
 };
 
 typedef std::shared_ptr<stcp_socket> stcp_socket_ptr;

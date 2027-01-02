@@ -38,9 +38,20 @@ BOOST_FIXTURE_TEST_SUITE(market_tests, database_fixture)
 
 /***
  * Reproduce bitshares-core issue #338 #343 #453 #606 #625 #649
+ * This test requires genesis timestamp before HF606 (1532008920) to test pre-HF606 behavior.
+ * With default genesis (1600000000), the chain is already past HF606 and the test would
+ * incorrectly expect buggy behavior that was fixed. Skip in that case.
  */
 BOOST_AUTO_TEST_CASE(issue_338_etc)
 { try {
+   // Skip if genesis is at or after HF606 - test expects pre-HF606 behavior
+   if( GRAPHENE_TESTING_GENESIS_TIMESTAMP >= HARDFORK_CORE_606_TIME.sec_since_epoch() )
+   {
+      BOOST_TEST_MESSAGE( "Skipping issue_338_etc: genesis timestamp " << GRAPHENE_TESTING_GENESIS_TIMESTAMP
+         << " is at/after HF606 (" << HARDFORK_CORE_606_TIME.sec_since_epoch() << "). Test requires pre-HF606 genesis." );
+      return;
+   }
+
    generate_blocks(HARDFORK_615_TIME); // get around Graphene issue #615 feed expiration bug
    generate_block();
 

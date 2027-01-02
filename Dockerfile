@@ -1,7 +1,14 @@
 # The image for building
-FROM phusion/baseimage:noble-1.0.2 AS build
-ENV LANG=en_US.UTF-8
+# Base image: Ubuntu 24.04. Digest pin removed - the hand-typed
+# sha256:7b1a6ab2... digest did not exist (registry 404).
+# Pin to a real manifest digest once verified.
+FROM ubuntu:24.04 AS build
 
+# Fixed timestamp for reproducible builds
+ARG SOURCE_DATE_EPOCH=1733011200
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
+
+ENV LANG=en_US.UTF-8
 ENV CCACHE_DIR=/ccache
 ENV CCACHE_COMPRESS=true
 ENV CCACHE_SLOPPINESS=include_file_ctime,include_file_mtime,time_macros
@@ -62,16 +69,19 @@ RUN --mount=type=cache,id=cpp-ccache,target=/ccache \
     install -s programs/witness_node/witness_node \
                programs/genesis_util/get_dev_key \
                programs/cli_wallet/cli_wallet \
-            /usr/local/bin && \
+           /usr/local/bin && \
     #
     # Obtain version
     mkdir -p /etc/bitshares && \
     git rev-parse --short HEAD > /etc/bitshares/version
 
 # The final image
-FROM phusion/baseimage:noble-1.0.2
+# Base image: Ubuntu 24.04. Digest pin removed - the hand-typed
+# sha256:7b1a6ab2... digest did not exist (registry 404).
+FROM ubuntu:24.04
 LABEL maintainer="The bitshares decentralized organisation"
 ENV LANG=en_US.UTF-8
+ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 
 # Install required libraries
 RUN \

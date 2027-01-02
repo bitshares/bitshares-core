@@ -1,35 +1,18 @@
-/*
- * Copyright (c) 2015 Cryptonomex, Inc., and contributors.
- *
- * The MIT License
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in
- * all copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
- * THE SOFTWARE.
- */
 #pragma once
 #include <graphene/protocol/types.hpp>
 #include <graphene/protocol/address.hpp>
+#include <fc/io/pq_format.hpp>
 
 namespace graphene { namespace protocol {
 
    /**
     *  @class authority
     *  @brief Identifies a weighted set of keys and accounts that must approve operations.
+    *
+    *  Upstream-compatible wire format:
+    *   - weight_threshold is uint32_t, map values are uint16_t (weight_type).
+    *   - pq_key_auths is appended as fc::raw::pq_gated< flat_map< pq_public_key_type, weight_type > >
+    *     which emits zero bytes under legacy pq_format.
     */
    struct authority
    {
@@ -49,6 +32,7 @@ namespace graphene { namespace protocol {
          active = 1,
          key    = 2
       };
+
       void add_authority( const public_key_type& k, weight_type w )
       {
          key_auths[k] = w;
@@ -57,17 +41,31 @@ namespace graphene { namespace protocol {
       {
          address_auths[k] = w;
       }
+      void add_authority( const pq_public_key_type& k, weight_type w )
+      {
+         pq_key_auths.value[k] = w;
+      }
       void add_authority( account_id_type k, weight_type w )
       {
          account_auths[k] = w;
       }
+
+      /// weight_threshold is a public member (accessed directly, not via accessor)
+      void set_weight_threshold(uint32_t w) { weight_threshold = w; }
+
       bool is_impossible()const
       {
          uint64_t auth_weights = 0;
          for( const auto& item : account_auths ) auth_weights += item.second;
          for( const auto& item : key_auths ) auth_weights += item.second;
          for( const auto& item : address_auths ) auth_weights += item.second;
+         for( const auto& item : pq_key_auths.value ) auth_weights += item.second;
          return auth_weights < weight_threshold;
+      }
+
+      void add_authorities()
+      {
+         // Base case: no more authorities to add
       }
 
       template<typename AuthType>
@@ -99,41 +97,112 @@ namespace graphene { namespace protocol {
          return result;
       }
 
-
       friend bool operator == ( const authority& a, const authority& b )
       {
          return (a.weight_threshold == b.weight_threshold) &&
                 (a.account_auths == b.account_auths) &&
                 (a.key_auths == b.key_auths) &&
-                (a.address_auths == b.address_auths); 
+                (a.address_auths == b.address_auths) &&
+                (a.pq_key_auths.value == b.pq_key_auths.value);
       }
       friend bool operator!= ( const authority& a, const authority& b ) { return !(a==b); }
-      uint32_t num_auths()const { return account_auths.size() + key_auths.size() + address_auths.size(); }
-      void     clear() { account_auths.clear(); key_auths.clear(); address_auths.clear(); weight_threshold = 0; }
+      uint32_t num_auths()const { return account_auths.size() + key_auths.size() + address_auths.size() + pq_key_auths.value.size(); }
+      void     clear()
+      {
+         account_auths.clear();
+         key_auths.clear();
+         address_auths.clear();
+         pq_key_auths.value.clear();
+         weight_threshold = 0;
+      }
 
       static authority null_authority()
       {
          return authority( 1, GRAPHENE_NULL_ACCOUNT, 1 );
       }
 
+      // Upstream-compatible fields — serialized in both legacy and PQ formats.
+      // pq_key_auths is gated: zero bytes under legacy pq_format.
       uint32_t                              weight_threshold = 0;
-      flat_map<account_id_type,weight_type> account_auths;
-      flat_map<public_key_type,weight_type> key_auths;
-      /** needed for backward compatibility only */
-      flat_map<address,weight_type>         address_auths;
+      flat_map<account_id_type,weight_type>    account_auths;
+      flat_map<public_key_type,weight_type>    key_auths;
+      flat_map<address,weight_type>            address_auths;
+      /** Post-quantum key authorities (gated: zero bytes in legacy format). */
+      fc::raw::pq_gated< flat_map< pq_public_key_type, weight_type > > pq_key_auths;
    };
 
-/**
- * Add all account members of the given authority to the given flat_set.
- */
-void add_authority_accounts(
-   flat_set<account_id_type>& result,
-   const authority& a
-   );
+   /**
+    *  Add all account members of the given authority to the given flat_set.
+    */
+   void add_authority_accounts(
+      flat_set<account_id_type>& result,
+      const authority& a
+      );
 
 } } // namespace graphene::protocol
 
-FC_REFLECT( graphene::protocol::authority, (weight_threshold)(account_auths)(key_auths)(address_auths) )
-FC_REFLECT_ENUM( graphene::protocol::authority::classification, (owner)(active)(key) )
+//------------------------------------------------------------------------------
+// Custom serialization for authority with single upstream-compatible wire format.
+// pq_key_auths is gated: zero bytes under legacy pq_format.
+//------------------------------------------------------------------------------
+namespace fc { namespace raw {
 
-GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::authority )
+   template<typename Stream>
+   inline void pack( Stream& s, const graphene::protocol::authority& v, uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      fc::raw::pack( s, v.weight_threshold, _max_depth );
+      fc::raw::pack( s, v.account_auths, _max_depth );
+      fc::raw::pack( s, v.key_auths, _max_depth );
+      fc::raw::pack( s, v.address_auths, _max_depth );
+      fc::raw::pack( s, v.pq_key_auths, _max_depth );
+   }
+
+   template<typename Stream>
+   inline void unpack( Stream& s, graphene::protocol::authority& v, uint32_t _max_depth = FC_PACK_MAX_DEPTH )
+   {
+      FC_ASSERT( _max_depth > 0 );
+      fc::raw::unpack( s, v.weight_threshold, _max_depth );
+      fc::raw::unpack( s, v.account_auths, _max_depth );
+      fc::raw::unpack( s, v.key_auths, _max_depth );
+      fc::raw::unpack( s, v.address_auths, _max_depth );
+      fc::raw::unpack( s, v.pq_key_auths, _max_depth );
+   }
+
+   // The reflected dispatch (detail::if_reflected -> detail::if_enum) would
+   // otherwise serialize the canonical fields only, ignoring the legacy format
+   // switch. Route the reflected path through this single codec so an
+   // authority nested inside an operation, optional or static_variant keeps the
+   // same bytes as a top-level authority.
+   namespace detail {
+      template<>
+      struct if_enum<graphene::protocol::authority, void>
+      {
+         template<typename Stream>
+         static void pack( Stream& s, const graphene::protocol::authority& v, uint32_t _max_depth )
+         {
+            fc::raw::pack( s, v, _max_depth );
+         }
+         template<typename Stream>
+         static void unpack( Stream& s, graphene::protocol::authority& v, uint32_t _max_depth )
+         {
+            fc::raw::unpack( s, v, _max_depth );
+         }
+      };
+   }
+
+   inline size_t pack_size( const graphene::protocol::authority& v )
+   {
+      return fc::raw::pack_size( v.weight_threshold ) +
+             fc::raw::pack_size( v.account_auths ) +
+             fc::raw::pack_size( v.key_auths ) +
+             fc::raw::pack_size( v.address_auths ) +
+             fc::raw::pack_size( v.pq_key_auths );
+   }
+
+} } // namespace fc::raw
+
+FC_REFLECT( graphene::protocol::authority,
+    (weight_threshold)(account_auths)(key_auths)(address_auths)(pq_key_auths)
+)
+FC_REFLECT_ENUM( graphene::protocol::authority::classification, (owner)(active)(key) )

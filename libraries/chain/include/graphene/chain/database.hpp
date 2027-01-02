@@ -24,6 +24,8 @@
 #pragma once
 
 #include <graphene/protocol/fee_schedule.hpp>
+#include <fc/io/pq_format.hpp>
+#include <fc/crypto/sha256.hpp>
 
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/node_property_object.hpp>
@@ -42,6 +44,8 @@
 #include <fc/log/logger.hpp>
 
 #include <map>
+#include <functional>
+#include <string>
 
 namespace graphene { namespace protocol { struct predicate_result; } }
 
@@ -116,6 +120,23 @@ namespace graphene { namespace chain {
          void reindex(fc::path data_dir);
 
          /**
+          * @brief Load a state snapshot artifact and initialize database from it (Phase 2)
+          * @param data_dir Path to the database directory
+          * @param snapshot_path Path to the state snapshot artifact (manifest + state segments)
+          * @param genesis_loader Fallback genesis loader if snapshot verification fails
+          * @param db_version Database version string
+          *
+          * Loads a state snapshot artifact (manifest + state segments), verifies it against
+          * the anchor record, applies the state segments to the database, and opens the database
+          * ready for forward validation.
+          */
+         void open_from_snapshot(
+            const fc::path& data_dir,
+            const fc::path& snapshot_path,
+            std::function<genesis_state_type()> genesis_loader,
+            const std::string& db_version );
+
+         /**
           * @brief wipe Delete database from disk, and potentially the raw chain as well.
           * @param data_dir the path to store the database
           * @param include_blocks If true, delete the raw chain as well as the database.
@@ -168,6 +189,10 @@ namespace graphene { namespace chain {
           *  past 128 blocks, not including the current block.
           */
          uint32_t witness_participation_rate()const;
+
+         /// @brief Get the percentage of active witnesses that have PQ signing keys configured.
+         /// @return Percentage (0-100) of active witnesses with pq_signing_key set.
+         uint32_t witness_pq_registration_rate()const;
       private:
          uint32_t update_witness_missed_blocks( const signed_block& b );
 
@@ -239,6 +264,7 @@ namespace graphene { namespace chain {
             FC_ASSERT( op_type < _operation_evaluators.size(),
                        "The operation type (${a}) must be smaller than the size of _operation_evaluators (${b})",
                        ("a", op_type)("b", _operation_evaluators.size()) );
+            FC_ASSERT(!_operation_evaluators[static_cast<int>(op_type)], "evaluator slot already registered (tag collision)");
             _operation_evaluators[op_type] = std::make_unique<op_evaluator_impl<EvaluatorType>>();
          }
          ///@}
@@ -564,6 +590,29 @@ namespace graphene { namespace chain {
          block_id_type              get_block_id_for_num( uint32_t block_num )const;
          optional<signed_block>     fetch_block_by_id( const block_id_type& id )const;
          optional<signed_block>     fetch_block_by_number( uint32_t num )const;
+
+         // BTS-PQ-1: Serve historical items in their own format
+         fc::raw::pq_format         serialization_format_for_block( uint32_t block_num )const;
+         // GOV-13: RAII serialization scope keyed by block number so
+         // packing sites (get_item, database_api) use the block's own format.
+         fc::raw::scoped_pq_format  format_scope_for_block( uint32_t block_num )const;
+         optional<signed_block>     fetch_block_for_serving( const block_id_type& id )const;
+
+         // BTS-PQ-1: Two-phase activation latch
+         bool                       is_pq_serialization_active()const;
+
+         // S1: Stealth activation latch. Requires compile-time floor + PQ
+         // serialization active + committee one-way latch stealth_active.
+         bool                       is_stealth_active()const;
+
+         // BTS-PQ-1 Task 3.3: Canonical state hash
+         fc::sha256                 compute_state_hash()const;
+         fc::sha256                 compute_state_hash_for_block( uint32_t block_num )const;
+
+         /// Return packed signed_block bytes from the durable block log with
+         /// no deserialization. boost::none when absent or pruned.
+         optional<vector<char>>     fetch_raw_block( uint32_t num )const;
+         optional<raw_block_info>   raw_block_pos_and_size( uint32_t num )const;
          const signed_transaction&  get_recent_transaction( const transaction_id_type& trx_id )const;
          std::vector<block_id_type> get_block_ids_on_fork(block_id_type head_of_fork) const;
 
@@ -587,11 +636,25 @@ namespace graphene { namespace chain {
             const fc::ecc::private_key& block_signing_private_key,
             uint32_t skip
             );
+      // Overload for PQ block signing (classical + PQ signatures)
+      signed_block generate_block(
+         const fc::time_point_sec when,
+         witness_id_type witness_id,
+         const fc::ecc::private_key& block_signing_private_key,
+         const fc::mldsa87_private_key& block_signing_pq_private_key,
+         uint32_t skip
+         );
       private:
          signed_block _generate_block(
             const fc::time_point_sec when,
             witness_id_type witness_id,
             const fc::ecc::private_key& block_signing_private_key
+            );
+         signed_block _generate_block(
+            const fc::time_point_sec when,
+            witness_id_type witness_id,
+            const fc::ecc::private_key& block_signing_private_key,
+            const fc::mldsa87_private_key& block_signing_pq_private_key
             );
 
       public:
@@ -705,6 +768,20 @@ namespace graphene { namespace chain {
          operation_result      apply_operation( transaction_evaluation_state& eval_state, const operation& op,
                                                 bool is_virtual = true );
 
+         /// Execute @p f within a nested undo session. If @p f throws, all
+         /// database changes made inside are rewound; if @p f returns normally,
+         /// changes are merged into the enclosing session. Provides atomicity
+         /// for multi-write operations such as account_migrate_pq (authority
+         /// swap + registry upsert).
+         template<typename F>
+         auto with_transaction( F&& f )
+         {
+            auto session = _undo_db.start_undo_session( true );
+            auto result = f();
+            session.merge();
+            return result;
+         }
+
       private:
          void                  _apply_block( const signed_block& next_block );
          processed_transaction _apply_transaction( const signed_transaction& trx );
@@ -768,7 +845,61 @@ namespace graphene { namespace chain {
          void process_bids( const asset_bitasset_data_object& bad );
          void process_bitassets();
 
-         template<class Type>
+         void emit_state_anchor();
+
+      public:
+         void enable_pruning();
+         bool pruning_enabled() const { return _enable_pruning; }
+         void prune_database();
+
+         /// Oldest anchor pin below which pruning is allowed (§7).
+         /// 0 means unset; pruning is refused while unset.
+         void set_oldest_trusted_pin( uint32_t pin ) { _oldest_trusted_pin = pin; }
+         uint32_t oldest_trusted_pin() const { return _oldest_trusted_pin; }
+
+         /// Blocks retained above the pin for reorg safety.
+         void set_pruning_reorg_margin( uint32_t margin ) { _pruning_reorg_margin = margin; }
+         uint32_t pruning_reorg_margin() const { return _pruning_reorg_margin; }
+
+         /// Base URL of the archive tier serving pruned history (optional).
+         void set_archive_tier_url( const std::string& url ) { _archive_tier_url = url; }
+         const std::string& archive_tier_url() const { return _archive_tier_url; }
+
+         /// Rolling window in days. 0 means disabled; pruning uses static
+         /// --oldest-trusted-pin instead. Mutually exclusive with pin.
+         void set_rolling_window_days( uint32_t days ) { _rolling_window_days = days; }
+         uint32_t rolling_window_days() const { return _rolling_window_days; }
+
+         /// Oldest block number this node can still serve. 1 when not pruning.
+         uint32_t oldest_retained_block_num() const;
+
+         /// Access to the durable block log (used by p2p history serving).
+         block_database& block_db() { return _block_id_to_block; }
+
+         /// Logically truncate the block log below below_block_num.
+         /// Returns the number of block entries removed.
+         uint64_t prune_block_log( uint32_t below_block_num );
+
+         /// Prune history objects of the core prunable types (1.11, 2.9, 2.7)
+         /// below the horizon block. Returns the number of objects removed.
+         uint64_t prune_core_history_objects( uint32_t horizon_block );
+
+         /// Register a plugin-owned history pruner (e.g. market history).
+         /// The pruner receives the horizon block number and the timestamp
+         /// of that block, and returns the number of objects removed.
+         using history_pruner_type =
+            std::function<uint64_t( uint32_t horizon_block, fc::time_point_sec horizon_time )>;
+         void register_history_pruner( const std::string& name, history_pruner_type pruner );
+
+      private:
+         bool _enable_pruning = false;
+         uint32_t _oldest_trusted_pin = 0;
+         uint32_t _pruning_reorg_margin = GRAPHENE_MAX_UNDO_HISTORY;
+         uint32_t _rolling_window_days = 0;
+         std::string _archive_tier_url;
+         std::map<std::string, history_pruner_type> _history_pruners;
+
+      template<class Type>
          void perform_account_maintenance( Type tally_helper );
          ///@}
          ///@}
@@ -802,6 +933,14 @@ namespace graphene { namespace chain {
          uint16_t                          _current_trx_in_block = 0;
          uint16_t                          _current_op_in_trx    = 0;
          uint32_t                          _current_virtual_op   = 0;
+         uint64_t                          _pq_signature_bytes_in_block = 0;  // GOV-21: per-block PQ signature byte budget tracking
+
+         void add_pq_signature_bytes( uint64_t bytes )
+         {
+            _pq_signature_bytes_in_block += bytes;
+         }
+
+         uint64_t pq_signature_bytes_in_block() const { return _pq_signature_bytes_in_block; }
 
          vector<uint64_t>                  _vote_tally_buffer;
          vector<uint64_t>                  _witness_count_histogram_buffer;

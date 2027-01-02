@@ -168,6 +168,24 @@ void account_options::validate() const
 
    FC_ASSERT( needed_witnesses == 0 && needed_committee == 0,
               "May not specify fewer witnesses or committee members than the number voted for.");
+
+   // BTS-PQ-1: Protected Profile validation (BSIP-150, Fork 2).
+   // Zero bytes in legacy format means no validation needed for historical accounts.
+   if( pq_protected_profile.value.valid() )
+      pq_protected_profile.value->validate();
+}
+
+void recovery_commitment_operation::validate() const
+{
+   FC_ASSERT( fee.amount >= 0, "Fee must not be negative" );
+   FC_ASSERT( commitment != fc::sha256(), "Recovery commitment must not be empty" );
+   FC_ASSERT( guardian_approvals.size() <= 7,
+              "Recovery commitment may have at most 7 guardian approvals" );
+}
+
+share_type recovery_commitment_operation::calculate_fee( const fee_params_t& k )const
+{
+   return k.fee + calculate_data_fee( fc::raw::pack_size(*this), k.price_per_kbyte );
 }
 
 share_type account_create_operation::calculate_fee( const fee_params_t& k )const
@@ -258,6 +276,41 @@ void account_update_operation::validate()const
       validate_special_authority( *extensions.value.owner_special_authority );
    if( extensions.value.active_special_authority.valid() )
       validate_special_authority( *extensions.value.active_special_authority );
+}
+
+share_type account_migrate_pq_operation::calculate_fee( const fee_params_t& k )const
+{
+   return k.fee + calculate_data_fee( fc::raw::pack_size(*this), k.price_per_kbyte );
+}
+
+void account_migrate_pq_operation::validate()const
+{
+   FC_ASSERT( account != GRAPHENE_TEMP_ACCOUNT );
+   FC_ASSERT( fee.amount >= 0 );
+   FC_ASSERT( account != account_id_type() );
+
+   bool has_action = (
+         owner.valid()
+      || active.valid()
+      || new_memo_key.valid()
+      );
+
+   FC_ASSERT( has_action, "account_migrate_pq_operation requires at least one key to update" );
+
+   if( owner )
+   {
+      FC_ASSERT( owner->num_auths() != 0 );
+      if( !migrate_address_auths )
+         FC_ASSERT( owner->address_auths.size() == 0, "address_auths not allowed unless migrate_address_auths is true" );
+      FC_ASSERT( !owner->is_impossible(), "cannot set an impossible owner authority threshold" );
+   }
+   if( active )
+   {
+      FC_ASSERT( active->num_auths() != 0 );
+      if( !migrate_address_auths )
+         FC_ASSERT( active->address_auths.size() == 0, "address_auths not allowed unless migrate_address_auths is true" );
+      FC_ASSERT( !active->is_impossible(), "cannot set an impossible active authority threshold" );
+   }
 }
 
 share_type account_upgrade_operation::calculate_fee(const fee_params_t& k) const

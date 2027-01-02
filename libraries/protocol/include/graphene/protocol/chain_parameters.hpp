@@ -24,7 +24,9 @@
 #pragma once
 
 #include <memory>
+#include <fc/time.hpp>
 #include <graphene/protocol/base.hpp>
+#include <graphene/protocol/oracle.hpp>
 
 namespace graphene { namespace protocol {
    struct fee_schedule;
@@ -45,6 +47,17 @@ namespace graphene { namespace protocol {
 
    struct chain_parameters
    {
+      /// PQ scheme-mask bits. The value-bearing approved set is ML-DSA-87 only.
+      static constexpr uint32_t PQ_SCHEME_BIT_ML_DSA_87       = 1u << 0;
+      static constexpr uint32_t PQ_APPROVED_SCHEME_MASK       = PQ_SCHEME_BIT_ML_DSA_87;
+      static constexpr uint32_t PQ_VALID_SCHEME_MASK          = 0x0Fu; // tags 0..3
+      static constexpr uint32_t PQ_DISABLE_CONFIDENTIAL_BIT   = 0x40u;
+      static constexpr uint32_t PQ_VALID_DISABLED_MASK        =
+         PQ_VALID_SCHEME_MASK | PQ_DISABLE_CONFIDENTIAL_BIT;
+
+      /// Fork 3: key-addressed transfers activation time (>= 90 days after Fork 1 placeholder Jan 1 2031).
+      static const fc::time_point_sec KA_HARDFORK_BTS_KA_1_TIME_SEC;
+
       /** using a shared_ptr breaks the circular dependency created between operations and the fee schedule */
       std::shared_ptr<const fee_schedule> current_fees;                  ///< current schedule of fees
       const fee_schedule& get_current_fees() const { FC_ASSERT(current_fees); return *current_fees; }
@@ -85,6 +98,28 @@ namespace graphene { namespace protocol {
          optional< custom_authority_options_type > custom_authority_options;
          optional< uint16_t > market_fee_network_percent;
          optional< uint16_t > maker_fee_discount_percent;
+         optional< uint32_t > pq_signature_data_fee;   ///< additional fee per byte of PQ signature data beyond classical 65 bytes
+         optional< uint32_t > maximum_signature_data_size; ///< per-block signature-byte budget (bytes)
+         optional< bool > pq_serialization_active;     ///< PQ serialization latched on (one-way, cannot be cleared)
+         optional< uint32_t > disabled_pq_schemes;    ///< Bit set over pq_public_key_type tags - disabled PQ schemes
+         optional< bool > pq_emergency_sunset;        ///< One-way emergency sunset flag for classical-only
+         optional< uint32_t > pq_authority_deadline;  ///< Chain time (secs since epoch) after which classical-only authorities stop authorizing. Must be no earlier than PQ activation + 2 years.
+         optional< uint32_t > pq_witness_deadline;    ///< Chain time (secs since epoch) after which witnesses without a PQ signing key are descheduled. Must be no earlier than PQ activation + 6 months.
+         optional< bool > pq_protected_profile_active; ///< Protected Account Profile enabled (Fork 2, opt-in, one-way latch)
+         optional< uint32_t > pq_migration_percent;   ///< Gate G2: percent of active-account value on PQ authorities (tenths of a percent)
+         optional< uint32_t > pq_exit_window_seconds; ///< BSIP-141: exit window seconds from vote to disable (default 365 days)
+         optional< uint32_t > pq_activation_block_num; ///< Block at which pq_serialization_active took effect. 0 or unset = not active. Set once at promotion.
+         optional< uint32_t > pq_confidential_disabled_time; ///< Chain time when disable_confidential was voted in; exit window computed from this value
+
+         // BSIP-149: ECDSA Canary parameters
+         optional< std::string > pq_canary_public_key;  ///< Base58-encoded canary public key (BTS-PQ-1)
+         optional< std::string > pq_canary_signature;   ///< Hex-encoded canary signature (65-byte compact)
+         optional< bool > pq_key_addressing_active;     ///< Fork 3: key-addressed transfers latched on (one-way, cannot be cleared)
+
+         /// Stealth hardfork activation latch (one-way, cannot be cleared).
+         /// Prerequisite: pq_serialization_active must be true.
+         /// Appended last: extension tags are append-only.
+         optional< bool > stealth_active;
       };
 
       extension<ext> extensions;
@@ -104,6 +139,80 @@ namespace graphene { namespace protocol {
       /// If @c maker_fee_discount_percent in @ref extensions is valid, return the value it contains,
       /// otherwise return 0
       uint16_t get_maker_fee_discount_percent() const;
+
+      /// If @c pq_signature_data_fee in @ref extensions is valid, return the value it contains,
+      /// otherwise return 0 (no additional PQ signature data fee)
+      uint32_t get_pq_signature_data_fee() const;
+
+      /// If @c maximum_signature_data_size in @ref extensions is valid, return the value it contains,
+      /// otherwise return GRAPHENE_DEFAULT_MAX_SIGNATURE_DATA_SIZE (10 MiB) so the byte
+      /// budget is on by default (GOV-21). An explicit 0 disables the budget.
+      uint32_t get_maximum_signature_data_size() const;
+
+      /// If @c maximum_signature_count in @ref extensions is valid, return the value it contains,
+      /// otherwise return a derived default based on authority membership limits
+      uint32_t get_maximum_signature_count() const;
+
+      /// If @c pq_serialization_active in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_pq_serialization_active() const;
+
+      /// If @c pq_activation_block_num in @ref extensions is valid, return its value,
+      /// otherwise return 0 (PQ serialization never activated on this chain)
+      uint32_t get_pq_activation_block_num() const;
+
+      /// If @c disabled_pq_schemes in @ref extensions is valid, return its value,
+      /// otherwise return 0 (no schemes disabled)
+      uint32_t get_disabled_pq_schemes() const;
+
+      /// If @c pq_emergency_sunset in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_pq_emergency_sunset() const;
+
+      /// If @c pq_authority_deadline in @ref extensions is valid, return its value,
+      /// otherwise return 0 (deadline disabled)
+      uint32_t get_pq_authority_deadline() const;
+
+      /// Returns the configured PQ sunset deadline (or 0 if not set).
+      /// Emergency sunset requires an explicit pq_authority_deadline; no moving
+      /// fallback deadline is synthesized here.
+      uint32_t get_pq_sunset_deadline() const;
+
+      /// If @c pq_witness_deadline in @ref extensions is valid, return its value,
+      /// otherwise return 0 (deadline disabled)
+      uint32_t get_pq_witness_deadline() const;
+
+      /// If @c pq_protected_profile_active in @ref extensions is valid, return its value,
+      /// otherwise return false (Protected Profile disabled)
+      bool get_pq_protected_profile_active() const;
+
+      /// If @c pq_migration_percent in @ref extensions is valid, return its value,
+      /// otherwise return 0 (Gate G2 migration percentage in tenths of a percent)
+      uint32_t get_pq_migration_percent() const;
+
+      /// If @c pq_exit_window_seconds in @ref extensions is valid, return its value,
+      /// otherwise return 365 days (BSIP-141 default exit window)
+      uint32_t get_pq_exit_window_seconds() const;
+
+      /// Returns the chain time when disable_confidential was voted in,
+      /// or 0 if confidential ops have not been disabled by committee vote.
+      /// Used to compute the BSIP-141 exit window (vote time + pq_exit_window_seconds).
+      uint32_t get_pq_confidential_disabled_time() const;
+
+      /// Returns the canary public key as a Base58 string, or empty if not set.
+      std::string get_pq_canary_public_key() const;
+
+      /// Returns the canary signature as a hex string, or empty if not set.
+      std::string get_pq_canary_signature() const;
+
+      /// If @c pq_key_addressing_active in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_pq_key_addressing_active() const;
+
+
+      /// If @c stealth_active in @ref extensions is valid, return its value,
+      /// otherwise return false
+      bool get_stealth_active() const;
 
       private:
       static void safe_copy(chain_parameters& to, const chain_parameters& from);
@@ -128,6 +237,22 @@ FC_REFLECT( graphene::protocol::chain_parameters::ext,
       (custom_authority_options)
       (market_fee_network_percent)
       (maker_fee_discount_percent)
+      (pq_signature_data_fee)
+      (maximum_signature_data_size)
+      (pq_serialization_active)
+      (disabled_pq_schemes)
+      (pq_emergency_sunset)
+      (pq_authority_deadline)
+      (pq_witness_deadline)
+      (pq_protected_profile_active)
+      (pq_migration_percent)
+      (pq_exit_window_seconds)
+      (pq_activation_block_num)
+      (pq_confidential_disabled_time)
+      (pq_canary_public_key)
+      (pq_canary_signature)
+      (pq_key_addressing_active)
+      (stealth_active)
 )
 
 FC_REFLECT( graphene::protocol::chain_parameters,

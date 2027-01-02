@@ -24,6 +24,13 @@
 
 #include <graphene/chain/database.hpp>
 
+#include <graphene/chain/cse_field_table.hpp>
+#include <graphene/chain/cse_object_decoder.hpp>
+#include <graphene/chain/cse_protocol_decoders.hpp>
+#include <graphene/chain/cse_protocol_encoders.hpp>
+
+#include <graphene/chain/anchor_evaluator.hpp>
+#include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/account_object.hpp>
 #include <graphene/chain/asset_object.hpp>
 #include <graphene/chain/balance_object.hpp>
@@ -51,6 +58,8 @@
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/htlc_object.hpp>
 #include <graphene/chain/custom_authority_object.hpp>
+#include <graphene/chain/registry_object.hpp>
+#include <graphene/chain/stealth_object.hpp>
 
 #include <graphene/chain/account_evaluator.hpp>
 #include <graphene/chain/asset_evaluator.hpp>
@@ -70,8 +79,17 @@
 #include <graphene/chain/withdraw_permission_evaluator.hpp>
 #include <graphene/chain/witness_evaluator.hpp>
 #include <graphene/chain/worker_evaluator.hpp>
+#include <graphene/chain/key_balance_object.hpp>
+#include <graphene/chain/key_transfer_evaluator.hpp>
+#include <graphene/chain/key_claim_evaluator.hpp>
+#include <graphene/chain/key_account_create_evaluator.hpp>
+#include <graphene/chain/key_to_key_transfer_evaluator.hpp>
+#include <graphene/chain/key_to_blind_transfer_evaluator.hpp>
+#include <graphene/chain/blind_to_key_transfer_evaluator.hpp>
+#include <graphene/chain/key_to_account_transfer_evaluator.hpp>
 #include <graphene/chain/htlc_evaluator.hpp>
 #include <graphene/chain/custom_authority_evaluator.hpp>
+#include <graphene/chain/stealth_evaluator.hpp>
 
 namespace graphene { namespace chain {
 
@@ -83,9 +101,12 @@ void database::initialize_evaluators()
    register_evaluator<account_update_evaluator>();
    register_evaluator<account_upgrade_evaluator>();
    register_evaluator<account_whitelist_evaluator>();
+   register_evaluator<account_migrate_pq_evaluator>();
+   register_evaluator<recovery_commitment_evaluator>();
    register_evaluator<committee_member_create_evaluator>();
    register_evaluator<committee_member_update_evaluator>();
    register_evaluator<committee_member_update_global_parameters_evaluator>();
+   register_evaluator<committee_member_emergency_sunset_evaluator>();
    register_evaluator<custom_evaluator>();
    register_evaluator<asset_create_evaluator>();
    register_evaluator<asset_issue_evaluator>();
@@ -121,12 +142,20 @@ void database::initialize_evaluators()
    register_evaluator<transfer_to_blind_evaluator>();
    register_evaluator<transfer_from_blind_evaluator>();
    register_evaluator<blind_transfer_evaluator>();
+   register_evaluator<unblind_to_pq_account_evaluator>();
    register_evaluator<asset_claim_fees_evaluator>();
    register_evaluator<asset_update_issuer_evaluator>();
    register_evaluator<asset_claim_pool_evaluator>();
    register_evaluator<htlc_create_evaluator>();
    register_evaluator<htlc_redeem_evaluator>();
    register_evaluator<htlc_extend_evaluator>();
+   register_evaluator<key_transfer_evaluator>();
+   register_evaluator<key_claim_evaluator>();
+   register_evaluator<key_account_create_evaluator>();
+   register_evaluator<key_to_key_transfer_evaluator>();
+   register_evaluator<key_to_blind_transfer_evaluator>();
+   register_evaluator<blind_to_key_transfer_evaluator>();
+   register_evaluator<key_to_account_transfer_evaluator>();
    register_evaluator<custom_authority_create_evaluator>();
    register_evaluator<custom_authority_update_evaluator>();
    register_evaluator<custom_authority_delete_evaluator>();
@@ -149,6 +178,14 @@ void database::initialize_evaluators()
    register_evaluator<credit_offer_accept_evaluator>();
    register_evaluator<credit_deal_repay_evaluator>();
    register_evaluator<credit_deal_update_evaluator>();
+register_evaluator<attest_anchor_evaluator>();
+   register_evaluator<dispute_anchor_evaluator>();
+   register_evaluator<stealth_transfer_evaluator>();
+   register_evaluator<freeze_blind_evaluator>();
+   register_evaluator<turnstile_reproof_evaluator>();
+   register_evaluator<parity_review_evaluator>();
+   register_evaluator<stealth_explicit_spend_evaluator>();
+   // stealth_pool_exchange_evaluator NOT registered — tag 117 reserved fail-closed (D-10)
 }
 
 void database::initialize_indexes()
@@ -170,14 +207,18 @@ void database::initialize_indexes()
    add_index< primary_index<vesting_balance_index> >();
    add_index< primary_index<worker_index> >();
    add_index< primary_index<balance_index> >();
+   add_index< primary_index<key_balance_index> >();
    add_index< primary_index<blinded_balance_index> >();
    add_index< primary_index< htlc_index> >();
    add_index< primary_index< custom_authority_index> >();
+add_index< primary_index<registry_index> >();
    add_index< primary_index<ticket_index> >();
    add_index< primary_index<liquidity_pool_index> >();
    add_index< primary_index<samet_fund_index> >();
    add_index< primary_index<credit_offer_index> >();
    add_index< primary_index<credit_deal_index> >();
+   add_index< primary_index<stealth_nullifier_index> >();
+   add_index< primary_index<stealth_status_index> >();
 
    //Implementation object indexes
    add_index< primary_index<transaction_index                             > >();
@@ -199,6 +240,14 @@ void database::initialize_indexes()
    add_index< primary_index<collateral_bid_index                          > >();
    add_index< primary_index< simple_index< fba_accumulator_object       > > >();
    add_index< primary_index<credit_deal_summary_index                     > >();
+   add_index< primary_index<anchor_index                                  > >();
+
+   // Register CSE-1 object encoders (§2.3 rule 1)
+   graphene::chain::cse::register_protocol_encoders(graphene::chain::cse::cse_object_codec::instance());
+   graphene::chain::cse::register_implementation_encoders(graphene::chain::cse::cse_object_codec::instance());
+   // Register CSE-1 object decoders (§2.3 rule 1)
+   graphene::chain::cse::register_protocol_decoders(graphene::chain::cse::cse_object_decoder_registry::instance());
+   graphene::chain::cse::register_implementation_encoders(graphene::chain::cse::cse_object_codec::instance());
 }
 
 } }

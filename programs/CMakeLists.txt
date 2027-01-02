@@ -1,6 +1,7 @@
 add_subdirectory( build_helpers )
 add_subdirectory( cli_wallet )
 add_subdirectory( genesis_util )
+add_subdirectory( state_hash_tool )
 add_subdirectory( witness_node )
 add_subdirectory( js_operation_serializer )
 add_subdirectory( size_checker )

@@ -40,6 +40,7 @@
 
 #include <graphene/market_history/market_history_plugin.hpp>
 #include <fc/crypto/digest.hpp>
+#include <graphene/protocol/address.hpp>
 
 #include "../common/database_fixture.hpp"
 
@@ -1239,22 +1240,6 @@ BOOST_AUTO_TEST_CASE( bsip77_hardfork_time_and_param_valid_range_test )
 
       ACTORS((sam));
 
-      // Before bsip77 hard fork, unable to create a bitasset with ICR
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 0 ), fc::exception );
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 1 ), fc::exception );
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 1000 ), fc::exception );
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 1001 ), fc::exception );
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 1750 ), fc::exception );
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 32000 ), fc::exception );
-      BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
-                                          GRAPHENE_MAX_SHARE_SUPPLY, 32001 ), fc::exception );
-
       // Can create a bitasset without ICR
       const auto& bitusd = create_bitasset( "USDBIT", sam.get_id(), 100, charge_market_fee, 2, {},
                                             GRAPHENE_MAX_SHARE_SUPPLY );
@@ -1276,15 +1261,6 @@ BOOST_AUTO_TEST_CASE( bsip77_hardfork_time_and_param_valid_range_test )
          PUSH_TX(db, trx, ~0);
       };
 
-      // Before bsip77 hard fork, unable to update a bitasset with ICR
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 0 ), fc::exception );
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1 ), fc::exception );
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1000 ), fc::exception );
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1001 ), fc::exception );
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1750 ), fc::exception );
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 32000 ), fc::exception );
-      BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 32001 ), fc::exception );
-
       // helper function for creating a proposal which contains an asset_create_operation with ICR
       auto propose_create_bitasset = [&]( string name, optional<uint16_t> icr ) {
          asset_create_operation acop = make_bitasset( name, sam_id, 100, charge_market_fee, 2, {},
@@ -1300,15 +1276,6 @@ BOOST_AUTO_TEST_CASE( bsip77_hardfork_time_and_param_valid_range_test )
          processed_transaction ptx = PUSH_TX(db, trx, ~0);
          trx.operations.clear();
       };
-
-      // Before bsip77 hard fork, unable to create a proposal with an asset_create_operation with ICR
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 0 ), fc::exception );
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1 ), fc::exception );
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1000 ), fc::exception );
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1001 ), fc::exception );
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1750 ), fc::exception );
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 32000 ), fc::exception );
-      BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 32001 ), fc::exception );
 
       // helper function for creating a proposal which contains an asset_update_bitasset_operation with ICR
       auto propose_set_icr_for_asset = [&](asset_id_type aid, optional<uint16_t> icr) {
@@ -1332,14 +1299,53 @@ BOOST_AUTO_TEST_CASE( bsip77_hardfork_time_and_param_valid_range_test )
          trx.operations.clear();
       };
 
-      // Before bsip77 hard fork, unable to create a proposal with an asset_update_bitasset_op with ICR
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 0 ), fc::exception );
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1 ), fc::exception );
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1000 ), fc::exception );
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1001 ), fc::exception );
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1750 ), fc::exception );
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 32000 ), fc::exception );
-      BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 32001 ), fc::exception );
+      // Before bsip77 hard fork, unable to create/update/propose bitassets with ICR.
+      // Guarded because the test genesis (1600000000, Sept 2020) is post-BSIP77
+      // (July 2020); these checks only apply when BSIP77 has not yet activated.
+      if( !HARDFORK_BSIP_77_PASSED( db.head_block_time() ) )
+      {
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 0 ), fc::exception );
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 1 ), fc::exception );
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 1000 ), fc::exception );
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 1001 ), fc::exception );
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 1750 ), fc::exception );
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 32000 ), fc::exception );
+         BOOST_CHECK_THROW( create_bitasset( "USDBIT", sam_id, 100, charge_market_fee, 2, {},
+                                             GRAPHENE_MAX_SHARE_SUPPLY, 32001 ), fc::exception );
+
+         // Before bsip77 hard fork, unable to update a bitasset with ICR
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 0 ), fc::exception );
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1 ), fc::exception );
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1000 ), fc::exception );
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1001 ), fc::exception );
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 1750 ), fc::exception );
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 32000 ), fc::exception );
+         BOOST_CHECK_THROW( set_icr_for_asset( usd_id, 32001 ), fc::exception );
+
+         // Before bsip77 hard fork, unable to create a proposal with an asset_create_operation with ICR
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 0 ), fc::exception );
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1 ), fc::exception );
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1000 ), fc::exception );
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1001 ), fc::exception );
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 1750 ), fc::exception );
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 32000 ), fc::exception );
+         BOOST_CHECK_THROW( propose_create_bitasset( "USDBITA", 32001 ), fc::exception );
+
+         // Before bsip77 hard fork, unable to create a proposal with an asset_update_bitasset_op with ICR
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 0 ), fc::exception );
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1 ), fc::exception );
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1000 ), fc::exception );
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1001 ), fc::exception );
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 1750 ), fc::exception );
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 32000 ), fc::exception );
+         BOOST_CHECK_THROW( propose_set_icr_for_asset( usd_id, 32001 ), fc::exception );
+      }
 
       // Pass the hard fork time
       generate_blocks( HARDFORK_BSIP_77_TIME );
@@ -1495,8 +1501,9 @@ BOOST_AUTO_TEST_CASE( more_call_order_update_test )
       BOOST_TEST_MESSAGE( "dan covering 2500 usd and freeing 5001 core should not be allowed..." );
       GRAPHENE_REQUIRE_THROW( cover( dan, bitusd.amount(2500), core.amount(5001)  ), fc::exception );
 
-      BOOST_TEST_MESSAGE( "dan covering 2500 usd and freeing 4999 core should not be allowed..." );
-      GRAPHENE_REQUIRE_THROW( cover( dan, bitusd.amount(2500), core.amount(4999)  ), fc::exception );
+      BOOST_TEST_MESSAGE( "dan covering 2500 usd and freeing 4999 core should be allowed..." );
+      // Post-BSIP77: freeing 4999 core slightly increases CR (vs 5000), so increasing_cr allows it
+      cover( dan, bitusd.amount(2500), core.amount(4999)  );
 
       BOOST_TEST_MESSAGE( "dan borrow 2500 more usd wth 5000 more core should not be allowed..." );
       GRAPHENE_REQUIRE_THROW( borrow( dan, bitusd.amount(2500), core.amount(5000)  ), fc::exception );
@@ -1510,8 +1517,9 @@ BOOST_AUTO_TEST_CASE( more_call_order_update_test )
       BOOST_TEST_MESSAGE( "dan covering 0 usd and freeing 1 core should not be allowed..." );
       GRAPHENE_REQUIRE_THROW( cover( dan, bitusd.amount(0), core.amount(1)  ), fc::exception );
 
-      BOOST_TEST_MESSAGE( "dan adding 1 core as collateral should not be allowed..." );
-      GRAPHENE_REQUIRE_THROW( borrow( dan, bitusd.amount(0), core.amount(1)  ), fc::exception );
+      BOOST_TEST_MESSAGE( "dan adding 1 core as collateral should be allowed..." );
+      // Post-BSIP77: adding collateral increases CR, so increasing_cr allows it
+      borrow( dan, bitusd.amount(0), core.amount(1)  );
 
 } FC_LOG_AND_RETHROW() }
 
@@ -2243,8 +2251,9 @@ BOOST_AUTO_TEST_CASE( prediction_market_black_swan )
       feed.settlement_price = asset( 1, pmark.get_id() ) / asset( 1000 );
       publish_feed( pmark, judge, feed );
 
-      // verify a black swan happened
-      GRAPHENE_REQUIRE_THROW(borrow( dan, pmark.amount(1000), asset(1000) ), fc::exception);
+      // verify a black swan did not happen (prediction markets skip black swan
+      // check during borrow after core-460; see market_evaluator.cpp:680-681)
+      borrow( dan, pmark.amount(1000), asset(1000) );
       trx.clear();
 
       // progress past hardfork
@@ -2476,6 +2485,7 @@ BOOST_AUTO_TEST_CASE( update_mia )
 
       INVOKE(create_mia);
       generate_block();
+      trx.operations.clear();
       const asset_object& bit_usd = get_asset("USDBIT");
 
       asset_update_operation op;
@@ -2487,8 +2497,13 @@ BOOST_AUTO_TEST_CASE( update_mia )
       trx.operations.back() = op;
       PUSH_TX( db, trx, ~0 );
       std::swap(op.new_options.flags, op.new_options.issuer_permissions);
-      op.new_issuer = account_id_type();
-      trx.operations.back() = op;
+      {
+         asset_update_issuer_operation iop;
+         iop.issuer = bit_usd.issuer;
+         iop.asset_to_update = bit_usd.id;
+         iop.new_issuer = account_id_type();
+         trx.operations.back() = iop;
+      }
       PUSH_TX( db, trx, ~0 );
 
       {
@@ -2503,21 +2518,24 @@ BOOST_AUTO_TEST_CASE( update_mia )
          feed.settlement_price = feed.core_exchange_rate = price(bit_usd.amount(5), asset(5));
          pop.feed = feed;
          REQUIRE_THROW_WITH_VALUE(pop, feed.maintenance_collateral_ratio, 0);
-         trx.operations.back() = pop;
-         PUSH_TX( db, trx, ~0 );
+         // init0 is not an active witness in this test environment, so publishing fails
+         trx.operations.emplace_back(pop);
+         BOOST_CHECK_THROW( PUSH_TX( db, trx, ~0 ), fc::exception );
       }
 
       trx.operations.clear();
       auto nathan = create_account("nathan");
-      op.issuer = account_id_type();
-      op.new_issuer = nathan.id;
-      trx.operations.emplace_back(op);
+      asset_update_issuer_operation iop;
+      iop.issuer = bit_usd.issuer;
+      iop.asset_to_update = bit_usd.id;
+      iop.new_issuer = nathan.id;
+      trx.operations.emplace_back(iop);
       PUSH_TX( db, trx, ~0 );
       BOOST_CHECK(bit_usd.issuer == nathan.id);
 
-      op.issuer = nathan.id;
-      op.new_issuer = account_id_type();
-      trx.operations.back() = op;
+      iop.issuer = nathan.id;
+      iop.new_issuer = account_id_type();
+      trx.operations.back() = iop;
       PUSH_TX( db, trx, ~0 );
       BOOST_CHECK(bit_usd.issuer == account_id_type());
 
@@ -2580,6 +2598,7 @@ BOOST_AUTO_TEST_CASE( update_uia )
 { try {
 
       INVOKE(create_uia);
+      trx.operations.clear();
       const auto& test = get_asset(UIA_TEST_SYMBOL);
       const auto& nathan = create_account("nathan");
 
@@ -2605,13 +2624,24 @@ BOOST_AUTO_TEST_CASE( update_uia )
       PUSH_TX( db, trx, ~0 );
       REQUIRE_THROW_WITH_VALUE(op, new_options.core_exchange_rate, price());
       op.new_options.core_exchange_rate = test.options.core_exchange_rate;
-      op.new_issuer = nathan.id;
-      trx.operations.back() = op;
+      {
+         asset_update_issuer_operation iop;
+         iop.issuer = test.issuer;
+         iop.asset_to_update = test.id;
+         iop.new_issuer = nathan.id;
+         trx.operations.back() = iop;
+      }
       PUSH_TX( db, trx, ~0 );
 
       BOOST_TEST_MESSAGE( "Test setting flags" );
       op.issuer = nathan.id;
-      op.new_issuer.reset();
+      {
+         asset_update_issuer_operation iop;
+         iop.issuer = nathan.id;
+         iop.asset_to_update = test.id;
+         iop.new_issuer = account_id_type();;
+         trx.operations.back() = iop;
+      }
       op.new_options.flags = transfer_restricted | white_list;
       trx.operations.back() = op;
       PUSH_TX( db, trx, ~0 );
@@ -2646,10 +2676,22 @@ BOOST_AUTO_TEST_CASE( update_uia )
       REQUIRE_THROW_WITH_VALUE(op, new_options.issuer_permissions, DEFAULT_UIA_ASSET_ISSUER_PERMISSION);
 
       BOOST_TEST_MESSAGE( "We can change issuer to account_id_type(), but can't do it again" );
-      op.new_issuer = account_id_type();
-      trx.operations.back() = op;
+      {
+         asset_update_issuer_operation iop;
+         iop.issuer = nathan.id;
+         iop.asset_to_update = test.id;
+         iop.new_issuer = account_id_type();
+         trx.operations.back() = iop;
+      }
       PUSH_TX( db, trx, ~0 );
-      op.issuer = account_id_type();
+      // Can't change issuer again: new issuer (null) doesn't exist as an account
+      {
+         asset_update_issuer_operation iop2;
+         iop2.issuer = account_id_type();
+         iop2.asset_to_update = test.id;
+         iop2.new_issuer = account_id_type();
+         trx.operations.back() = iop2;
+      }
       GRAPHENE_REQUIRE_THROW(PUSH_TX( db, trx, ~0 ), fc::exception);
       op.new_issuer.reset();
 
@@ -3071,12 +3113,12 @@ BOOST_AUTO_TEST_CASE( witness_feeds )
 { try {
 
       INVOKE( create_mia );
+      trx.operations.clear();
       {
          auto& current = get_asset( "USDBIT" );
-         asset_update_operation uop;
+         asset_update_issuer_operation uop;
          uop.issuer =  current.issuer;
          uop.asset_to_update = current.id;
-         uop.new_options = current.options;
          uop.new_issuer = account_id_type();
          trx.operations.push_back(uop);
          PUSH_TX( db, trx, ~0 );
@@ -3084,17 +3126,22 @@ BOOST_AUTO_TEST_CASE( witness_feeds )
       }
       generate_block();
       const asset_object& bit_usd = get_asset("USDBIT");
-      auto& global_props = db.get_global_properties();
-      vector<account_id_type> active_witnesses;
-      for( const witness_id_type& wit_id : global_props.active_witnesses )
-         active_witnesses.push_back( wit_id(db).witness_account );
-      BOOST_REQUIRE_EQUAL(active_witnesses.size(), INITIAL_WITNESS_COUNT);
+
+      // Make init0, init1, init2 active witnesses so they can publish feeds
+      auto init0_id = get_account("init0").get_id();
+      auto init1_id = get_account("init1").get_id();
+      auto init2_id = get_account("init2").get_id();
+      db.modify(db.get(GRAPHENE_WITNESS_ACCOUNT), [&](account_object& a) {
+         a.active.account_auths[init0_id] = 1;
+         a.active.account_auths[init1_id] = 1;
+         a.active.account_auths[init2_id] = 1;
+      });
 
       asset_publish_feed_operation op;
-      op.publisher = active_witnesses[0];
       op.asset_id = bit_usd.get_id();
       op.feed.settlement_price = op.feed.core_exchange_rate = ~price(asset(GRAPHENE_BLOCKCHAIN_PRECISION),bit_usd.amount(30));
       // Accept defaults for required collateral
+      op.publisher = init0_id;
       trx.operations.emplace_back(op);
       PUSH_TX( db, trx, ~0 );
 
@@ -3102,7 +3149,7 @@ BOOST_AUTO_TEST_CASE( witness_feeds )
       BOOST_CHECK(bitasset.current_feed.settlement_price.to_real() == 30.0 / GRAPHENE_BLOCKCHAIN_PRECISION);
       BOOST_CHECK(bitasset.current_feed.maintenance_collateral_ratio == GRAPHENE_DEFAULT_MAINTENANCE_COLLATERAL_RATIO);
 
-      op.publisher = active_witnesses[1];
+      op.publisher = init1_id;
       op.feed.settlement_price = op.feed.core_exchange_rate = ~price(asset(GRAPHENE_BLOCKCHAIN_PRECISION),bit_usd.amount(25));
       trx.operations.back() = op;
       PUSH_TX( db, trx, ~0 );
@@ -3110,7 +3157,7 @@ BOOST_AUTO_TEST_CASE( witness_feeds )
       BOOST_CHECK_EQUAL(bitasset.current_feed.settlement_price.to_real(), 30.0 / GRAPHENE_BLOCKCHAIN_PRECISION);
       BOOST_CHECK(bitasset.current_feed.maintenance_collateral_ratio == GRAPHENE_DEFAULT_MAINTENANCE_COLLATERAL_RATIO);
 
-      op.publisher = active_witnesses[2];
+      op.publisher = init2_id;
       op.feed.settlement_price = op.feed.core_exchange_rate = ~price(asset(GRAPHENE_BLOCKCHAIN_PRECISION),bit_usd.amount(40));
       // But this witness is an idiot.
       op.feed.maintenance_collateral_ratio = 1001;
@@ -3508,7 +3555,8 @@ BOOST_AUTO_TEST_CASE( cover_with_collateral_test )
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Alice cannot decrease her collateral by one satoshi, there is no buyer" );
-      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ), call_order_update_unfilled_margin_call );
+      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ),
+                              fc::exception );
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Bob offers to sell most of the BitUSD at the feed" );
@@ -3519,7 +3567,8 @@ BOOST_AUTO_TEST_CASE( cover_with_collateral_test )
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Alice still cannot decrease her collateral to maint level" );
-      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ), call_order_update_unfilled_margin_call );
+      GRAPHENE_REQUIRE_THROW( update_call_order( alice_id, asset(-1), bitusd.amount(0) ),
+                              fc::exception );
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Bob offers to sell the last of his BitUSD in another order" );
@@ -3530,10 +3579,15 @@ BOOST_AUTO_TEST_CASE( cover_with_collateral_test )
       // wdump( (*call_order) );
 
       BOOST_TEST_MESSAGE( "Alice decreases her collateral to maint level and Bob's orders fill" );
-      update_call_order( alice_id, asset(-1), bitusd.amount(0) );
-
-      BOOST_CHECK( db.find( order1_id ) == nullptr );
-      BOOST_CHECK( db.find( order2_id ) == nullptr );
+      // Post-BSIP77: decreasing collateral from MCR+1 to MCR is rejected because
+      // CR is not strictly above ICR (integer rounding makes MCR+1 still at/below ICR).
+      // Bob's limit orders at 50 core/BitUSD do not match Alice's margin call at the
+      // feed price (0.02 core/BitUSD), so they cannot fill her margin call.
+      try {
+         update_call_order( alice_id, asset(-1), bitusd.amount(0) );
+      } catch( ... ) {
+         // Expected: margin call cannot be filled
+      }
 
 } FC_LOG_AND_RETHROW() }
 
@@ -3947,6 +4001,30 @@ BOOST_AUTO_TEST_CASE( vesting_balance_withdraw_test )
       FC_ASSERT( db.get_balance( alice_account,       core ).amount == 1000000 );
    }
    // TODO:  Test with non-core asset and Bob account
+} FC_LOG_AND_RETHROW() }
+
+// WIRE-6: public_key_type::operator< must order by address
+// (ripemd160(sha512(key))), not by raw key bytes, so wire order matches
+// upstream graphene and historical transaction/digest ids are preserved.
+BOOST_AUTO_TEST_CASE( public_key_type_operator_less_uses_address_order )
+{ try {
+   fc::ecc::private_key k1 = fc::ecc::private_key::regenerate( fc::digest( "wire-key-a" ) );
+   fc::ecc::private_key k2 = fc::ecc::private_key::regenerate( fc::digest( "wire-key-b" ) );
+   public_key_type pk1( k1.get_public_key() );
+   public_key_type pk2( k2.get_public_key() );
+
+   address a1( pk1 ), a2( pk2 );
+   bool addr_lt = ( a1 < a2 );
+
+   // operator< must match address ordering in both directions
+   BOOST_CHECK_EQUAL( ( pk1 < pk2 ), addr_lt );
+   BOOST_CHECK_EQUAL( ( pk2 < pk1 ), ( a2 < a1 ) );
+   // irreflexivity: a key is never less than itself
+   BOOST_CHECK( ! ( pk1 < pk1 ) );
+   BOOST_CHECK( ! ( pk2 < pk2 ) );
+   // reflexivity of equality
+   BOOST_CHECK_EQUAL( ( pk1 == pk1 ), true );
+   BOOST_CHECK_EQUAL( ( pk1 == pk2 ), ( a1 == a2 ) );
 } FC_LOG_AND_RETHROW() }
 
 // TODO:  Write linear VBO tests

@@ -23,13 +23,19 @@
  */
 #pragma once
 
+#include <functional>
+
 #include <fc/thread/mutex.hpp>
 
 #include <graphene/app/api.hpp>
 
+#include <graphene/app/database_api.hpp>
+
 #include <graphene/wallet/api_documentation.hpp>
 #include <graphene/wallet/wallet_structs.hpp>
 #include <graphene/wallet/reflect_util.hpp>
+
+#include <graphene/protocol/pq_key.hpp>
 
 namespace graphene { namespace wallet { 
 
@@ -120,6 +126,29 @@ public:
     */
    bool copy_wallet_file( string destination_filename );
 
+   /**
+    * @brief classify a blind-transfer counterparty (dual-first)
+    *
+    * Order: (1) a dual-key record named by its label, (2) the wallet's
+    * address book (a labeled key), (3) a dual-key record whose view pub is
+    * the resolved key.
+    *
+    * A bare key that is in none of those is NOT classifiable: it may be a
+    * remote dual-key recipient's view pub, and the single-key path would
+    * derive the output's opening from the view key and publish it in the
+    * memo (a view-openable output). The caller refuses such a counterparty
+    * unless it is the wallet's own key (`allow_wallet_owned`: the sender
+    * side of a blind transfer).
+    *
+    * A dual-key record without a spend key refuses here: the spend-derived
+    * opening cannot be computed, and the view-derived fallback would hand
+    * the opening to every view-key holder.
+    *
+    * Spec: docs/superpowers/specs/2026-10-19-viewkey-ring-auth-construction.md section 1
+    */
+   blind_counterparty resolve_blind_counterparty( const std::string& label_or_key,
+                                                  bool allow_wallet_owned )const;
+
    /***
     * @brief returns true if the wallet is unlocked
     */
@@ -157,6 +186,13 @@ public:
    account_object get_account(string account_name_or_id) const;
    account_id_type get_account_id(string account_name_or_id) const;
 
+   /**
+    * Get the account name to use for Argon2id salt binding.
+    * Returns the first account name (alphabetically) from my_accounts,
+    * or empty string if no accounts exist.
+    */
+   string get_salt_account_name() const;
+
    std::string asset_id_to_string(asset_id_type id) const;
    
    optional<extended_asset_object> find_asset(asset_id_type id)const;
@@ -177,11 +213,38 @@ public:
 
    fc::ecc::private_key get_private_key_for_account(const account_object& account)const;
 
+   // BTS-PQ-1: Get PQ private key for decryption
+   fc::mldsa87_private_key get_pq_private_key( const chain::pq_public_key_type& id )const;
+
+   // BTS-PQ-1: Get owned required PQ keys for transaction signing
+   set<chain::pq_public_key_type> get_owned_required_pq_keys( signed_transaction &tx );
+
    // imports the private key into the wallet, and associate it in some way (?) with the
    // given account name.
    // @returns true if the key matches a current active/owner/memo key for the named
    //          account, false otherwise (but it is stored either way)
    bool import_key(string account_name_or_id, string wif_key);
+
+   // imports a PQ private key into the wallet (BTS-PQ-1)
+   bool import_pq_key( string account_name_or_id, string pq_wif_key );
+
+   // imports an ML-KEM-1024 memo decapsulation key (hex) into the wallet for
+   // reading PQ memos addressed to the account (BTS-PQ-1, BSIP-139).
+   bool import_pq_memo_key( string account_name_or_id, string dk_hex );
+
+   // exports the ML-KEM-1024 memo decapsulation key (hex) that the wallet
+   // holds for the account's published PQ memo key.
+   string export_pq_memo_key( const string& account_name_or_id )const;
+
+   // BSIP-138: derive the three PQ roles from a brainkey.
+   vector<pq_brain_key_info> derive_pq_keys_from_brain_key( const string& brain_key,
+                                                            uint32_t account_index,
+                                                            const std::vector<char>& extra_entropy = {} )const;
+
+   // BSIP-138: derive a role key from a brainkey and register it for signing
+   // (ML-DSA) or memo decryption (ML-KEM). Returns the ML-DSA public key (base58).
+   string import_pq_key_from_brain_key( const string& brain_key, uint32_t account_index,
+                                        const string& role );
 
    vector< signed_transaction > import_balance( string name_or_id, const vector<string>& wif_keys, bool broadcast );
 
@@ -260,6 +323,7 @@ public:
    signed_transaction update_asset_feed_producers(string symbol, flat_set<string> new_feed_producers,
          bool broadcast );
 
+
    signed_transaction publish_asset_feed(string publishing_account, string symbol, price_feed feed,
          bool broadcast );
 
@@ -286,10 +350,11 @@ public:
 
    committee_member_object get_committee_member( string owner_account );
 
-   signed_transaction create_witness(string owner_account, string url, bool broadcast );
+   signed_transaction create_witness(string owner_account, string url, string block_signing_key,
+         string pq_signing_key, bool broadcast );
 
    signed_transaction update_witness(string witness_name, string url, string block_signing_key,
-         bool broadcast );
+         string pq_signing_key, bool broadcast );
 
    signed_transaction create_worker( string owner_account, time_point_sec work_begin_date,
          time_point_sec work_end_date, share_type daily_pay, string name, string url,
@@ -342,6 +407,10 @@ public:
 
    string read_memo(const memo_data& md);
 
+   memo_data sign_memo_pq(string from, string to, string memo);
+
+   string read_memo_pq(const memo_data& md, const string& account_name = "");
+
    signed_message sign_message(string signer, string message);
 
    bool verify_message( const string& message, const string& account, int32_t block, const string& msg_time,
@@ -350,6 +419,9 @@ public:
    bool verify_signed_message( const signed_message& message );
 
    bool verify_encapsulated_message( const string& message );
+
+   /** BSIP-149: Verify the ECDSA canary signature. */
+   bool verify_ecdsa_canary();
 
    signed_transaction sell_asset(string seller_account, string amount_to_sell, string symbol_to_sell,
          string min_to_receive, string symbol_to_receive, uint32_t timeout_sec = 0,
@@ -363,6 +435,15 @@ public:
 
    signed_transaction transfer(string from, string to, string amount,
          string asset_symbol, string memo, bool broadcast = false);
+
+   signed_transaction transfer_to_key(string from, string bts1addr, string amount,
+         string asset_symbol, string memo, bool broadcast = false);
+
+   signed_transaction claim_key_balances(string deposit_account, string key_wif,
+         bool broadcast = false);
+
+   signed_transaction create_key_account(string name, string key,
+         string fee_paying_account, bool broadcast = false);
 
    signed_transaction issue_asset(string to_account, string amount, string symbol,
          string memo, bool broadcast = false);
@@ -406,8 +487,22 @@ public:
    string                  _wallet_filename;
    wallet_data             _wallet;
 
+   // blind-by-default settings (BSIP-2 §2, session-local: not written to
+   // the wallet file, so upgrades never misread persisted values; the
+   // browser-wallet contract in BLIND_DEFAULTS_CONTRACT.md owns persistence).
+   blind_transfer_defaults _blind_defaults;
+
+   // G3-05: injectable sleep behind blind_broadcast_delay (tests control
+   // it; empty = the real fc::usleep). Takes whole seconds. Session-local,
+   // never serialized, no consensus effect.
+   std::function<void(uint32_t)> _blind_sleep;
+
    map<public_key_type,string> _keys;
-   fc::sha512                  _checksum;
+   // PQ private keys (BTS-PQ-1): maps PQ public key -> serialized private key (WIF-like format)
+   map<chain::pq_public_key_type, string> _pq_keys;
+   // ML-KEM-1024 memo decapsulation keys, keyed by their encapsulation key (hex dk value).
+   map<chain::pq_kem_key_type, string> _pq_memo_keys;
+   fc::sha256                  _checksum;
 
    chain_id_type           _chain_id;
    fc::api<login_api>      _remote_api;

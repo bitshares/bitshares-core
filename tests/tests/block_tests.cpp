@@ -1616,12 +1616,12 @@ BOOST_FIXTURE_TEST_CASE( update_account_keys, database_fixture )
                   owner_keyid.push_back( &key_ids[ i ] );
                }
                // size() < num_owner_keys is possible when some keys are duplicates
-               create_op.owner.weight_threshold = create_op.owner.key_auths.size();
+               create_op.owner.set_weight_threshold(create_op.owner.key_auths.size());
 
                for( int active_index=0; active_index<num_active_keys; active_index++ )
                   create_op.active.key_auths[ key_ids[ *(it++) ] ] = 1;
                // size() < num_active_keys is possible when some keys are duplicates
-               create_op.active.weight_threshold = create_op.active.key_auths.size();
+               create_op.active.set_weight_threshold(create_op.active.key_auths.size());
 
                create_op.options.memo_key = key_ids[ *(it++) ] ;
                create_op.registrar = sam_account_object.id;
@@ -1651,11 +1651,11 @@ BOOST_FIXTURE_TEST_CASE( update_account_keys, database_fixture )
                   for( int owner_index=0; owner_index<num_owner_keys; owner_index++ )
                      update_op.owner->key_auths[ key_ids[ *(it++) ] ] = 1;
                   // size() < num_owner_keys is possible when some keys are duplicates
-                  update_op.owner->weight_threshold = update_op.owner->key_auths.size();
+                  update_op.owner->set_weight_threshold(update_op.owner->key_auths.size());
                   for( int active_index=0; active_index<num_active_keys; active_index++ )
                      update_op.active->key_auths[ key_ids[ *(it++) ] ] = 1;
                   // size() < num_active_keys is possible when some keys are duplicates
-                  update_op.active->weight_threshold = update_op.active->key_auths.size();
+                  update_op.active->set_weight_threshold(update_op.active->key_auths.size());
                   FC_ASSERT( update_op.new_options.valid() );
                   update_op.new_options->memo_key = key_ids[ *(it++) ] ;
 

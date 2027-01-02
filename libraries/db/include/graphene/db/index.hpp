@@ -341,8 +341,28 @@ namespace graphene { namespace db {
 
          fc::sha256 get_object_version()const
          {
-            std::string desc = "1.0";
+            // Bumped from 1.0 when the persisted header gained the PQ
+            // serialization-format tag. Old files cannot be distinguished from
+            // new ones by structure alone, so they are rejected (loudly) rather
+            // than misparsed; the object database is rebuilt by replay.
+            std::string desc = "2.0";
             return fc::sha256::hash(desc);
+         }
+
+         /**
+          *  Serialization format the object payload is persisted in.
+          *
+          *  Objects carry pq_gated fields, so their bytes depend on the
+          *  pq_format in effect when they are packed. The ambient format at
+          *  shutdown/open time is normally legacy, which would silently drop
+          *  every PQ field. Persistence is therefore always canonical
+          *  (pq_format::current) and the header records that tag; a file
+          *  written under any other format (or by an older build) is rejected
+          *  instead of being decoded as garbage.
+          */
+         static constexpr uint8_t persisted_pq_format_tag()
+         {
+            return static_cast<uint8_t>( fc::raw::pq_format::current );
          }
 
          void open( const fc::path& db )override
@@ -352,11 +372,23 @@ namespace graphene { namespace db {
             fc::mapped_region mr( fm, fc::read_only, 0, fc::file_size(db) );
             fc::datastream<const char*> ds( (const char*)mr.get_address(), mr.get_size() );
             fc::sha256 open_ver;
+            uint8_t    open_format = 0xff;
 
             fc::raw::unpack(ds, _next_id);
             fc::raw::unpack(ds, open_ver);
             FC_ASSERT( open_ver == get_object_version(),
-                       "Incompatible Version, the serialization of objects in this index has changed" );
+                       "Incompatible Version, the serialization of objects in this index has changed; "
+                       "wipe the blockchain data directory and replay from genesis" );
+            fc::raw::unpack(ds, open_format);
+            FC_ASSERT( open_format == persisted_pq_format_tag(),
+                       "Object database serialization format mismatch: file was written with PQ format "
+                       "${stored}, this build reads ${expected}. Refusing to load; wipe the blockchain "
+                       "data directory and replay from genesis.",
+                       ("stored", open_format)("expected", persisted_pq_format_tag()) );
+
+            // Read the payload back under the format it was written with,
+            // regardless of the ambient thread-local format.
+            fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
             std::vector<char> tmp;
             while( ds.remaining() > 0 )
             {
@@ -373,6 +405,8 @@ namespace graphene { namespace db {
             auto ver  = get_object_version();
             fc::raw::pack( out, _next_id );
             fc::raw::pack( out, ver );
+            fc::raw::pack( out, persisted_pq_format_tag() );
+            fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
             this->inspect_all_objects( [&out]( const object& o ) {
                 auto vec = fc::raw::pack( static_cast<const object_type&>(o) );
                 auto packed_vec = fc::raw::pack( vec );

@@ -38,12 +38,16 @@
 #include <graphene/protocol/market.hpp>
 #include <graphene/protocol/proposal.hpp>
 #include <graphene/protocol/samet_fund.hpp>
+#include <graphene/protocol/stealth.hpp>
 #include <graphene/protocol/ticket.hpp>
 #include <graphene/protocol/transfer.hpp>
 #include <graphene/protocol/vesting.hpp>
 #include <graphene/protocol/withdraw_permission.hpp>
 #include <graphene/protocol/witness.hpp>
 #include <graphene/protocol/worker.hpp>
+#include <graphene/protocol/key_transfer.hpp>
+#include <graphene/protocol/key_sidechain.hpp>
+#include <graphene/protocol/anchor_ops.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -130,7 +134,25 @@ namespace graphene { namespace protocol {
             /* 74 */ credit_deal_expired_operation,   // VIRTUAL
             /* 75 */ liquidity_pool_update_operation,
             /* 76 */ credit_deal_update_operation,
-            /* 77 */ limit_order_update_operation
+            /* 77 */ limit_order_update_operation,
+            /* 78 */ unblind_to_pq_account_operation,
+            /* 79 */ account_migrate_pq_operation,
+            /* 80 */ recovery_commitment_operation,
+            /* 81 */ key_transfer_operation,          // BTS-KA-1: transfer to PQ key hash
+            /* 82 */ key_claim_operation,             // BTS-KA-1: claim key balances
+            /* 83 */ key_account_create_operation,    // BTS-KA-1: purchase name attribute
+            /* 84 */ attest_anchor_operation,
+            /* 85 */ dispute_anchor_operation,        // PWND: anchor attestation / dispute
+            /* 86 */ stealth_transfer_operation,      // Stealth active, BSIP-2, hardfork-gated
+            /* 87 */ freeze_blind_operation,          // Stealth active, BSIP-2, hardfork-gated
+            /* 88 */ turnstile_reproof_operation,     // Stealth active, BSIP-2, hardfork-gated
+            /* 89 */ parity_review_operation,         // Stealth active, BSIP-2 §2, hardfork-gated
+            /* 90 */ stealth_explicit_spend_operation, // Stealth active, hardfork-gated
+            /* 126 */ key_to_key_transfer_operation,      // BSIP-158 PQ key → PQ key (FS-1B renumbered from 91)
+            /* 127 */ key_to_blind_transfer_operation,    // BSIP-158 PQ key → stealth blind (FS-1B renumbered from 92)
+            /* 128 */ blind_to_key_transfer_operation,    // BSIP-158 stealth blind → PQ key (FS-1B renumbered from 93)
+            /* 129 */ key_to_account_transfer_operation,   // BSIP-158 PQ key → named account (FS-1B renumbered from 94)
+            /* 95 */ committee_member_emergency_sunset_operation  // Emergency sunset acceleration (2/3 committee)
          >;
 
    /**

@@ -27,12 +27,18 @@
 #include <graphene/net/message.hpp>
 #include <graphene/net/peer_database.hpp>
 
+#include <future>
+#include <memory>
+
 #include <graphene/protocol/types.hpp>
 
 namespace graphene { namespace net {
 
   using fc::variant_object;
   using graphene::protocol::chain_id_type;
+
+  class peer_connection;
+  using peer_connection_ptr = std::shared_ptr<peer_connection>;
 
   namespace detail
   {
@@ -111,6 +117,14 @@ namespace graphene { namespace net {
           */
          virtual message get_item( const item_id& id ) = 0;
 
+         // P2P block-history transport (see P2P_HISTORY_SPEC.md)
+         virtual bool has_chunk_manifest( uint32_t start_height, uint32_t end_height ) = 0;
+         virtual message get_chunk_manifest( uint32_t start_height, uint32_t end_height ) = 0;
+         virtual bool has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index ) = 0;
+         virtual message get_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index ) = 0;
+
+         virtual uint32_t get_oldest_retained_block_num() const = 0;
+
          virtual chain_id_type get_chain_id()const = 0;
 
          /**
@@ -162,6 +176,10 @@ namespace graphene { namespace net {
 
          virtual void error_encountered(const std::string& message, const fc::oexception& error) = 0;
          virtual uint8_t get_current_block_interval_in_seconds() const = 0;
+
+        /// Returns the PQ activation block height (pq_activation_height from global properties).
+        /// Used by P2P format fingerprint to match serialization format exactly.
+        virtual uint32_t get_pq_activation_height() const = 0;
 
    };
 
@@ -319,6 +337,13 @@ namespace graphene { namespace net {
         std::vector<potential_peer_record> get_potential_peers() const;
 
         fc::variant_object get_call_statistics() const;
+
+        // P2P block-history transport client (see P2P_HISTORY_SPEC.md PH-8)
+        size_t  request_chunk_manifest( uint32_t start_height, uint32_t end_height ) const;
+        size_t  request_segment( uint32_t start_height, uint32_t end_height,
+                                 uint32_t segment_index ) const;
+        std::shared_ptr<std::promise<message>> take_history_promise( size_t request_id ) const;
+        peer_connection_ptr find_chunk_serving_peer( uint32_t oldest_retained_block_num ) const;
       protected:
         node_impl_ptr my;
    };

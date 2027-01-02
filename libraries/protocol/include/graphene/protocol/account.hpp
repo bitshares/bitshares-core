@@ -35,6 +35,38 @@ namespace graphene { namespace protocol {
    bool is_valid_name( const string& s );
    bool is_cheap_name( const string& n );
 
+   /**
+    *  @brief Protected Account Profile (BSIP-150, Fork 2).
+    *
+    *  Opt-in layered defense against stolen keys:
+    *  - owner_change_delay_sec: owner authority changes are scheduled, not immediate
+    *  - recovery_contest_period_sec: recovery commitments enter a contest window
+    *  - guardians: accounts that can contest recovery / authorize vault withdrawals
+    *  - vault_mode: outgoing transfers require guardian quorum
+    *  - light_profile: delay + recovery without guardians (recovery key only)
+    *
+    *  Gated behind pq_protected_profile_active chain parameter; zero bytes in
+    *  legacy format so historical accounts are unaffected.
+    */
+   struct protected_profile
+   {
+      uint32_t owner_change_delay_sec = 604800;           // 7 days default
+      uint32_t recovery_contest_period_sec = 86400;       // 1 day default
+      flat_set<account_id_type> guardians;                // max 7
+      bool vault_mode = false;                            // guardian quorum for transfers
+      bool light_profile = false;                         // no guardians, recovery key only
+
+      void validate() const
+      {
+         FC_ASSERT( guardians.size() <= 7,
+                    "Protected profile may have at most 7 guardians" );
+         FC_ASSERT( !light_profile || guardians.empty(),
+                    "Light profile accounts may not have guardians" );
+         FC_ASSERT( !vault_mode || !guardians.empty(),
+                    "Vault mode requires at least one guardian" );
+      }
+   };
+
    /// These are the fields which can be updated by the active authority.
    struct account_options
    {
@@ -57,6 +89,25 @@ namespace graphene { namespace protocol {
       /// account's balance of core asset.
       flat_set<vote_id_type> votes;
       extensions_type        extensions;
+      /** Post-quantum memo key (gated: zero bytes in legacy format).
+       * Uses pq_kem_key_type for ML-KEM-1024 encapsulation key (BTSKEM prefix). */
+      fc::raw::pq_gated< optional< pq_kem_key_type > > pq_memo_key;
+      /** Protected account profile (gated: zero bytes in legacy format).
+       *  When active, owner changes are delayed, recovery requires a
+       *  commitment + contest period, and guardian quorum may be required
+       *  for vault withdrawals. Gated behind pq_protected_profile_active
+       *  chain parameter (Fork 2, opt-in). */
+      fc::raw::pq_gated< optional< protected_profile > > pq_protected_profile;
+
+      /** Commitment-mode fields (BSIP-152, gated: zero bytes in legacy format).
+       *  commitment_mode: 0=none, 1=commitment, 2=reveal.
+       *  commitment: hash commitment to a future authority.
+       *  commitment_ref: reference to a prior commitment being opened.
+       *  Evaluator enforcement of commitment-mode rules is deferred to the
+       *  chain layer (G21-CORE-CHAIN-EVAL). */
+      fc::raw::pq_gated< uint8_t >                                      commitment_mode;
+      fc::raw::pq_gated< optional< fc::sha256 > >                       commitment;
+      fc::raw::pq_gated< optional< fc::sha256 > >                       commitment_ref;
 
       /// Whether this account is voting
       inline bool is_voting() const
@@ -176,6 +227,57 @@ namespace graphene { namespace protocol {
    };
 
    /**
+    * @brief Atomically migrate an account's owner, active, and memo keys to PQ variants.
+    *
+    * This operation updates all three authorities plus the memo key in a single transaction,
+    * reducing cost and coordination during the PQ migration. It is submittable as a proposal
+    * for multisig accounts. Weights and thresholds are unchanged; mixed classical/PQ
+    * authorities are valid during the transition.
+    */
+   struct account_migrate_pq_operation : public base_operation
+   {
+      struct fee_params_t
+      {
+         share_type fee             = 100 * GRAPHENE_BLOCKCHAIN_PRECISION;
+         uint32_t   price_per_kbyte = GRAPHENE_BLOCKCHAIN_PRECISION;
+      };
+
+      asset fee;
+      account_id_type account;
+
+      /// New owner authority (may contain PQ key variants).
+      optional<authority> owner;
+      /// New active authority (may contain PQ key variants).
+      optional<authority> active;
+      /// New memo key (may be PQ variant).
+      optional<pq_kem_key_type> new_memo_key;
+      /// When true, address authorities are migrated to key_auths derived from
+      /// the replacement keys. When false and address_auths are present, the
+      // operation is refused.
+      bool migrate_address_auths = false;
+
+      /// Replacement public keys (with preserved weights) that replace
+      /// address_auths when migrate_address_auths is true. Keys are PQ variants
+      /// inserted into pq_key_auths (never classical key_auths) so accounts
+      /// remain PQ-spendable after sunset.
+      std::vector< std::pair< pq_public_key_type, weight_type > > address_keys;
+
+      account_id_type fee_payer()const { return account; }
+      void       validate()const;
+      share_type calculate_fee( const fee_params_t& k )const;
+
+      /// A memo-key rotation is an authority change to the PQ memo registry
+      /// anchor and therefore requires owner authority, not active authority.
+      bool is_owner_update()const { return owner.valid() || new_memo_key.valid(); }
+
+      void get_required_owner_authorities( flat_set<account_id_type>& a )const
+      { if( is_owner_update() ) a.insert( account ); }
+
+      void get_required_active_authorities( flat_set<account_id_type>& a )const
+      { if( !is_owner_update() ) a.insert( account ); }
+   };
+
+   /**
     * @brief This operation is used to whitelist and blacklist accounts, primarily for transacting in whitelisted assets
     * @ingroup operations
     *
@@ -277,9 +379,40 @@ namespace graphene { namespace protocol {
       void        validate()const;
    };
 
+   /**
+    *  @brief Recovery commitment with contest freeze (BSIP-150, Fork 2).
+    *
+    *  Submits a recovery commitment for an account with an active protected
+    *  profile. The commitment enters a contest period during which the
+    *  current owner or any guardian can contest. If uncontested, the new
+    *  owner authority takes effect. Recovery MUST NOT rest on classical
+    *  proof of possession (spec 4.11).
+    *
+    *  Gated behind pq_protected_profile_active chain parameter.
+    */
+   struct recovery_commitment_operation : public base_operation
+   {
+      struct fee_params_t { uint64_t fee = 1000 * GRAPHENE_BLOCKCHAIN_PRECISION; uint32_t price_per_kbyte = GRAPHENE_BLOCKCHAIN_PRECISION; };
+
+      asset           fee;
+      account_id_type account;           // account being recovered
+      fc::sha256      commitment;        // SHA-256 of new owner authority
+      optional<public_key_type> recovery_key;  // key used to sign recovery proof
+      vector<account_id_type> guardian_approvals; // guardian quorum approvals
+      time_point_sec  expiration;
+      extensions_type extensions;
+
+      account_id_type fee_payer()const { return account; }
+      void        validate()const;
+      share_type  calculate_fee( const fee_params_t& k )const;
+   };
+
 } } // graphene::protocol
 
-FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions))
+FC_REFLECT(graphene::protocol::account_options, (memo_key)(voting_account)(num_witness)(num_committee)(votes)(extensions)(pq_memo_key)(pq_protected_profile)(commitment_mode)(commitment)(commitment_ref) )
+FC_REFLECT(graphene::protocol::protected_profile, (owner_change_delay_sec)(recovery_contest_period_sec)(guardians)(vault_mode)(light_profile) )
+FC_REFLECT(graphene::protocol::recovery_commitment_operation::fee_params_t, (fee)(price_per_kbyte) )
+FC_REFLECT(graphene::protocol::recovery_commitment_operation, (fee)(account)(commitment)(recovery_key)(guardian_approvals)(expiration)(extensions) )
 FC_REFLECT_ENUM( graphene::protocol::account_whitelist_operation::account_listing,
                 (no_listing)(white_listed)(black_listed)(white_and_black_listed))
 
@@ -296,6 +429,12 @@ FC_REFLECT_TYPENAME(graphene::protocol::extension<graphene::protocol::account_up
 FC_REFLECT( graphene::protocol::account_update_operation,
             (fee)(account)(owner)(active)(new_options)(extensions)
           )
+
+FC_REFLECT( graphene::protocol::account_migrate_pq_operation,
+            (fee)(account)(owner)(active)(new_memo_key)(migrate_address_auths)(address_keys)
+          )
+
+FC_REFLECT( graphene::protocol::account_migrate_pq_operation::fee_params_t, (fee)(price_per_kbyte) )
 
 FC_REFLECT( graphene::protocol::account_upgrade_operation,
             (fee)(account_to_upgrade)(upgrade_to_lifetime_member)(extensions) )

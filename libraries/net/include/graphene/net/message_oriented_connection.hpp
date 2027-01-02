@@ -37,6 +37,14 @@ namespace graphene { namespace net {
   public:
     virtual void on_message(message_oriented_connection* originating_connection, const message& received_message) = 0;
     virtual void on_connection_closed(message_oriented_connection* originating_connection) = 0;
+    /// Called when a PQ key confirmation message is received and verified.
+    /// Return true if the connection should rekey to GCM now.
+    virtual bool on_pq_key_confirmed(message_oriented_connection* originating_connection) { return false; }
+    /// Called when a PQ key confirmation message is received.
+    /// The delegate must verify the HMAC using the confirmation key, role, and transcript hash.
+    /// If verification succeeds, the delegate should handle mutual confirmation and rekey.
+    virtual void on_pq_key_confirmation_received(message_oriented_connection* originating_connection,
+                                                  const std::vector<char>& confirmation_data) = 0;
   };
 
   /** uses a secure socket to create a connection that reads and writes a stream of `fc::net::message` objects */
@@ -61,6 +69,15 @@ namespace graphene { namespace net {
        fc::time_point get_last_message_received_time() const;
        fc::time_point get_connection_time() const;
        fc::sha512     get_shared_secret() const;
+
+       /// Rekey the socket with a PQ-derived session secret (32 bytes).
+       /// @param is_initiator true if this peer is the connection initiator (affects key derivation labels).
+       void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret, bool is_initiator );
+       void rekey_with_pq_secret( const std::array<unsigned char, 32>& pq_secret );
+
+       /// Store the PQ session secret without switching to GCM yet.
+       /// Rekey is deferred until both peers have confirmed the session key (R4-PT-05).
+       void set_pq_session_secret( const std::array<unsigned char, 32>& pq_secret );
      private:
        std::unique_ptr<detail::message_oriented_connection_impl> my;
   };

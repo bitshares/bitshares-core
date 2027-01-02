@@ -42,6 +42,7 @@ namespace graphene { namespace protocol {
    FC_DECLARE_DERIVED_EXCEPTION( tx_missing_other_auth,      transaction_exception, 4010003 )
    FC_DECLARE_DERIVED_EXCEPTION( tx_irrelevant_sig,          transaction_exception, 4010004 )
    FC_DECLARE_DERIVED_EXCEPTION( tx_duplicate_sig,           transaction_exception, 4010005 )
+   FC_DECLARE_DERIVED_EXCEPTION( tx_legacy_sig_rejected,     transaction_exception, 4010008 )
    FC_DECLARE_DERIVED_EXCEPTION( invalid_committee_approval, transaction_exception, 4010006 )
    FC_DECLARE_DERIVED_EXCEPTION( insufficient_fee,           transaction_exception, 4010007 )
 

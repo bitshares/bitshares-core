@@ -25,6 +25,7 @@
 #include <graphene/protocol/authority.hpp>
 
 #include <fc/io/raw.hpp>
+#include <fc/variant.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -38,5 +39,3 @@ void add_authority_accounts(
 }
 
 } } // graphene::protocol
-
-GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::authority )

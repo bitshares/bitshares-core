@@ -1,0 +1,135 @@
+{
+  "chain_id": "03e3bcc638896197e860815f9c720fee8abbd7fae5c9ab909395b2f721536ec8",
+  "my_accounts": [{
+      "id": "1.2.16",
+      "membership_expiration_date": "1970-01-01T00:00:00",
+      "registrar": "1.2.0",
+      "referrer": "1.2.0",
+      "lifetime_referrer": "1.2.0",
+      "network_fee_percentage": 2000,
+      "lifetime_referrer_fee_percentage": 3000,
+      "referrer_rewards_percentage": 0,
+      "name": "dan",
+      "owner": {
+        "weight_threshold": 123,
+        "account_auths": [],
+        "key_auths": [[{
+              "_key": "0293f9c6c042ac29d61286d245d821b74d27bcabfb1181c1b16e0c33d1331cca1c"
+            },
+            123
+          ]
+        ],
+        "address_auths": [],
+        "pq_key_auths": {}
+      },
+      "active": {
+        "weight_threshold": 321,
+        "account_auths": [],
+        "key_auths": [[{
+              "_key": "0293f9c6c042ac29d61286d245d821b74d27bcabfb1181c1b16e0c33d1331cca1c"
+            },
+            321
+          ]
+        ],
+        "address_auths": [],
+        "pq_key_auths": {}
+      },
+      "options": {
+        "memo_key": {
+          "_key": "0293f9c6c042ac29d61286d245d821b74d27bcabfb1181c1b16e0c33d1331cca1c"
+        },
+        "voting_account": "1.2.5",
+        "num_witness": 0,
+        "num_committee": 4,
+        "votes": [
+          "0:11",
+          "0:12",
+          "0:13",
+          "0:17"
+        ],
+        "extensions": [],
+        "pq_memo_key": {},
+        "pq_protected_profile": {},
+        "commitment_mode": {},
+        "commitment": {},
+        "commitment_ref": {}
+      },
+      "num_committee_voted": 4,
+      "statistics": "2.6.16",
+      "whitelisting_accounts": [],
+      "blacklisting_accounts": [],
+      "whitelisted_accounts": [],
+      "blacklisted_accounts": [],
+      "owner_special_authority": [
+        0,{}
+      ],
+      "active_special_authority": [
+        0,{}
+      ],
+      "top_n_control_flags": 0,
+      "creation_block_num": 2,
+      "creation_time": "2020-09-13T12:27:05"
+    }
+  ],
+  "version": 2,
+  "kdf_identifier": 1,
+  "kdf_tier": 0,
+  "protected_profile": false,
+  "cipher_keys": "c42b54e2ff150b8bd089670ddb3f6c12e757f72ccce0d01229669fe55d74b64bcf99f1c4d7a677217fcc6b3a53b70f8ec1badb871aff2a581ad380e9a1948d83c382a11efe480058625f224c666719427ddaaaa22079bbc69c93ab49eb3931f184c62345a8d973190145665f71f91ca0ad82a00fb5bda7f445ff365eabb8d7ea7de1d45232c701e2c7c174d1da68393068f5b7a8cd6aa02be1ecd8190e188f8b0565b393273c39148faaf49d986826f216b270ca2366cf7a29be51214a35b4f618f08bda591003d6c56884ef5cf283e7059c5dc1365404c2ae077c730763fe185b9176ec3a40f7a52cc905afe66ecd2cec132bdec7283265e5b67370d5acfba6f40938296a7ba2a58af1260b227d74f65d129ee3cf841fb896b19aab0e12212e85d291e09835b48e414b09942b5db8c5e301495022222e0ae42f26cd05ea0193e144d94e7c3cd0e4d43bd165835de455434d5b97754792b3d996cf1b2fcb220dc9b74089a3b79a6a1787edabc20503ee0636c3b0f36cdaadadfedfd9da6cb3fab44bd2da85c6248f418fac6deb4c71afc2772c6dbcb58e555257d15e7547d01539fe892771ee01f0e03402d656343f482173a7aaa315c69fbb61a01ba489b640c01ba2e418ac0ea4105b1744d470a132ed51cf898d7386d2efdd6d63250147d4d3d1e69718f05111",
+  "extra_keys": [[
+      "1.2.16",[{
+          "_key": "02328ffc0bd97433a20700c61a3592a09e0d0348a589dc817a2cf2debcb3380a9c"
+        }
+      ]
+    ]
+  ],
+  "pending_account_registrations": [],
+  "pending_witness_registrations": [],
+  "labeled_keys": [{
+      "label": "alice-st.spend",
+      "key": {
+        "_key": "034a6c82b9343fcc55fbe9e5a8eb97eb89d18f89ca735f0b6bffaee371958a9006"
+      }
+    },{
+      "label": "alice-st.view",
+      "key": {
+        "_key": "026cbc93ccee7b762dc0557f44c7986c2b8e8ffa9cc56a821b4eeb20291c16e6ef"
+      }
+    },{
+      "label": "alice-st2.spend",
+      "key": {
+        "_key": "034d2e9e82984e9ec0f5a342b24099a967dad82ce3dccba5edc510937fef235945"
+      }
+    },{
+      "label": "alice-st2.view",
+      "key": {
+        "_key": "033b91fad35a690f98ee01d33c0c084fb407f6339dd84beedbf72fda3a67c4577c"
+      }
+    }
+  ],
+  "blind_receipts": [],
+  "stealth_addresses": [{
+      "label": "alice-st",
+      "view_pub": {
+        "_key": "026cbc93ccee7b762dc0557f44c7986c2b8e8ffa9cc56a821b4eeb20291c16e6ef"
+      },
+      "spend_pub": {
+        "_key": "034a6c82b9343fcc55fbe9e5a8eb97eb89d18f89ca735f0b6bffaee371958a9006"
+      },
+      "watch_only": false
+    },{
+      "label": "alice-st2",
+      "view_pub": {
+        "_key": "033b91fad35a690f98ee01d33c0c084fb407f6339dd84beedbf72fda3a67c4577c"
+      },
+      "spend_pub": {
+        "_key": "034d2e9e82984e9ec0f5a342b24099a967dad82ce3dccba5edc510937fef235945"
+      },
+      "watch_only": false
+    }
+  ],
+  "ws_server": "ws:// localhost:8090",
+  "ws_user": "",
+  "ws_password": "",
+  "seal_key_account": ""
+}

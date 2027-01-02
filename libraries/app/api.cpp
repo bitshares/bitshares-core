@@ -30,6 +30,7 @@
 #include "database_api_helper.hxx"
 
 #include <fc/crypto/base64.hpp>
+#include <fc/io/raw.hpp>
 #include <fc/rpc/api_connection.hpp>
 #include <fc/thread/future.hpp>
 #include <fc/thread/thread.hpp>
@@ -298,6 +299,12 @@ namespace graphene { namespace app {
        FC_ASSERT( _app.p2p_node() != nullptr, "Not connected to P2P network, can't broadcast!" );
        _app.chain_database()->precompute_parallel( trx ).wait();
        _app.chain_database()->push_transaction(trx);
+       // GOV-13: broadcast the transaction in the wire format matching whether PQ
+       // serialization is active, so pq_signatures are not dropped when PQ is active.
+       fc::raw::scoped_pq_format fmt(
+          _app.chain_database()->is_pq_serialization_active()
+             ? fc::raw::pq_format::current
+             : fc::raw::pq_format::legacy );
        _app.p2p_node()->broadcast_transaction(trx);
     }
 
@@ -319,6 +326,11 @@ namespace graphene { namespace app {
        FC_ASSERT( _app.p2p_node() != nullptr, "Not connected to P2P network, can't broadcast!" );
        _app.chain_database()->precompute_parallel( b ).wait();
        _app.chain_database()->push_block(b);
+       // GOV-13: broadcast the block in its own wire format.
+       fc::raw::scoped_pq_format fmt(
+          _app.chain_database()->is_pq_serialization_active()
+             ? fc::raw::pq_format::current
+             : fc::raw::pq_format::legacy );
        _app.p2p_node()->broadcast( net::block_message( b ));
     }
 
@@ -361,6 +373,11 @@ namespace graphene { namespace app {
           }
           throw;
        }
+       // GOV-13: broadcast in the wire format matching PQ serialization state.
+       fc::raw::scoped_pq_format fmt(
+          _app.chain_database()->is_pq_serialization_active()
+             ? fc::raw::pq_format::current
+             : fc::raw::pq_format::legacy );
        _app.p2p_node()->broadcast_transaction( trx );
     }
 
@@ -577,6 +594,20 @@ namespace graphene { namespace app {
     {
        FC_ASSERT( _app.chain_database(), "database unavailable" );
        const auto& db = *_app.chain_database();
+
+       // P-6: refuse to serve account history below the pruning horizon
+       if( db.pruning_enabled() )
+       {
+          uint32_t horizon = db.oldest_retained_block_num();
+          if( stop != operation_history_id_type() )
+          {
+             if( auto op_obj = db.find< 1, 11 >( stop ) )
+                if( op_obj->block_num < horizon )
+                   FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                       "account history below oldest trusted pin ${p} (requested op block ${b})",
+                                       ("p", horizon)("b", op_obj->block_num) );
+          }
+       }
 
        const auto configured_limit = _app.get_options().api_limit_get_account_history;
        FC_ASSERT( limit <= configured_limit,

@@ -30,6 +30,13 @@ add_library( graphene_chain
 
              # As database takes the longest to compile, start it first
              ${GRAPHENE_DB_FILES}
+             cse_encoding.cpp
+             cse_exclusion_registry.cpp
+             muhash_commitment.cpp
+             cse_object_codec.cpp
+             cse_object_decoder.cpp
+             cse_protocol_decoders.cpp
+             cse_protocol_encoders.cpp
              fork_database.cpp
 
              genesis_state.cpp
@@ -41,6 +48,13 @@ add_library( graphene_chain
              samet_fund_evaluator.cpp
              credit_offer_evaluator.cpp
              balance_evaluator.cpp
+             key_transfer_evaluator.cpp
+             key_claim_evaluator.cpp
+             key_account_create_evaluator.cpp
+             key_to_key_transfer_evaluator.cpp
+             key_to_blind_transfer_evaluator.cpp
+             blind_to_key_transfer_evaluator.cpp
+             key_to_account_transfer_evaluator.cpp
              account_evaluator.cpp
              assert_evaluator.cpp
              witness_evaluator.cpp
@@ -55,20 +69,44 @@ add_library( graphene_chain
              worker_evaluator.cpp
              htlc_evaluator.cpp
              confidential_evaluator.cpp
+              stealth_evaluator.cpp
+              stealth_proof.cpp
+              stealth_prover.cpp
              special_authority_evaluation.cpp
              custom_authority_evaluator.cpp
+             pq_authority_classification.cpp
              buyback.cpp
+             anchor_evaluator.cpp
+             state_snapshot.cpp
+             background_validate.cpp
+             pruning_policy.cpp
+             prune_database.cpp
+             state_mmr.cpp
+             interval_proof.cpp
+             stark_backend.cpp
+             snapshot_format.cpp
+             state_snapshot.cpp
+             background_validate.cpp
+             state_snapshot.cpp
+             background_validate.cpp
 
              account_object.cpp
              asset_object.cpp
              fba_object.cpp
              market_object.cpp
+             oracle_object.cpp
              proposal_object.cpp
+             reference_asset_object.cpp
              vesting_balance_object.cpp
              ticket_object.cpp
              small_objects.cpp
 
+             src/key_balance_object.cpp
              block_database.cpp
+
+             p2p_history_packager.cpp
+             p2p_history_manifest.cpp
+             p2p_history_client.cpp
 
              is_authorized_asset.cpp
 
@@ -80,6 +118,20 @@ add_dependencies( graphene_chain build_hardfork_hpp )
 target_link_libraries( graphene_chain graphene_db graphene_protocol fc )
 target_include_directories( graphene_chain
                             PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_BINARY_DIR}/include" )
+
+# S-02 (vendored-proof isolation): G1 vendored proofs under stealth/vendor/ are
+# REFERENCE ONLY (see stealth/vendor/README.md) — they must never compile
+# into consensus targets. Consensus sources here are an explicit list (no
+# file(GLOB) reaches stealth/vendor/), and this guard fails the configure
+# if any stealth/vendor file ever enters graphene_chain.
+get_target_property( _g1_chain_srcs graphene_chain SOURCES )
+foreach( _g1_src IN LISTS _g1_chain_srcs )
+   if( _g1_src MATCHES "stealth/vendor" )
+      message( FATAL_ERROR "S-02: stealth/vendor reference file in consensus target graphene_chain: ${_g1_src}" )
+   endif()
+endforeach()
+unset( _g1_chain_srcs )
+unset( _g1_src )
 
 set( GRAPHENE_CHAIN_BIG_FILES
      db_init.cpp

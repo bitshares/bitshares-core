@@ -23,6 +23,10 @@
  */
 #pragma once
 #include <graphene/protocol/operations.hpp>
+#include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
+#include <fc/io/pq_format.hpp>
+#include <set>
 
 namespace graphene { namespace protocol {
    struct predicate_result;
@@ -94,6 +98,10 @@ namespace graphene { namespace protocol {
       virtual const transaction_id_type& id()const;
       virtual void                       validate() const;
 
+      /// Calculate the PQ-leg digest: chain_id || transaction (without pq_signatures)
+      /// Format-independent: excludes pq_gated fields that only pack in current format.
+      digest_type pq_leg_digest( const chain_id_type& chain_id )const;
+
       void set_expiration( fc::time_point_sec expiration_time );
       void set_reference_block( const block_id_type& reference_block );
 
@@ -122,10 +130,13 @@ namespace graphene { namespace protocol {
 
       virtual uint64_t get_packed_size()const;
 
-   protected:
+   public:
       // Calculate the digest used for signature validation
       digest_type sig_digest( const chain_id_type& chain_id )const;
+
+   protected:
       mutable transaction_id_type _tx_id_buffer;
+      mutable fc::raw::pq_format  _tx_id_format = fc::raw::pq_format::legacy;
    };
 
    /**
@@ -161,6 +172,46 @@ namespace graphene { namespace protocol {
               uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
 
       /**
+       * PQ counterpart of get_required_signatures(). Selects a subset of
+       * @p available_keys from the pq_key_auths of the required authorities,
+       * heaviest key first, until each authority threshold is met. Quantum
+       * migration uses this to know which ML-DSA keys must sign.
+       */
+      set<pq_public_key_type> get_required_signatures_pq(
+              const chain_id_type& chain_id,
+              const flat_set<pq_public_key_type>& available_keys,
+              const std::function<const authority*(account_id_type)>& get_active,
+              const std::function<const authority*(account_id_type)>& get_owner,
+              bool allow_non_immediate_owner,
+              bool ignore_custom_operation_required_authorities,
+              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
+
+      /**
+       * PQ counterpart of get_potential_signatures(): every PQ key that could
+       * authorize this transaction.
+       */
+      set<pq_public_key_type> get_potential_signatures_pq(
+              const std::function<const authority*(account_id_type)>& get_active,
+              const std::function<const authority*(account_id_type)>& get_owner,
+              bool allow_non_immediate_owner,
+              bool ignore_custom_operation_required_authorities )const;
+
+      /**
+       * Resolve this transaction's PQ signatures to the authority keys that
+       * verify them.
+       *
+       * ML-DSA has no public-key recovery, so a PQ signature only carries a
+       * key_ref (key_id of the authority key). This walks the required
+       * authorities and returns each pq_key_auths key whose key_id() matches a
+       * signature key_ref. Signatures that match no required authority key are
+       * ignored; verify_authority is what rejects them.
+       */
+      set<pq_public_key_type> get_signature_keys_pq(
+              const std::function<const authority*(account_id_type)>& get_active,
+              const std::function<const authority*(account_id_type)>& get_owner,
+              bool ignore_custom_operation_required_authorities = false )const;
+
+      /**
        * Checks whether signatures in this signed transaction are sufficient to authorize the transaction.
        *   Throws an exception when failed.
        *
@@ -182,7 +233,9 @@ namespace graphene { namespace protocol {
               const custom_authority_lookup& get_custom,
               bool allow_non_immediate_owner,
               bool ignore_custom_operation_required_auths,
-              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH )const;
+              uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH,
+              const pq_signature_store* pq_sigs = nullptr,
+              bool* pq_any_verified = nullptr )const;
 
       /**
        * This is a slower replacement for get_required_signatures()
@@ -213,17 +266,54 @@ namespace graphene { namespace protocol {
        */
       virtual const flat_set<public_key_type>& get_signature_keys( const chain_id_type& chain_id )const;
 
+      /** @brief Check if all signatures are legacy secp256k1 compact signatures (tag 0).
+       *  @return true if all signatures are legacy, false if any signature is PQ (tag >= 1).
+       *  @note Used for fork-gated sunset guard: after HARDFORK_BTS_PQ_1_TIME,
+       *  transactions with only legacy signatures should be rejected.
+       */
+      bool has_only_legacy_signatures() const;
+
       /** Signatures */
       vector<signature_type> signatures;
 
+      /** Post-quantum signature envelopes (0 bytes in legacy format). */
+      fc::raw::pq_gated< std::vector< pq_signature_type > > pq_signatures;
+
+      /**
+       * GOV-21: pre-verification token for a PQ signature. Binds chain_id,
+       * key_ref and exact signature bytes, so a cached result can never
+       * authorize a different chain or a mutated signature.
+       */
+      static fc::sha256 pq_preverify_token( const chain_id_type& chain_id,
+                                            const fc::sha256& key_ref,
+                                            const std::vector<char>& sig );
+
+      /** Record that @p sig was cryptographically verified for @p chain_id. */
+      void mark_pq_preverified( const pq_signature_type& sig,
+                                const chain_id_type& chain_id )const;
+
+      /** True when @p sig has a cached verified token for @p chain_id. */
+      bool is_pq_preverified( const pq_signature_type& sig,
+                              const chain_id_type& chain_id )const;
+
+      /** Discard cached pre-verification tokens. */
+      void clear_pq_preverified()const;
+
+      /** Cached pre-verification tokens, used by pq_signature_store. */
+      const std::set<fc::sha256>& pq_preverified_tokens()const {
+         return _pq_preverified;
+      }
+
       /** Removes all operations and signatures */
-      void clear() { operations.clear(); signatures.clear(); }
+      void clear() { operations.clear(); signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); _pq_preverified.clear(); }
 
       /** Removes all signatures */
-      void clear_signatures() { signatures.clear(); }
+      void clear_signatures() { signatures.clear(); pq_signatures = fc::raw::pq_gated< std::vector< pq_signature_type > >(); _pq_preverified.clear(); }
    protected:
       /** Public keys extracted from signatures */
       mutable flat_set<public_key_type> _signees;
+      /** GOV-21: cached PQ verification tokens (never serialized). */
+      mutable std::set<fc::sha256> _pq_preverified;
    };
 
    /** This represents a signed transaction that will never have its operations,
@@ -265,7 +355,8 @@ namespace graphene { namespace protocol {
     * @param active_approvals accounts that approved the operations with their active authories
     * @param owner_approvals accounts that approved the operations with their owner authories
     */
-   void verify_authority( const vector<operation>& ops, const flat_set<public_key_type>& sigs,
+   void verify_authority( const chain_id_type& chain_id,
+                          const vector<operation>& ops, const flat_set<public_key_type>& sigs,
                           const std::function<const authority*(account_id_type)>& get_active,
                           const std::function<const authority*(account_id_type)>& get_owner,
                           const custom_authority_lookup& get_custom,
@@ -274,7 +365,12 @@ namespace graphene { namespace protocol {
                           uint32_t max_recursion = GRAPHENE_MAX_SIG_CHECK_DEPTH,
                           bool allow_committee = false,
                           const flat_set<account_id_type>& active_approvals = flat_set<account_id_type>(),
-                          const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>() );
+                          const flat_set<account_id_type>& owner_approvals = flat_set<account_id_type>(),
+                          const pq_signature_store* pq_sigs = nullptr,
+                          const fc::sha256& pq_leg_digest = fc::sha256(),
+                          const fc::sha256& full_tx_digest = fc::sha256(),
+                           bool pq_sunset_reached = false,
+                           bool* pq_any_verified = nullptr );
 
    /**
     *  @brief captures the result of evaluating the operations contained in the transaction
@@ -306,7 +402,7 @@ namespace graphene { namespace protocol {
 
 FC_REFLECT( graphene::protocol::transaction, (ref_block_num)(ref_block_prefix)(expiration)(operations)(extensions) )
 // Note: not reflecting _signees field for backward compatibility; in addition, it should not be in p2p messages
-FC_REFLECT_DERIVED( graphene::protocol::signed_transaction, (graphene::protocol::transaction), (signatures) )
+FC_REFLECT_DERIVED( graphene::protocol::signed_transaction, (graphene::protocol::transaction), (signatures)(pq_signatures) )
 FC_REFLECT_DERIVED( graphene::protocol::precomputable_transaction, (graphene::protocol::signed_transaction), )
 FC_REFLECT_DERIVED( graphene::protocol::processed_transaction, (graphene::protocol::precomputable_transaction), (operation_results) )
 

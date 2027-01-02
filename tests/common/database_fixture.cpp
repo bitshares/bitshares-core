@@ -41,8 +41,11 @@
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/worker_object.hpp>
 #include <graphene/chain/htlc_object.hpp>
+#include <graphene/chain/key_balance_object.hpp>
 #include <graphene/chain/proposal_object.hpp>
 #include <graphene/chain/hardfork_visitor.hpp>
+#include <graphene/protocol/confidential.hpp>
+#include <graphene/protocol/stealth.hpp>
 
 #include <fc/crypto/digest.hpp>
 
@@ -680,6 +683,12 @@ void database_fixture_base::verify_asset_supplies( const database& db )
       total_balances[itr->transfer.asset_id] += itr->transfer.amount;
    }
 
+   // key_balance_object (BTS-KA-1 WP-K3)
+   for( const key_balance_object& kbo : db.get_index_type<key_balance_index>().indices() )
+   {
+      total_balances[kbo.balance.asset_id] += kbo.balance.amount;
+   }
+
    for( const asset_object& asset_obj : db.get_index_type<asset_index>().indices() )
    {
       BOOST_CHECK_EQUAL( total_balances[asset_obj.get_id()].value,
@@ -1099,6 +1108,27 @@ const committee_member_object& database_fixture_base::create_committee_member( c
    trx.operations.clear();
    return db.get<committee_member_object>(ptx.operation_results[0].get<object_id_type>());
 }
+
+const committee_member_object& database_fixture_base::create_and_seat_committee_member( const account_object& owner )
+{ try {
+   const auto& cm = create_committee_member( owner );
+   
+   // Vote for this committee member to get it seated
+   account_update_operation op;
+   op.account = owner.id;
+   op.new_options = owner.options;
+   if( !op.new_options ) op.new_options = graphene::protocol::account_options();
+   op.new_options->votes.insert( cm.vote_id );
+   op.new_options->num_committee = 1;
+   op.fee = db.current_fee_schedule().calculate_fee( op );
+   trx.operations.clear();
+   trx.operations.push_back( op );
+   trx.validate();
+   PUSH_TX( db, trx, ~0 );
+   trx.operations.clear();
+   
+   return cm;
+} FC_CAPTURE_AND_RETHROW() }
 
 const witness_object& database_fixture_base::create_witness(account_id_type owner,
                                                         const fc::ecc::private_key& signing_private_key,
@@ -2354,6 +2384,54 @@ void database_fixture_base::set_htlc_committee_parameters()
    generate_blocks( db.get_dynamic_global_properties().next_maintenance_time );
    generate_block();   // get the maintenance skip slots out of the way
 
+}
+
+void database_fixture_base::activate_stealth()
+{
+   // Advance chain time past HARDFORK_STEALTH_TIME (2030-01-01)
+   generate_blocks( HARDFORK_STEALTH_TIME );
+
+   // Register PQ signing keys for ALL witnesses before enabling
+   // PQ serialization, else block production will fail (GOV-9).
+   const auto& witness_idx = db.get_index_type<witness_index>().indices().get<by_id>();
+   for( const auto& w : witness_idx )
+   {
+      auto pq_sk = fc::mldsa87_private_key::generate();
+      fc::mldsa87_public_key pq_pk = pq_sk.public_key();
+      pq_public_key_type pq_key( 0, std::vector<char>( pq_pk.data() ) );
+      db.modify( w, [&]( witness_object& wo ) { wo.pq_signing_key = pq_key; } );
+   }
+
+   // Enable PQ serialization (prerequisite for stealth)
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.pq_serialization_active = true;
+   });
+
+   // Set fee entries for the five active stealth ops (112-116) so activation
+   // is priceable. The committee evaluator requires all five before promoting.
+   // Note: pq_governance_fixture removes stealth fee entries at genesis
+   // (test timestamp 2020 < HARDFORK_ORACLE_TIME 2030); we re-insert them here.
+   db.modify( db.get_global_properties(), []( global_property_object& p ) {
+      auto& params = p.parameters.get_mutable_fees();
+      if( !params.template exists<stealth_transfer_operation>() )
+         params.parameters.insert( stealth_transfer_operation::fee_params_t{} );
+      if( !params.template exists<freeze_blind_operation>() )
+         params.parameters.insert( freeze_blind_operation::fee_params_t{} );
+      if( !params.template exists<turnstile_reproof_operation>() )
+         params.parameters.insert( turnstile_reproof_operation::fee_params_t{} );
+      if( !params.template exists<parity_review_operation>() )
+         params.parameters.insert( parity_review_operation::fee_params_t{} );
+      if( !params.template exists<stealth_explicit_spend_operation>() )
+         params.parameters.insert( stealth_explicit_spend_operation::fee_params_t{} );
+   } );
+
+   // Enable stealth_active latch (one-way, prerequisite: pq_serialization_active)
+   db.modify( db.get_global_properties(), [&]( global_property_object& p ) {
+      p.parameters.extensions.value.stealth_active = true;
+   });
+
+   // Note: Do NOT generate a block here to avoid supply check issues.
+   // Tests that need a block after activation should call generate_block() themselves.
 }
 
 namespace test {

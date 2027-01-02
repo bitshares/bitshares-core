@@ -25,6 +25,7 @@
 
 #include <graphene/protocol/types.hpp>
 #include <graphene/protocol/transaction.hpp>
+#include <graphene/protocol/operations.hpp>
 #include <graphene/db/generic_index.hpp>
 
 #include <boost/multi_index/composite_key.hpp>
@@ -42,7 +43,9 @@ class proposal_object : public abstract_object<proposal_object, protocol_ids, pr
    public:
       time_point_sec                expiration_time;
       optional<time_point_sec>      review_period_time;
-      transaction                   proposed_transaction;
+      signed_transaction            proposed_transaction;
+      // PQ signatures for the proposed transaction (BTS-PQ-1 / AR9-005)
+      fc::raw::pq_gated< std::vector< pq_signature_type > > pq_signatures;
       flat_set<account_id_type>     required_active_approvals;
       flat_set<account_id_type>     available_active_approvals;
       flat_set<account_id_type>     required_owner_approvals;

@@ -40,6 +40,10 @@ namespace detail {
                                                        const asset_publish_feed_operation::ext& extensions );
    void check_bitasset_options_hf_bsip77(const fc::time_point_sec& block_time, const bitasset_options& options);
 
+   void check_bitasset_options_hf_oracle(const fc::time_point_sec& block_time, const bitasset_options& options);
+
+   void check_asset_options_hf_oracle(const fc::time_point_sec& block_time, const asset_options& options);
+
    void check_bitasset_options_hf_bsip74(const fc::time_point_sec& block_time,
                                          const bitasset_options& options); // HF_REMOVABLE
 
@@ -87,12 +91,14 @@ struct proposal_operation_hardfork_visitor
       detail::check_asset_options_hf_1774(block_time, v.common_options);
       detail::check_asset_options_hf_bsip_48_75(block_time, v.common_options);
       detail::check_asset_options_hf_bsip81(block_time, v.common_options);
+      detail::check_asset_options_hf_oracle(block_time, v.common_options);
       detail::check_asset_options_hf_core2281( next_maintenance_time, v.common_options ); // HF_REMOVABLE
       detail::check_asset_options_hf_core2467( next_maintenance_time, v.common_options ); // HF_REMOVABLE
       if( v.bitasset_opts.valid() ) {
          detail::check_bitasset_options_hf_bsip_48_75( block_time, *v.bitasset_opts );
          detail::check_bitasset_options_hf_bsip74( block_time, *v.bitasset_opts ); // HF_REMOVABLE
          detail::check_bitasset_options_hf_bsip77( block_time, *v.bitasset_opts ); // HF_REMOVABLE
+         detail::check_bitasset_options_hf_oracle( block_time, *v.bitasset_opts );
          detail::check_bitasset_options_hf_bsip87( block_time, *v.bitasset_opts ); // HF_REMOVABLE
          detail::check_bitasset_opts_hf_core2467( next_maintenance_time, *v.bitasset_opts ); // HF_REMOVABLE
       }
@@ -113,6 +119,7 @@ struct proposal_operation_hardfork_visitor
       detail::check_asset_options_hf_1774(block_time, v.new_options);
       detail::check_asset_options_hf_bsip_48_75(block_time, v.new_options);
       detail::check_asset_options_hf_bsip81(block_time, v.new_options);
+      detail::check_asset_options_hf_oracle(block_time, v.new_options);
       detail::check_asset_options_hf_core2281( next_maintenance_time, v.new_options ); // HF_REMOVABLE
       detail::check_asset_options_hf_core2467( next_maintenance_time, v.new_options ); // HF_REMOVABLE
 
@@ -136,6 +143,12 @@ struct proposal_operation_hardfork_visitor
       detail::check_bitasset_options_hf_bsip74( block_time, v.new_options ); // HF_REMOVABLE
       detail::check_bitasset_options_hf_bsip77( block_time, v.new_options ); // HF_REMOVABLE
       detail::check_bitasset_options_hf_bsip87( block_time, v.new_options ); // HF_REMOVABLE
+      // The consensus expiry height rides inside price_oracle_binding (struct-level),
+      // so this absent-check inherits it with no new overload: a proposal smuggling a
+      // binding (expiry or not) past the fork is refused here, and a proposal-wrapped
+      // extend past the fork runs the same asset_update_bitasset do_evaluate that
+      // refuses it directly. No visitor change needed: no new operation type exists.
+      detail::check_bitasset_options_hf_oracle( block_time, v.new_options );
       detail::check_bitasset_opts_hf_core2467( next_maintenance_time, v.new_options ); // HF_REMOVABLE
    }
 
@@ -322,6 +335,21 @@ struct proposal_operation_hardfork_visitor
    void operator()(const graphene::chain::credit_deal_update_operation&) const {
       FC_ASSERT( HARDFORK_CORE_2595_PASSED(block_time), "Not allowed until the core-2595 hardfork" );
    }
+   void operator()(const graphene::chain::stealth_transfer_operation&) const {
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
+   }
+   void operator()(const graphene::chain::freeze_blind_operation&) const {
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
+   }
+   void operator()(const graphene::chain::turnstile_reproof_operation&) const {
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
+   }
+   void operator()(const graphene::chain::parity_review_operation&) const {
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
+   }
+   void operator()(const graphene::chain::stealth_explicit_spend_operation&) const {
+      FC_ASSERT( db.is_stealth_active(), "Not allowed until the stealth hardfork" );
+   }
 
    // loop and self visit in proposals
    void operator()(const graphene::chain::proposal_create_operation &v) const {
@@ -338,6 +366,24 @@ struct proposal_operation_hardfork_visitor
             already_contains_proposal_update = true;
          }
       }
+   }
+
+   // BTS-PQ-1: PQ operations are gated behind the hardfork. Tags 78-80 are
+   // unknown to pre-fork nodes, so a proposal that carried them early would
+   // produce an undecodable block. R2-CB-01.
+   void operator()(const graphene::chain::account_migrate_pq_operation &) const {
+      FC_ASSERT( db.is_pq_serialization_active(),
+         "account_migrate_pq operation is not enabled before the BTS-PQ-1 hardfork" );
+   }
+
+   void operator()(const graphene::chain::unblind_to_pq_account_operation &) const {
+      FC_ASSERT( db.is_pq_serialization_active(),
+         "unblind_to_pq_account operation is not enabled before the BTS-PQ-1 hardfork" );
+   }
+
+   void operator()(const graphene::chain::recovery_commitment_operation &) const {
+      FC_ASSERT( db.is_pq_serialization_active(),
+         "recovery_commitment operation is not enabled before the BTS-PQ-1 hardfork" );
    }
 };
 
@@ -449,6 +495,13 @@ object_id_type proposal_create_evaluator::do_apply( const proposal_create_operat
    const proposal_object& proposal = d.create<proposal_object>( [&o, this, chain_time](proposal_object& proposal) {
       _proposed_trx.expiration = o.expiration_time;
       proposal.proposed_transaction = _proposed_trx;
+      // Copy PQ signatures from the operation to the proposed transaction
+      // (BTS-PQ-1 / AR9-005). Without this, PQ signatures submitted with a
+      // proposal are silently dropped and PQ-keyed authorities brick proposal execution.
+      if( !o.pq_signatures.value.empty() )
+      {
+          proposal.proposed_transaction.pq_signatures.value = o.pq_signatures.value;
+      }
       proposal.expiration_time = o.expiration_time;
       proposal.proposer = o.fee_paying_account;
       if( o.review_period_seconds )

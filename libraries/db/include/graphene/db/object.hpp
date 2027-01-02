@@ -24,6 +24,8 @@
 #pragma once
 #include <boost/multiprecision/integer.hpp>
 #include <graphene/protocol/object_id.hpp>
+#include <fc/crypto/sha256.hpp>
+#include <fc/io/pq_format.hpp>
 #include <fc/io/raw.hpp>
 #include <fc/crypto/city.hpp>
 
@@ -74,6 +76,16 @@ namespace graphene { namespace db {
          virtual void                    move_from( object& obj ) = 0;
          virtual fc::variant             to_variant()const  = 0;
          virtual std::vector<char>       pack()const = 0;
+         /**
+          *  Canonical state-hash packing (BSIP-145, BTS-PQ-1-A3 §4.6).
+          *
+          *  Writes the full contents of the object into the given SHA-256
+          *  encoder, explicitly under pq_format::current. This is the
+          *  object-level half of database::compute_state_hash(): hashing the
+          *  FC_REFLECT(graphene::db::object) view alone commits only object ids,
+          *  so two different states with the same ids would hash identically.
+          */
+         virtual void                    pack_state( fc::sha256::encoder& enc )const = 0;
          /// @}
    };
 
@@ -101,6 +113,21 @@ namespace graphene { namespace db {
          fc::variant to_variant()const override
          { return fc::variant( static_cast<const DerivedClass&>(*this), MAX_NESTING ); }
          std::vector<char> pack()const override { return fc::raw::pack( static_cast<const DerivedClass&>(*this) ); }
+
+         /**
+          *  Implements the I2 state packing once for every object family:
+          *  abstract_object<Derived> and annotated_object<Derived> both reach
+          *  this CRTP base, which knows the concrete type to reflect.
+          *
+          *  The pq_format::current scope makes the commitment independent of
+          *  the ambient wire format: a legacy-format node must hash the same
+          *  state as a current-format node, otherwise anchors diverge.
+          */
+         void pack_state( fc::sha256::encoder& enc )const override
+         {
+            fc::raw::scoped_pq_format fmt( fc::raw::pq_format::current );
+            fc::raw::pack( enc, static_cast<const DerivedClass&>(*this) );
+         }
    };
 
    template<typename DerivedClass, uint8_t SpaceID, uint8_t TypeID>

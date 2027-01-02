@@ -23,6 +23,7 @@
  */
 #include "wallet_api_impl.hpp"
 #include <graphene/wallet/wallet.hpp>
+#include <fc/crypto/bech32m.hpp>
 
 /***
  * Methods to handle transfers / exchange orders
@@ -72,7 +73,7 @@ namespace graphene { namespace wallet { namespace detail {
             xfer_op.memo->from = from_account.options.memo_key;
             xfer_op.memo->to = to_account.options.memo_key;
             xfer_op.memo->set_message(get_private_key(from_account.options.memo_key),
-                                      to_account.options.memo_key, memo);
+                                      static_cast<fc::ecc::public_key>(to_account.options.memo_key), memo);
          }
 
       signed_transaction tx;
@@ -82,6 +83,45 @@ namespace graphene { namespace wallet { namespace detail {
 
       return sign_transaction(tx, broadcast);
    } FC_CAPTURE_AND_RETHROW( (from)(to)(amount)(asset_symbol)(memo)(broadcast) ) }
+
+   signed_transaction wallet_api_impl::transfer_to_key(string from, string bts1addr,
+                                  string amount, string asset_symbol, string memo, bool broadcast)
+   { try {
+      FC_ASSERT( !self.is_locked() );
+      fc::optional<asset_object> asset_obj = get_asset(asset_symbol);
+      FC_ASSERT(asset_obj, "Could not find asset matching ${asset}", ("asset", asset_symbol));
+
+      account_object from_account = get_account(from);
+      account_id_type from_id = from_account.get_id();
+
+      // Parse the bts1 address as bech32m "bts1..." (BSIP-156).
+      pq_key_hash_type to_key_hash;
+      auto decoded = fc::from_bts_address( bts1addr );
+      FC_ASSERT( decoded, "bts1 address must be a valid bech32m \"bts1...\" address (BSIP-156)" );
+      FC_ASSERT( decoded->size() == 20, "invalid bech32m address payload size" );
+      std::copy( decoded->begin(), decoded->end(), to_key_hash.data.begin() );
+
+      key_transfer_operation op;
+      op.from = from_id;
+      op.to_key_hash = to_key_hash;
+      op.amount = asset_obj->amount_from_string( amount );
+
+      // Memo, if present, must have zeroed classical from/to keys (PQ-only path).
+      // The payload travels in pq_ciphertext, not classical ECIES fields.
+      if( memo.size() )
+      {
+         op.memo = memo_data();
+         op.memo->from = public_key_type();
+         op.memo->to = public_key_type();
+      }
+
+      signed_transaction tx;
+      tx.operations.push_back( op );
+      set_operation_fees( tx, _remote_db->get_global_properties().parameters.get_current_fees());
+      tx.validate();
+
+      return sign_transaction(tx, broadcast);
+   } FC_CAPTURE_AND_RETHROW( (from)(bts1addr)(amount)(asset_symbol)(memo)(broadcast) ) }
 
    signed_transaction wallet_api_impl::htlc_create( const string& source, const string& destination,
          const string& amount, const string& asset_symbol, const string& hash_algorithm,
@@ -109,7 +149,7 @@ namespace graphene { namespace wallet { namespace detail {
             data.from = from_acct.options.memo_key;
             data.to = to_acct.options.memo_key;
             data.set_message( 
-                  get_private_key(from_acct.options.memo_key), to_acct.options.memo_key, memo);
+                  get_private_key(from_acct.options.memo_key), static_cast<fc::ecc::public_key>(to_acct.options.memo_key), memo);
             create_op.extensions.value.memo = data;
          }
 

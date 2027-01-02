@@ -218,6 +218,7 @@ namespace graphene { namespace wallet { namespace detail {
       return sign_transaction( tx, broadcast );
    } FC_CAPTURE_AND_RETHROW( (publishing_account)(symbol)(feed)(broadcast) ) }
 
+
    signed_transaction wallet_api_impl::fund_asset_fee_pool(string from, string symbol, string amount,
          bool broadcast /* = false */)
    { try {
@@ -340,7 +341,7 @@ namespace graphene { namespace wallet { namespace detail {
          issue_op.memo->from = issuer.options.memo_key;
          issue_op.memo->to = to.options.memo_key;
          issue_op.memo->set_message(get_private_key(issuer.options.memo_key),
-                                    to.options.memo_key, memo);
+                                    static_cast<fc::ecc::public_key>(to.options.memo_key), memo);
       }
 
       signed_transaction tx;

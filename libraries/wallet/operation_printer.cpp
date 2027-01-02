@@ -23,6 +23,7 @@
  */
 #include "operation_printer.hpp"
 #include <graphene/protocol/base.hpp>
+#include <graphene/protocol/htlc.hpp>
 #include "wallet_api_impl.hpp"
 #include <graphene/utilities/key_conversion.hpp>
 
@@ -48,6 +49,14 @@ public:
    result_type operator()( const fc::sha256& hash )const
    {
       return "SHA256 " + hash.str();
+   }
+   result_type operator()( const fc::sha384& hash )const
+   {
+      return "SHA384 " + hash.str();
+   }
+   result_type operator()( const fc::sha512& hash )const
+   {
+      return "SHA512 " + hash.str();
    }
    result_type operator()( const fc::hash160& hash )const
    {
@@ -91,12 +100,12 @@ string operation_printer::print_memo( const fc::optional<graphene::protocol::mem
             if( wallet._keys.count(memo->to) > 0 ) {
                auto my_key = wif_to_key(wallet._keys.at(memo->to));
                FC_ASSERT(my_key, "Unable to recover private key to decrypt memo. Wallet may be corrupted.");
-               outstr = memo->get_message(*my_key, memo->from);
+               outstr = memo->get_message(*my_key, static_cast<fc::ecc::public_key>(memo->from));
                out << " -- Memo: " << outstr;
             } else {
                auto my_key = wif_to_key(wallet._keys.at(memo->from));
                FC_ASSERT(my_key, "Unable to recover private key to decrypt memo. Wallet may be corrupted.");
-               outstr = memo->get_message(*my_key, memo->to);
+               outstr = memo->get_message(*my_key, static_cast<fc::ecc::public_key>(memo->to));
                out << " -- Memo: " << outstr;
             }
          } catch (const fc::exception& e) {
@@ -339,6 +348,66 @@ std::string operation_printer::operator()(const htlc_redeemed_operation& op) con
    return "";
 }
 
+// G3-04: op 107 printer entry (parity_review_operation). Kind 0 = 6-month
+// parity-pricing review, kind 1 = quarterly anonymity-set report; unknown
+// kinds print raw (consensus rejects them — see parity_review_evaluator).
+std::string operation_printer::operator()(const parity_review_operation& op) const
+{
+   auto voter = wallet.get_account( op.voter );
+   out << voter.name;
+   if( op.kind == graphene::protocol::GRAPHENE_STEALTH_REVIEW_SET_REPORT )
+      out << " published quarterly anonymity-set report";
+   else if( op.kind == graphene::protocol::GRAPHENE_STEALTH_REVIEW_PARITY )
+      out << " recorded 6-month parity-pricing review";
+   else
+      out << " recorded parity review (unknown kind " << (unsigned)op.kind << ")";
+   if( !op.note.empty() )
+      out << ": " << op.note;
+   print_fee(op.fee);
+   return "";
+}
+
+// G2-3 stealth entries (remote-free by design: raw ids + raw blind-hidden
+// counts/amounts, so offline wallets render them; see the header comment).
+std::string operation_printer::operator()(const stealth_transfer_operation& op) const
+{
+   out << "Stealth transfer " << op.inputs.size()
+       << " inputs -> " << op.outputs.size()
+       << " outputs of " << std::string( static_cast<object_id_type>( op.asset_id ) )
+       << " (blind amounts)"
+       << "   (Fee: " << op.fee.amount.value
+       << " " << std::string( static_cast<object_id_type>( op.fee.asset_id ) ) << ")";
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const turnstile_reproof_operation& op) const
+{
+   out << "Turnstile reproof of " << std::string( static_cast<object_id_type>( op.asset_id ) )
+       << " to V" << (unsigned)op.new_proof_version
+       << "   (Fee: " << op.fee.amount.value
+       << " " << std::string( static_cast<object_id_type>( op.fee.asset_id ) ) << ")";
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const stealth_explicit_spend_operation& op) const
+{
+   out << "Stealth explicit spend " << op.inputs.size() << " inputs";
+   if( op.outputs.empty() )
+      out << " -> transparent exit " << op.amount.amount.value
+          << " " << std::string( static_cast<object_id_type>( op.amount.asset_id ) )
+          << " to " << std::string( static_cast<object_id_type>( op.to ) );
+   else
+      out << " -> " << op.outputs.size() << " blind outputs";
+   out << " of " << std::string( static_cast<object_id_type>( op.asset_id ) )
+       << "   (Fee: " << op.fee.amount.value
+       << " " << std::string( static_cast<object_id_type>( op.fee.asset_id ) ) << ")";
+   print_result();
+   return "";
+}
+
+
 std::string operation_printer::operator()(const htlc_create_operation& op) const
 {
    static htlc_hash_to_string_visitor vtor;
@@ -358,6 +427,83 @@ std::string operation_printer::operator()(const htlc_create_operation& op) const
    if (pending_blocks > 0)
       out << " (pending " << std::to_string(pending_blocks) << " blocks)";
    print_fee(op.fee);
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::unblind_to_pq_account_operation& op) const
+{
+   auto to = wallet.get_account( op.to );
+   out << "Unblind " << format_asset( op.amount )
+       << " from blinded balance to " << to.name;
+   if( op.pq_memo_key )
+      out << " with PQ memo key " << op.pq_memo_key->to_string();
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::account_migrate_pq_operation& op) const
+{
+   auto account = wallet.get_account( op.account );
+   out << "Migrate account '" << account.name << "' to PQ authority";
+   if( op.owner )
+      out << " (new owner authority)";
+   if( op.active )
+      out << " (new active authority)";
+   if( op.new_memo_key )
+      out << " with new PQ memo key " << op.new_memo_key->to_string();
+   if( op.migrate_address_auths )
+      out << " migrating " << op.address_keys.size() << " address authorities";
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::recovery_commitment_operation& op) const
+{
+   auto account = wallet.get_account( op.account );
+   out << "Recovery commitment for account '" << account.name << "'";
+   out << " commitment: " << op.commitment.str();
+   if( op.recovery_key )
+      out << " recovery key: " << fc::to_base58( reinterpret_cast<const char*>( op.recovery_key->_key.data() ), op.recovery_key->_key.size() );
+   out << " " << op.guardian_approvals.size() << " guardian approval(s)";
+   out << " expires " << op.expiration.to_iso_string();
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::key_transfer_operation& op) const
+{
+   auto from = wallet.get_account( op.from );
+   out << "Transfer " << format_asset( op.amount )
+       << " from " << from.name
+       << " to PQ key hash " << fc::to_hex( reinterpret_cast<const char*>( op.to_key_hash.data.data() ), op.to_key_hash.data.size() );
+   if( op.memo )
+      out << " (PQ memo, classical fields zeroed)";
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::key_claim_operation& op) const
+{
+   auto to = wallet.get_account( op.deposit_to_account );
+   out << "Claim key balances into " << to.name
+       << " via PQ key " << op.balance_owner_key.to_string();
+   out << " (" << op.balances_to_claim.size() << " balance(s))";
+   print_fee( op.fee );
+   print_result();
+   return "";
+}
+
+std::string operation_printer::operator()(const graphene::protocol::key_account_create_operation& op) const
+{
+   out << "Create key account '" << op.name << "' bound to PQ key " << op.key.to_string();
+   if( op.fee_paying_account )
+      out << " fee paid by " << wallet.get_account(*op.fee_paying_account).name;
+   print_fee( op.fee );
+   print_result();
    return "";
 }
 

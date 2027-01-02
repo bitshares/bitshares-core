@@ -24,6 +24,8 @@
 #pragma once
 
 #include <graphene/protocol/asset.hpp>
+#include <graphene/protocol/pq_signature.hpp>
+#include <graphene/protocol/pq_key.hpp>
 #include <graphene/db/generic_index.hpp>
 
 namespace graphene { namespace chain {
@@ -35,6 +37,7 @@ namespace graphene { namespace chain {
          account_id_type  witness_account;
          uint64_t         last_aslot = 0;
          public_key_type  signing_key;
+         optional< pq_public_key_type > pq_signing_key;
          optional< vesting_balance_id_type > pay_vb;
          vote_id_type     vote_id { vote_id_type::witness };
          uint64_t         total_votes = 0;

@@ -23,21 +23,45 @@
  */
 
 #include <graphene/app/database_api.hpp>
+#include <graphene/app/archive_tier.hpp>
 
 #include "database_api_impl.hxx"
 
 #include <graphene/app/util.hpp>
+
+#include <memory>
+#include <graphene/chain/anchor_object.hpp>
 #include <graphene/chain/get_config.hpp>
 #include <graphene/chain/hardfork.hpp>
+#include <graphene/chain/pruning_policy.hpp>
+#include <graphene/chain/state_snapshot.hpp>
+#include <graphene/chain/stealth_evaluator.hpp>
+#include <graphene/chain/stealth_object.hpp>
 #include <graphene/protocol/pts_address.hpp>
 #include <graphene/protocol/restriction_predicate.hpp>
+#include <graphene/protocol/pq_key.hpp>
 
 #include <fc/crypto/hex.hpp>
+#include <fc/io/raw.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/rpc/api_connection.hpp>
 
 #include <boost/range/iterator_range.hpp>
 
 #include <cctype>
+
+using namespace graphene::chain;
+namespace {
+
+uint64_t load_u64_le( const char* p )
+{
+   uint64_t v = 0;
+   for( int i = 7; i >= 0; --i )
+      v = (v << 8) | uint8_t(p[i]);
+   return v;
+}
+
+} // namespace
 
 template class fc::api<graphene::app::database_api>;
 
@@ -140,9 +164,15 @@ fc::variants database_api::get_objects( const vector<object_id_type>& ids, optio
 fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, optional<bool> subscribe )const
 {
    bool to_subscribe = get_whether_to_subscribe( subscribe );
-
    fc::variants result;
    result.reserve(ids.size());
+
+   // R2-HF-08: Wrap serialization in scoped_pq_format so PQ-gated fields
+   // (authorities with pq_key_auths, signed_transaction with pq_signatures)
+   // are included when PQ serialization is active. Without this, RPC clients
+   // reading objects in legacy format would silently drop PQ fields.
+   fc::raw::scoped_pq_format fmt(
+      _db.is_pq_serialization_active() ? fc::raw::pq_format::current : fc::raw::pq_format::legacy );
 
    std::transform(ids.begin(), ids.end(), std::back_inserter(result),
                   [this,to_subscribe](object_id_type id) -> fc::variant {
@@ -151,6 +181,15 @@ fc::variants database_api_impl::get_objects( const vector<object_id_type>& ids, 
          if( to_subscribe && !id.is<operation_history_id_type>() && !id.is<account_history_id_type>() )
             this->subscribe_to_item( id );
          return obj->to_variant();
+      }
+      // P-6: if pruning is enabled and the object type is prunable, a missing
+      // object means it was pruned below the horizon — throw a distinguishable
+      // error instead of silently returning null (§4 of PUBLIC_SPEC.md).
+      if( _db.pruning_enabled() && cse::pruning_policy::may_prune(id.space(), id.type()) )
+      {
+         FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                             "object ${id} pruned below oldest trusted pin ${p}",
+                             ("id", id)("p", _db.oldest_trusted_pin()) );
       }
       return {};
    });
@@ -251,6 +290,18 @@ optional<maybe_signed_block_header> database_api_impl::get_block_header(
    auto result = _db.fetch_block_by_number(block_num);
    if(result)
       return maybe_signed_block_header( *result, with_witness_signature );
+
+   if(block_num < _db.oldest_retained_block_num())
+   {
+      if(!_db.archive_tier_url().empty())
+      {
+         auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+         auto fetch_result = client->fetch_block_by_number(block_num);
+         if(fetch_result.found)
+            return maybe_signed_block_header( fetch_result.value, with_witness_signature );
+      }
+      check_pruned(block_num);
+   }
    return {};
 }
 
@@ -279,7 +330,22 @@ optional<signed_block> database_api::get_block(uint32_t block_num)const
 
 optional<signed_block> database_api_impl::get_block(uint32_t block_num)const
 {
-   return _db.fetch_block_by_number(block_num);
+   auto result = _db.fetch_block_by_number(block_num);
+   if(result)
+      return result;
+
+   if(block_num < _db.oldest_retained_block_num())
+   {
+      if(!_db.archive_tier_url().empty())
+      {
+         auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+         auto fetch_result = client->fetch_block_by_number(block_num);
+         if(fetch_result.found)
+            return fetch_result.value;
+      }
+      check_pruned(block_num);
+   }
+   return {};
 }
 
 processed_transaction database_api::get_transaction( uint32_t block_num, uint32_t trx_in_block )const
@@ -299,9 +365,34 @@ optional<signed_transaction> database_api::get_recent_transaction_by_id( const t
 processed_transaction database_api_impl::get_transaction(uint32_t block_num, uint32_t trx_num)const
 {
    auto opt_block = _db.fetch_block_by_number(block_num);
+   if(!opt_block && block_num < _db.oldest_retained_block_num() && !_db.archive_tier_url().empty())
+   {
+      auto client = std::make_shared<http_archive_tier_client>(_db.archive_tier_url());
+      auto fetch_result = client->fetch_block_by_number(block_num);
+      if(fetch_result.found)
+         opt_block = fetch_result.value;
+   }
+   if(!opt_block)
+      check_pruned(block_num);
    FC_ASSERT( opt_block );
    FC_ASSERT( opt_block->transactions.size() > trx_num );
    return opt_block->transactions[trx_num];
+}
+
+void database_api_impl::check_pruned( uint32_t block_num ) const
+{
+   if( block_num < _db.oldest_retained_block_num() )
+   {
+      if( !_db.archive_tier_url().empty() )
+      {
+         FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                             "block ${n} pruned below oldest trusted pin ${p}; try archive tier at ${url}",
+                             ("n", block_num)("p", _db.oldest_trusted_pin())("url", _db.archive_tier_url()) );
+      }
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "block ${n} pruned below oldest trusted pin ${p}",
+                          ("n", block_num)("p", _db.oldest_trusted_pin()) );
+   }
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -345,9 +436,23 @@ chain_id_type database_api::get_chain_id()const
    return my->get_chain_id();
 }
 
+fc::variant_object database_api::get_node_health()const
+{
+   return my->get_node_health();
+}
+
 chain_id_type database_api_impl::get_chain_id()const
 {
    return _db.get_chain_id();
+}
+
+fc::variant_object database_api_impl::get_node_health()const
+{
+   fc::mutable_variant_object result;
+   result["dual_verification_required"] = fc::dual_verification_required();
+   result["dual_verification_available"] = fc::dual_verification_available();
+   result["verifier_disagreement_count"] = (uint64_t)fc::pq_verifier_disagreement_count;
+   return result;
 }
 
 dynamic_global_property_object database_api::get_dynamic_global_properties()const
@@ -411,25 +516,32 @@ vector<flat_set<account_id_type>> database_api_impl::get_key_references( vector<
 
    for( auto& key : keys )
    {
-      address a1( pts_address(key, false) ); // version = 56 (default)
-      address a2( pts_address(key, true) ); // version = 56 (default)
-      address a3( pts_address(key, false, 0)  );
-      address a4( pts_address(key, true, 0)  );
-      address a5( key );
-
+      // BTS-PQ-1 / WP-C6: Only secp256k1 keys (variant tag 0) can be converted
+      // to PTS addresses for account lookups. PQ key variants (ML-DSA-87,
+      // SLH-DSA, SHA-256 commitment) are skipped — they cannot be mapped to
+      // legacy address-based account references.
       flat_set<account_id_type> result;
 
-      for( auto& a : {a1,a2,a3,a4,a5} )
+      if( key.which() == 0 )
       {
-          auto itr = refs.account_to_address_memberships.find(a);
-          if( itr != refs.account_to_address_memberships.end() )
-          {
-             result.reserve( result.size() + itr->second.size() );
-             for( auto item : itr->second )
+         address a1( pts_address(static_cast<fc::ecc::public_key>(key), false) ); // version = 56 (default)
+         address a2( pts_address(static_cast<fc::ecc::public_key>(key), true) ); // version = 56 (default)
+         address a3( pts_address(static_cast<fc::ecc::public_key>(key), false, 0)  );
+         address a4( pts_address(static_cast<fc::ecc::public_key>(key), true, 0)  );
+         address a5( key );
+
+         for( auto& a : {a1,a2,a3,a4,a5} )
+         {
+             auto itr = refs.account_to_address_memberships.find(a);
+             if( itr != refs.account_to_address_memberships.end() )
              {
-                result.insert(item);
+                result.reserve( result.size() + itr->second.size() );
+                for( auto item : itr->second )
+                {
+                   result.insert(item);
+                }
              }
-          }
+         }
       }
 
       auto itr = refs.account_to_key_memberships.find(key);
@@ -439,6 +551,57 @@ vector<flat_set<account_id_type>> database_api_impl::get_key_references( vector<
          for( auto item : itr->second ) result.insert(item);
       }
       final_result.emplace_back( std::move(result) );
+   }
+
+   return final_result;
+}
+
+vector<flat_set<account_id_type>> database_api::get_key_references_pq( vector<protocol::pq_public_key_type> keys )const
+{
+   return my->get_key_references_pq( keys );
+}
+
+/**
+ *  @return all accounts that refer to the key in their owner or active authorities
+ *          (PQ keys) or as memo key.
+ */
+vector<flat_set<account_id_type>> database_api_impl::get_key_references_pq( vector<protocol::pq_public_key_type> keys )const
+{
+   // api_helper_indexes plugin is required for accessing the secondary index
+   FC_ASSERT( _app_options && _app_options->has_api_helper_indexes_plugin,
+              "api_helper_indexes plugin is not enabled on this server." );
+
+   const auto configured_limit = _app_options->api_limit_get_key_references;
+   FC_ASSERT( keys.size() <= configured_limit,
+              "Number of querying keys can not be greater than ${configured_limit}",
+              ("configured_limit", configured_limit) );
+
+   const auto& idx = _db.get_index_type<account_index>();
+   const auto& aidx = dynamic_cast<const base_primary_index&>(idx);
+   const auto& refs = aidx.get_secondary_index<graphene::chain::account_member_index>();
+
+   vector< flat_set<account_id_type> > final_result;
+   final_result.reserve(keys.size());
+
+   for( auto& key : keys )
+   {
+      // PQ keys are indexed by their SHA-256 hash in account_to_pq_key_hash_memberships
+      flat_set<account_id_type> result;
+
+      // Compute SHA-256 hash of the PQ public key using pq_key_id() = SHA-256(tag || data)
+      // per Spec F.1, consistent with account_object indexing.
+      fc::sha256 key_hash = key.key_id();
+      std::string key_hash_str = key_hash.str();
+
+      auto itr = refs.account_to_pq_key_hash_memberships.find( key_hash_str );
+      if( itr != refs.account_to_pq_key_hash_memberships.end() )
+      {
+         result.reserve( result.size() + itr->second.size() );
+         for( auto item : itr->second )
+            result.insert( item );
+      }
+
+      final_result.emplace_back( std::move( result ) );
    }
 
    return final_result;
@@ -476,6 +639,72 @@ bool database_api_impl::is_public_key_registered(string public_key) const
     bool is_known = itr != refs.account_to_key_memberships.end();
 
     return is_known;
+}
+
+vector<key_balance_object> database_api_impl::get_key_balances( const protocol::pq_key_hash_type& key_hash )const
+{
+   const auto& kbo_idx = _db.get_index_type<key_balance_index>();
+   const auto& by_owner = kbo_idx.indices().get<graphene::chain::by_owner>();
+
+   vector<key_balance_object> result;
+   auto itr = by_owner.lower_bound( boost::make_tuple( key_hash, asset_id_type() ) );
+   while( itr != by_owner.end() && itr->owner_hash == key_hash )
+   {
+      result.push_back( *itr );
+      ++itr;
+   }
+   return result;
+}
+
+optional<account_id_type> database_api_impl::get_key_account( const protocol::pq_public_key_type& key )const
+{
+   // Look up which account has this PQ key in its owner or active authority,
+   // using the account_member_index keyed by pq_public_key_type::key_id()
+   FC_ASSERT( _app_options && _app_options->has_api_helper_indexes_plugin,
+              "api_helper_indexes plugin is not enabled on this server." );
+
+   const auto& idx = _db.get_index_type<account_index>();
+   const auto& aidx = dynamic_cast<const base_primary_index&>(idx);
+   const auto& refs = aidx.get_secondary_index<graphene::chain::account_member_index>();
+
+   fc::sha256 key_hash = key.key_id();
+   auto itr = refs.account_to_pq_key_hash_memberships.find( key_hash.str() );
+   if( itr != refs.account_to_pq_key_hash_memberships.end() && !itr->second.empty() )
+      return *itr->second.begin();
+   return optional<account_id_type>();
+}
+
+vector<account_id_type> database_api_impl::list_key_accounts()const
+{
+   FC_ASSERT( _app_options && _app_options->has_api_helper_indexes_plugin,
+              "api_helper_indexes plugin is not enabled on this server." );
+
+   const auto& idx = _db.get_index_type<account_index>();
+   const auto& aidx = dynamic_cast<const base_primary_index&>(idx);
+   const auto& refs = aidx.get_secondary_index<graphene::chain::account_member_index>();
+
+   set<account_id_type> result;
+   for( const auto& entry : refs.account_to_pq_key_hash_memberships )
+   {
+      for( const auto& acct_id : entry.second )
+         result.insert( acct_id );
+   }
+   return vector<account_id_type>( result.begin(), result.end() );
+}
+
+vector<key_balance_object> database_api::get_key_balances( const protocol::pq_key_hash_type& key_hash )const
+{
+   return my->get_key_balances( key_hash );
+}
+
+optional<account_id_type> database_api::get_key_account( const protocol::pq_public_key_type& key )const
+{
+   return my->get_key_account( key );
+}
+
+vector<account_id_type> database_api::list_key_accounts()const
+{
+   return my->list_key_accounts();
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -529,6 +758,14 @@ std::map<std::string, full_account, std::less<>> database_api_impl::get_full_acc
               ("configured_limit", configured_limit) );
 
    bool to_subscribe = get_whether_to_subscribe( subscribe );
+
+   // GOV-13: pack account objects under the current wire format when PQ
+   // serialization is active, so pq_key_auths and other PQ-gated fields are
+   // not dropped when the full_account is serialized for RPC responses.
+   fc::raw::scoped_pq_format fmt(
+      _db.is_pq_serialization_active()
+         ? fc::raw::pq_format::current
+         : fc::raw::pq_format::legacy );
 
    std::map<std::string, full_account, std::less<>> results;
 
@@ -1546,6 +1783,17 @@ vector<market_trade> database_api_impl::get_trade_history( const string& base,
               "limit can not be greater than ${configured_limit}",
               ("configured_limit", configured_limit) );
 
+   // P-6: refuse to serve market history below the pruning horizon
+   if( _db.pruning_enabled() )
+   {
+      uint32_t horizon = _db.oldest_retained_block_num();
+      if( auto blk = _db.fetch_block_by_number( horizon ) )
+         if( stop < blk->timestamp )
+            FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                "market history below oldest trusted pin ${p} (requested time ${t}, horizon time ${ht})",
+                                ("p", horizon)("t", stop)("ht", blk->timestamp) );
+   }
+
    auto assets = lookup_asset_symbols( {base, quote} );
    FC_ASSERT( assets[0], "Invalid base asset symbol: ${s}", ("s",base) );
    FC_ASSERT( assets[1], "Invalid quote asset symbol: ${s}", ("s",quote) );
@@ -1648,6 +1896,17 @@ vector<market_trade> database_api_impl::get_trade_history_by_sequence(
    FC_ASSERT( limit <= configured_limit,
               "limit can not be greater than ${configured_limit}",
               ("configured_limit", configured_limit) );
+
+   // P-6: refuse to serve market history below the pruning horizon
+   if( _db.pruning_enabled() )
+   {
+      uint32_t horizon = _db.oldest_retained_block_num();
+      if( auto blk = _db.fetch_block_by_number( horizon ) )
+         if( stop < blk->timestamp )
+            FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                                "market history below oldest trusted pin ${p} (requested time ${t}, horizon time ${ht})",
+                                ("p", horizon)("t", stop)("ht", blk->timestamp) );
+   }
 
    FC_ASSERT( start >= 0 );
    int64_t start_seq = -start;
@@ -2074,6 +2333,89 @@ vector<credit_offer_object> database_api::get_credit_offers_by_owner(
                                 credit_offer_id_type
                                >( &application_options::api_limit_get_credit_offers,
                                   idx, limit, start_id, owner );
+}
+
+//////////////////////////////////////////////////////////////////////
+//                                                                  //
+// Oracles                                                          //
+//                                                                  //
+//////////////////////////////////////////////////////////////////////
+
+vector<optional<oracle_object>> database_api::get_oracles(
+            const vector<oracle_id_type>& oracle_ids )const
+{
+   const auto& idx = my->_db.get_index_type<oracle_index>().indices().get<by_id>();
+   vector<optional<oracle_object>> result;
+   result.reserve( oracle_ids.size() );
+   // An unknown id yields an empty slot rather than an error: callers batch ids, and one bad
+   // one should not discard the whole answer.
+   std::transform( oracle_ids.begin(), oracle_ids.end(), std::back_inserter(result),
+                   [&idx]( oracle_id_type id ) -> optional<oracle_object> {
+      auto itr = idx.find( object_id_type( id ) );
+      if( itr == idx.end() )
+         return {};
+      return *itr;
+   } );
+   return result;
+}
+
+optional<oracle_object> database_api::get_oracle_by_name( const string& name )const
+{
+   const auto& idx = my->_db.get_index_type<oracle_index>().indices().get<by_oracle_name>();
+   auto itr = idx.find( name );
+   if( itr == idx.end() )
+      return {};
+   return *itr;
+}
+
+vector<oracle_object> database_api::list_oracles(
+            const optional<uint32_t>& limit,
+            const optional<oracle_id_type>& start_id )const
+{
+   const auto& idx = my->_db.get_index_type<oracle_index>().indices().get<by_id>();
+   return my->get_objects_by_x< oracle_object,
+                                oracle_id_type
+                               >( &application_options::api_limit_get_oracles,
+                                  idx, limit, start_id );
+}
+
+vector<oracle_object> database_api::get_oracles_by_owner(
+            const std::string& account_name_or_id,
+            const optional<uint32_t>& limit,
+            const optional<oracle_id_type>& start_id )const
+{
+   account_id_type owner = my->get_account_from_string(account_name_or_id)->get_id();
+   const auto& idx = my->_db.get_index_type<oracle_index>().indices().get<by_owner>();
+   return my->get_objects_by_x< oracle_object,
+                                oracle_id_type
+                               >( &application_options::api_limit_get_oracles,
+                                  idx, limit, start_id, owner );
+}
+
+vector<optional<reference_asset_object>> database_api::get_reference_assets(
+            const vector<reference_asset_id_type>& reference_ids )const
+{
+   const auto& idx = my->_db.get_index_type<reference_asset_index>().indices().get<by_id>();
+   vector<optional<reference_asset_object>> result;
+   result.reserve( reference_ids.size() );
+   std::transform( reference_ids.begin(), reference_ids.end(), std::back_inserter(result),
+                   [&idx]( reference_asset_id_type id ) -> optional<reference_asset_object> {
+      auto itr = idx.find( object_id_type( id ) );
+      if( itr == idx.end() )
+         return {};
+      return *itr;
+   } );
+   return result;
+}
+
+optional<reference_asset_object> database_api::get_reference_asset_by_symbol(
+            const string& symbol )const
+{
+   const auto& idx = my->_db.get_index_type<reference_asset_index>().indices().get<by_reference_symbol>();
+   auto itr = idx.find( symbol );
+   if( itr == idx.end() )
+      return {};
+   return *itr;
 }
 
 vector<credit_offer_object> database_api::get_credit_offers_by_asset(
@@ -2550,6 +2892,47 @@ set<address> database_api::get_potential_address_signatures( const signed_transa
    return my->get_potential_address_signatures( trx );
 }
 
+set<protocol::pq_public_key_type> database_api::get_required_signatures_pq(
+      const signed_transaction& trx,
+      const flat_set<protocol::pq_public_key_type>& available_pq_keys )const
+{
+   return my->get_required_signatures_pq( trx, available_pq_keys );
+}
+
+set<protocol::pq_public_key_type> database_api::get_potential_signatures_pq(
+      const signed_transaction& trx )const
+{
+   return my->get_potential_signatures_pq( trx );
+}
+
+set<protocol::pq_public_key_type> database_api_impl::get_required_signatures_pq(
+      const signed_transaction& trx,
+      const flat_set<protocol::pq_public_key_type>& available_pq_keys )const
+{
+   auto chain_time = _db.head_block_time();
+   bool allow_non_immediate_owner = ( chain_time >= HARDFORK_CORE_584_TIME );
+   bool ignore_custom_op_reqd_auths = MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( chain_time );
+   return trx.get_required_signatures_pq( _db.get_chain_id(),
+                                          available_pq_keys,
+                                          [&]( account_id_type id ){ return &id(_db).active; },
+                                          [&]( account_id_type id ){ return &id(_db).owner; },
+                                          allow_non_immediate_owner,
+                                          ignore_custom_op_reqd_auths,
+                                          _db.get_global_properties().parameters.max_authority_depth );
+}
+
+set<protocol::pq_public_key_type> database_api_impl::get_potential_signatures_pq(
+      const signed_transaction& trx )const
+{
+   auto chain_time = _db.head_block_time();
+   bool allow_non_immediate_owner = ( chain_time >= HARDFORK_CORE_584_TIME );
+   bool ignore_custom_op_reqd_auths = MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( chain_time );
+   return trx.get_potential_signatures_pq( [&]( account_id_type id ){ return &id(_db).active; },
+                                           [&]( account_id_type id ){ return &id(_db).owner; },
+                                           allow_non_immediate_owner,
+                                           ignore_custom_op_reqd_auths );
+}
+
 set<public_key_type> database_api_impl::get_potential_signatures( const signed_transaction& trx )const
 {
    auto chain_time = _db.head_block_time();
@@ -2626,13 +3009,27 @@ bool database_api::verify_authority( const signed_transaction& trx )const
 bool database_api_impl::verify_authority( const signed_transaction& trx )const
 {
    bool allow_non_immediate_owner = ( _db.head_block_time() >= HARDFORK_CORE_584_TIME );
+
+   // Build PQ signature store from transaction's PQ signatures so that
+   // PQ-key authorities can be verified (Arena R3-API-03).
+   const auto& chain_params = _db.get_global_properties().parameters;
+   graphene::protocol::pq_signature_store pq_sigs(
+       10000,  // max_count
+       chain_params.get_maximum_signature_data_size(),  // max_bytes
+       chain_params.get_disabled_pq_schemes()  // disabled PQ scheme tags
+   );
+   for( const auto& pq_sig : trx.pq_signatures.value )
+      pq_sigs.add( pq_sig );
+
    trx.verify_authority( _db.get_chain_id(),
                          [this]( account_id_type id ){ return &id(_db).active; },
                          [this]( account_id_type id ){ return &id(_db).owner; },
                          [this]( account_id_type id, const operation& op, rejected_predicate_map* rejects ) {
                            return _db.get_viable_custom_authorities(id, op, rejects); },
                          allow_non_immediate_owner,
-                         _db.get_global_properties().parameters.max_authority_depth );
+                         _db.get_global_properties().parameters.max_authority_depth,
+                         GRAPHENE_MAX_SIG_CHECK_DEPTH,
+                         &pq_sigs );
    return true;
 }
 
@@ -2641,6 +3038,174 @@ bool database_api::verify_account_authority( const string& account_name_or_id,
 {
    return my->verify_account_authority( account_name_or_id, signers );
 }
+
+bool database_api::verify_account_authority_pq( const string& account_name_or_id,
+                                                const flat_set<protocol::pq_public_key_type>& signers )const
+{
+   return my->verify_account_authority_pq( account_name_or_id, signers );
+}
+
+chain::pq_migration_stats database_api::get_pq_migration_stats()const
+{
+   return my->get_pq_migration_stats();
+}
+
+signed_transaction database_api::create_witness_pq( const string& owner_account,
+                                                     const string& url,
+                                                     const string& pq_signing_key,
+                                                     bool broadcast )const
+{
+   return my->create_witness_pq( owner_account, url, pq_signing_key, broadcast );
+}
+
+signed_transaction database_api::update_witness_pq( const string& witness_name,
+                                                     const string& url,
+                                                     const string& pq_signing_key,
+                                                     bool broadcast )const
+{
+   return my->update_witness_pq( witness_name, url, pq_signing_key, broadcast );
+}
+
+chain::pq_migration_stats database_api_impl::get_pq_migration_stats()const
+{
+   //------------------------------------------------------------------------------
+   // R3-API-05: Rate limiting — reject rapid repeated calls to prevent DoS
+   // via unbounded full-state scans on the API thread.
+   //------------------------------------------------------------------------------
+   fc::time_point_sec now = _db.head_block_time();
+   if( now > _pq_migration_interval_start + PQ_MIGRATION_RATE_INTERVAL_SEC )
+   {
+      // New rate-limiting interval: reset counter
+      _pq_migration_interval_start = now;
+      _pq_migration_call_count = 0;
+   }
+   if( _pq_migration_call_count >= PQ_MIGRATION_MAX_CALLS_PER_INTERVAL )
+   {
+      FC_THROW_EXCEPTION( fc::assert_exception,
+         "get_pq_migration_stats rate limit exceeded: max " +
+         std::to_string(PQ_MIGRATION_MAX_CALLS_PER_INTERVAL) +
+         " calls per " +
+         std::to_string(PQ_MIGRATION_RATE_INTERVAL_SEC) + "s" );
+   }
+   _pq_migration_call_count++;
+
+   //------------------------------------------------------------------------------
+   // R3-API-05: Cache — return cached value if within TTL, avoiding per-RPC
+   // O(N) scan of all accounts. Cache refreshed on maintenance sweep
+   // (on_applied_block) or on first call after TTL expiry.
+   //------------------------------------------------------------------------------
+   if( now <= _pq_migration_cache_time + PQ_MIGRATION_CACHE_INTERVAL_SEC &&
+       _pq_migration_cache_time != fc::time_point_sec() )
+   {
+      return _pq_migration_cache;
+   }
+
+   //------------------------------------------------------------------------------
+   // R3-API-05: Recompute using account balances (core_in_balance) as value,
+   // not key weights. Authority classification determines the class; balance
+   // determines the "value" for Gate G2 migration accounting.
+   //------------------------------------------------------------------------------
+   chain::pq_migration_stats stats;
+
+   const auto& account_idx = _db.get_index_type<account_index>().indices().get<by_id>();
+   for( const auto& account : account_idx )
+   {
+      // Classify account once using active authority (primary authority for
+      // most operations). Each account balance is counted exactly once.
+      auto classification = chain::classify_authority( account.active );
+
+      // R3-API-05: use account core balance as "value", not key weight
+      share_type balance = _db.get_balance( account.get_id(), asset_id_type() ).amount;
+
+      switch( classification.pq_class )
+      {
+         case chain::authority_pq_class::classical_only:
+            stats.classical_only_count++;
+            stats.classical_only_value += balance;
+            break;
+         case chain::authority_pq_class::mixed:
+            stats.mixed_count++;
+            stats.mixed_value += balance;
+            break;
+         case chain::authority_pq_class::pq_only:
+            stats.pq_only_count++;
+            stats.pq_only_value += balance;
+            break;
+         case chain::authority_pq_class::and_hybrid:
+            stats.and_hybrid_count++;
+            stats.and_hybrid_value += balance;
+            break;
+      }
+   }
+
+   stats.total_value = stats.classical_only_value + stats.mixed_value +
+                       stats.pq_only_value + stats.and_hybrid_value;
+
+   //------------------------------------------------------------------------------
+   // Store result in cache for subsequent RPC calls within TTL.
+   //------------------------------------------------------------------------------
+   _pq_migration_cache = stats;
+   _pq_migration_cache_time = now;
+
+   return stats;
+}
+
+signed_transaction database_api_impl::create_witness_pq( const string& owner_account,
+                                                          const string& url,
+                                                          const string& pq_signing_key,
+                                                          bool broadcast )const
+{ try {
+   const account_object* witness_account = get_account_from_string( owner_account, true );
+   FC_ASSERT( witness_account, "No such account: '${a}'", ("a", owner_account) );
+
+   // Reject if account is already a witness
+   const account_id_type acct_id = account_id_type( witness_account->id );
+   const auto& witness_by_account = _db.get_index_type<witness_index>().indices().get<by_account>();
+   FC_ASSERT( witness_by_account.find( acct_id ) == witness_by_account.end(),
+              "Account ${owner_account} is already a witness", ("owner_account", owner_account) );
+
+   witness_create_operation witness_create_op;
+   witness_create_op.witness_account = witness_account->id;
+   witness_create_op.url = url;
+   // Legacy block_signing_key left empty (frozen); PQ key is the authority
+   if( !pq_signing_key.empty() )
+      witness_create_op.new_pq_signing_key.value = pq_public_key_type::from_string( pq_signing_key );
+
+   signed_transaction tx;
+   tx.operations.push_back( witness_create_op );
+   _db.get_global_properties().parameters.get_current_fees().set_fee( tx.operations.back() );
+   tx.validate();
+
+   return tx;
+} FC_CAPTURE_AND_RETHROW( (owner_account)(url)(pq_signing_key)(broadcast) ) }
+
+signed_transaction database_api_impl::update_witness_pq( const string& witness_name,
+                                                          const string& url,
+                                                          const string& pq_signing_key,
+                                                          bool broadcast )const
+{ try {
+   fc::optional<witness_object> wit_opt = get_witness_by_account( witness_name );
+   FC_ASSERT( wit_opt.valid(), "No such witness: '${w}'", ("w", witness_name) );
+   const witness_object& wit = *wit_opt;
+   const account_object* witness_account = _db.find( wit.witness_account );
+   FC_ASSERT( witness_account, "No such account: '${a}'", ("a", wit.witness_account) );
+
+   witness_update_operation witness_update_op;
+   witness_update_op.witness = wit.id;
+   witness_update_op.witness_account = witness_account->id;
+   if( url != "" )
+      witness_update_op.new_url = url;
+   // Legacy new_signing_key left unchanged; PQ key is the authority
+   if( !pq_signing_key.empty() )
+      witness_update_op.new_pq_signing_key.value = pq_public_key_type::from_string( pq_signing_key );
+
+   signed_transaction tx;
+   tx.operations.push_back( witness_update_op );
+   _db.get_global_properties().parameters.get_current_fees().set_fee( tx.operations.back() );
+   tx.validate();
+
+   return tx;
+} FC_CAPTURE_AND_RETHROW( (witness_name)(url)(pq_signing_key)(broadcast) ) }
 
 bool database_api_impl::verify_account_authority( const string& account_name_or_id,
       const flat_set<public_key_type>& keys )const
@@ -2653,7 +3218,7 @@ bool database_api_impl::verify_account_authority( const string& account_name_or_
 
    try
    {
-      graphene::chain::verify_authority(ops, keys,
+      graphene::chain::verify_authority( _db.get_chain_id(), ops, keys,
             [this]( account_id_type id ){ return &id(_db).active; },
             [this]( account_id_type id ){ return &id(_db).owner; },
             // Use a no-op lookup for custom authorities; we don't want it even if one does apply for our dummy op
@@ -2666,6 +3231,41 @@ bool database_api_impl::verify_account_authority( const string& account_name_or_
    }
 
    return true;
+}
+
+bool database_api_impl::verify_account_authority_pq( const string& account_name_or_id,
+                                                     const flat_set<protocol::pq_public_key_type>& signers )const
+{
+   // Verify that the provided PQ public keys have sufficient weight in the
+   // account's active or owner authority. This checks PQ key weights only;
+   // for full cryptographic signature verification, use verify_authority()
+   // on a signed transaction.
+
+   const auto* acnt = get_account_from_string(account_name_or_id);
+   const authority* auth = &acnt->active;
+
+   uint32_t total_weight = 0;
+   for( const auto& k : auth->pq_key_auths.value )
+   {
+      if( signers.find( k.first ) != signers.end() )
+      {
+         total_weight += k.second;
+         if( total_weight >= auth->weight_threshold )
+            return true;
+      }
+   }
+   const authority* owner = &acnt->owner;
+   total_weight = 0;
+   for( const auto& k : owner->pq_key_auths.value )
+   {
+      if( signers.find( k.first ) != signers.end() )
+      {
+         total_weight += k.second;
+         if( total_weight >= owner->weight_threshold )
+            return true;
+      }
+   }
+   return false;
 }
 
 processed_transaction database_api::validate_transaction( const signed_transaction& trx )const
@@ -2749,6 +3349,13 @@ vector< fc::variant > database_api_impl::get_required_fees( const vector<operati
    // determine its fee, see #435
    //
 
+   // FE-07 fix: Use next-block format for fee quotes per Spec §8.2.
+   // Fee calculation must use the format that will apply to the block
+   // including this transaction (head_block_num() + 1), not the current
+   // block's format. This matches block production in db_block.cpp:546/710.
+   fc::raw::scoped_pq_format fmt(
+      _db.serialization_format_for_block( _db.head_block_num() + 1 ) );
+
    vector< fc::variant > result;
    result.reserve(ops.size());
    const asset_object& a = *get_asset_from_string(asset_id_or_symbol);
@@ -2821,6 +3428,219 @@ vector<blinded_balance_object> database_api_impl::get_blinded_balances(
       auto itr = by_commitment_idx.find( c );
       if( itr != by_commitment_idx.end() )
          result.push_back( *itr );
+   }
+   return result;
+}
+
+flat_map<asset_id_type, uint32_t> database_api::get_stealth_effective_set()const
+{
+   return my->get_stealth_effective_set();
+}
+
+flat_map<asset_id_type, uint32_t> database_api_impl::get_stealth_effective_set()const
+{
+   // Read-only copy of the consensus counters (empty pre-activation: the
+   // singleton may not exist on old databases replaying without it).
+   const auto& idx = _db.get_index_type<stealth_status_index>().indices();
+   if( idx.empty() )
+      return flat_map<asset_id_type, uint32_t>();
+   return idx.begin()->unspent_blind_count;
+}
+
+stealth_status_object database_api::get_stealth_status()const
+{
+   return my->get_stealth_status();
+}
+
+stealth_status_object database_api_impl::get_stealth_status()const
+{
+   const auto& idx = _db.get_index_type<stealth_status_index>().indices();
+   if( idx.empty() )
+      return stealth_status_object();
+   return *idx.begin();
+}
+
+vector<blinded_balance_object> database_api::get_stealth_outputs(
+   asset_id_type asset_id, bool unspent_only )const
+{
+   return my->get_stealth_outputs( asset_id, unspent_only );
+}
+
+vector<blinded_balance_object> database_api_impl::get_stealth_outputs(
+   asset_id_type asset_id, bool unspent_only )const
+{
+   // Index-backed enumeration (no chain scan): asset match + post-fork
+   // creation metadata; spent excluded on the unspent_only view. Read-only.
+   vector<blinded_balance_object> result;
+   const auto& idx = _db.get_index_type<blinded_balance_index>().indices();
+   for( const auto& o : idx )
+   {
+      if( o.asset_id != asset_id )
+         continue;
+      if( o.created_block == 0 )
+         continue;
+      if( unspent_only && o.spent )
+         continue;
+      result.push_back( o );
+   }
+   return result;
+}
+
+// --- receive-path RP3: bulk-by-height scans (enumerate-don't-compute) ---
+
+namespace {
+// Shared range validation: refuse inverted/too-wide/head-overflow (fail-closed,
+// no silent clamp).
+void rp3_check_range( const database& db, uint32_t from, uint32_t to )
+{
+   FC_ASSERT( to >= from, "to_block before from_block" );
+   FC_ASSERT( to - from <= GRAPHENE_STEALTH_SCAN_MAX_BLOCKS,
+              "range exceeds GRAPHENE_STEALTH_SCAN_MAX_BLOCKS" );
+   const uint32_t head = db.head_block_num();
+   FC_ASSERT( to <= head, "to_block past head (${h})", ("h", head) );
+}
+
+void rp3_collect_recognition( const operation& op,
+                              uint32_t block_num, uint32_t trx_in_block, uint32_t op_in_trx,
+                              vector<stealth_recognition_entry>& out )
+{
+   auto push = [&]( const graphene::protocol::stealth_recognition& rec,
+                    const commitment_type& cmt, uint32_t output_index ) {
+      stealth_recognition_entry e;
+      e.block_num = block_num; e.trx_in_block = trx_in_block;
+      e.op_in_trx = op_in_trx; e.output_index = output_index;
+      e.commitment = cmt; e.recognition = rec;
+      out.push_back( std::move( e ) );
+   };
+   switch( op.which() ) {
+      case operation::tag<transfer_to_blind_operation>::value: {
+         const auto& o = op.get<transfer_to_blind_operation>();
+         for( uint32_t i = 0; i < o.outputs.size(); ++i )
+            if( o.outputs[i].stealth_memo.valid() )
+               push( graphene::protocol::stealth_recognition{
+                        o.outputs[i].stealth_memo->one_time_key,
+                        o.outputs[i].stealth_memo->to.valid()
+                           ? *o.outputs[i].stealth_memo->to : public_key_type(),
+                        o.outputs[i].stealth_memo->encrypted_memo },
+                     o.outputs[i].commitment, i );
+         break;
+      }
+      case operation::tag<blind_transfer_operation>::value: {
+         const auto& o = op.get<blind_transfer_operation>();
+         for( uint32_t i = 0; i < o.outputs.size(); ++i )
+            if( o.outputs[i].stealth_memo.valid() )
+               push( graphene::protocol::stealth_recognition{
+                        o.outputs[i].stealth_memo->one_time_key,
+                        o.outputs[i].stealth_memo->to.valid()
+                           ? *o.outputs[i].stealth_memo->to : public_key_type(),
+                        o.outputs[i].stealth_memo->encrypted_memo },
+                     o.outputs[i].commitment, i );
+         break;
+      }
+      case operation::tag<stealth_transfer_operation>::value: {
+         const auto& o = op.get<stealth_transfer_operation>();
+         for( uint32_t i = 0; i < o.outputs.size(); ++i )
+            if( o.outputs[i].recognition.valid() )
+               push( *o.outputs[i].recognition, o.outputs[i].commitment, i );
+         break;
+      }
+      case operation::tag<turnstile_reproof_operation>::value: {
+         const auto& o = op.get<turnstile_reproof_operation>();
+         if( o.new_output.recognition.valid() )
+            push( *o.new_output.recognition, o.new_output.commitment, 0 );
+         break;
+      }
+      case operation::tag<stealth_explicit_spend_operation>::value: {
+         const auto& o = op.get<stealth_explicit_spend_operation>();
+         for( uint32_t i = 0; i < o.outputs.size(); ++i )
+            if( o.outputs[i].recognition.valid() )
+               push( *o.outputs[i].recognition, o.outputs[i].commitment, i );
+         break;
+      }
+      default: break;
+   }
+}
+
+void rp3_collect_nullifiers( const operation& op,
+                             uint32_t block_num, uint32_t trx_in_block,
+                             vector<stealth_nullifier_entry>& out )
+{
+   auto push = [&]( const std::vector<char>& image33,
+                    uint32_t block_num, uint32_t trx_in_block ) {
+      stealth_nullifier_entry e;
+      e.block_num = block_num; e.trx_in_block = trx_in_block;
+      e.key_image = graphene::chain::nullifier_key( image33 );
+      out.push_back( std::move( e ) );
+   };
+   switch( op.which() ) {
+      case operation::tag<stealth_transfer_operation>::value: {
+         const auto& o = op.get<stealth_transfer_operation>();
+         for( const auto& in : o.inputs ) {
+            push( std::vector<char>( in.key_image.begin(), in.key_image.end() ),
+                  block_num, trx_in_block );
+            push( std::vector<char>( in.alt_key_image.begin(), in.alt_key_image.end() ),
+                  block_num, trx_in_block );
+         }
+         break;
+      }
+      case operation::tag<stealth_explicit_spend_operation>::value: {
+         const auto& o = op.get<stealth_explicit_spend_operation>();
+         for( const auto& in : o.inputs ) {
+            push( std::vector<char>( in.key_image_v1.begin(), in.key_image_v1.end() ),
+                  block_num, trx_in_block );
+            push( std::vector<char>( in.key_image_v2.begin(), in.key_image_v2.end() ),
+                  block_num, trx_in_block );
+         }
+         break;
+      }
+      // op106 turnstile records NO nullifiers (consumes via blinded_balance_index);
+      // matches stealth_evaluator.cpp do_apply — nothing to add.
+      default: break;
+   }
+}
+} // anonymous namespace
+
+vector<stealth_recognition_entry> database_api::get_stealth_recognitions(
+   uint32_t from_block, uint32_t to_block )const
+{
+   return my->get_stealth_recognitions( from_block, to_block );
+}
+
+vector<stealth_recognition_entry> database_api_impl::get_stealth_recognitions(
+   uint32_t from_block, uint32_t to_block )const
+{
+   rp3_check_range( _db, from_block, to_block );
+   vector<stealth_recognition_entry> result;
+   for( uint32_t n = from_block; n <= to_block; ++n ) {
+      auto opt = _db.fetch_block_by_number( n );
+      if( !opt ) continue;
+      for( uint32_t t = 0; t < opt->transactions.size(); ++t ) {
+         for( uint32_t k = 0; k < opt->transactions[t].operations.size(); ++k )
+            rp3_collect_recognition( opt->transactions[t].operations[k],
+                                     n, t, k, result );
+      }
+   }
+   return result;
+}
+
+vector<stealth_nullifier_entry> database_api::get_stealth_nullifiers(
+   uint32_t from_block, uint32_t to_block )const
+{
+   return my->get_stealth_nullifiers( from_block, to_block );
+}
+
+vector<stealth_nullifier_entry> database_api_impl::get_stealth_nullifiers(
+   uint32_t from_block, uint32_t to_block )const
+{
+   rp3_check_range( _db, from_block, to_block );
+   vector<stealth_nullifier_entry> result;
+   for( uint32_t n = from_block; n <= to_block; ++n ) {
+      auto opt = _db.fetch_block_by_number( n );
+      if( !opt ) continue;
+      for( uint32_t t = 0; t < opt->transactions.size(); ++t ) {
+         for( uint32_t k = 0; k < opt->transactions[t].operations.size(); ++k )
+            rp3_collect_nullifiers( opt->transactions[t].operations[k], n, t, result );
+      }
    }
    return result;
 }
@@ -3003,6 +3823,24 @@ vector<htlc_object> database_api_impl::list_htlcs(const htlc_id_type start, uint
    return result;
 }
 
+optional<registry_object> database_api::get_registry_entry( const std::string& account_id_or_name )const
+{
+   return my->get_registry_entry( account_id_or_name );
+}
+
+optional<registry_object> database_api_impl::get_registry_entry( const std::string& account_id_or_name )const
+{
+   const account_object* account = get_account_from_string( account_id_or_name );
+   if( !account )
+      return optional<registry_object>();
+
+   const auto& idx = _db.get_index_type<registry_index>().indices().get<by_account>();
+   auto itr = idx.find( account->get_id() );
+   if( itr != idx.end() )
+      return *itr;
+   return optional<registry_object>();
+}
+
 //////////////////////////////////////////////////////////////////////
 //                                                                  //
 // Tickets                                                          //
@@ -3031,6 +3869,70 @@ vector<ticket_object> database_api::get_tickets_by_account(
                                 ticket_id_type
                                >( &application_options::api_limit_get_tickets,
                                   idx, limit, start_id, account );
+}
+
+//////////////////////////////////////////////////////////////////////
+//                                                                  //
+// State sync API (Phase M8)                                        //
+//                                                                  //
+//////////////////////////////////////////////////////////////////////
+
+cse::state_anchor_info database_api::get_state_anchor( uint32_t anchor_height )const
+{
+   return cse::get_state_anchor_info( &my->_db, anchor_height );
+}
+
+cse::snapshot_manifest database_api::get_state_manifest( object_id_type anchor_id )const
+{
+   // Look up the anchor object to get its height
+   const auto& anchor = my->_db.get< state_anchor_object >( anchor_id );
+   uint32_t anchor_height = anchor.anchor_record.anchor_height;
+
+   // Generate segments from current DB state
+   auto segments = cse::generate_state_segments( &my->_db, anchor_height );
+
+   // Build manifest
+   cse::snapshot_manifest manifest;
+   manifest.object_count = 0;
+   for (const auto& seg : segments) {
+      // Each segment starts with type(4 LE) + length(8 LE)
+      if (seg.size() >= 12) {
+         uint64_t length = load_u64_le(seg.data() + 4);
+         manifest.object_count += 1; // approximate - count segments
+      }
+      fc::sha256::encoder enc;
+      enc.write(seg.data(), seg.size());
+      manifest.segment_hashes.push_back(enc.result());
+   }
+
+   // Get the anchor record for digests
+   manifest.state_muhash = anchor.anchor_record.state_muhash;
+   manifest.state_mmr_root = anchor.anchor_record.state_mmr_root;
+   manifest.object_count = anchor.anchor_record.object_count;
+
+   // Anchor hash = H(anchor_block_id)
+   {
+      fc::sha256::encoder enc;
+      enc.write((const char*)&anchor.anchor_record.anchor_block_id, sizeof(fc::ripemd160));
+      manifest.anchor_hash = enc.result();
+   }
+
+   return manifest;
+}
+
+std::vector<char> database_api::get_state_segment( object_id_type anchor_id, uint32_t segment_index )const
+{
+   // Look up the anchor object to get its height
+   const auto& anchor = my->_db.get< state_anchor_object >( anchor_id );
+   uint32_t anchor_height = anchor.anchor_record.anchor_height;
+
+   // Generate segments from current DB state
+   auto segments = cse::generate_state_segments( &my->_db, anchor_height );
+
+   if (segment_index >= segments.size())
+      return {}; // empty vector for out of range
+
+   return segments[segment_index];
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -3283,6 +4185,12 @@ void database_api_impl::handle_object_changed( bool force_notify,
  */
 void database_api_impl::on_applied_block()
 {
+   //------------------------------------------------------------------------------
+   // R3-API-05: Invalidate PQ migration stats cache on each applied block so
+   // the next RPC call recomputes from current state (maintenance sweep).
+   //------------------------------------------------------------------------------
+   _pq_migration_cache_time = fc::time_point_sec();
+
    if (_block_applied_callback)
    {
       auto capture_this = shared_from_this();

@@ -59,6 +59,19 @@ namespace graphene { namespace chain {
 
    FC_IMPLEMENT_DERIVED_EXCEPTION( insufficient_feeds,           chain_exception, 37006, "insufficient feeds" )
 
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_serialization_latch, chain_exception, 3031000,
+                                   "PQ serialization latch cannot be cleared" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_emergency_sunset_latch, chain_exception, 3031001,
+                                   "PQ emergency sunset latch cannot be cleared" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_all_schemes_disabled, chain_exception, 3031002,
+                                   "Cannot disable all PQ signature schemes" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_ecdsa_reenable_prohibited, chain_exception, 3031003,
+                                   "Cannot re-enable ECDSA-only authorities after PQ sunset" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( pq_scheme_disable_would_strand_funds, chain_exception, 3031004,
+                                   "Disabling PQ scheme would strand funds for accounts with only PQ keys of that scheme" )
+   FC_IMPLEMENT_DERIVED_EXCEPTION( stealth_activation_latch, chain_exception, 3031005,
+                                   "Stealth activation latch — one-way, cannot be cleared" )
+
    FC_IMPLEMENT_DERIVED_EXCEPTION( duplicate_transaction,        transaction_process_exception, 3030001,
                                    "duplicate transaction" )
 

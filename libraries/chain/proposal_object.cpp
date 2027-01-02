@@ -28,6 +28,9 @@
 #include <graphene/chain/hardfork.hpp>
 
 #include <graphene/protocol/restriction_predicate.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
+#include <fc/io/raw.hpp>
+#include <fc/crypto/sha256.hpp>
 
 namespace graphene { namespace chain {
 
@@ -37,19 +40,45 @@ bool proposal_object::is_authorized_to_execute( database& db ) const
 
    try {
       bool allow_non_immediate_owner = ( db.head_block_time() >= HARDFORK_CORE_584_TIME );
-      verify_authority( proposed_transaction.operations,
-                        available_key_approvals,
-                        [&db]( account_id_type id ){ return &id( db ).active; },
-                        [&db]( account_id_type id ){ return &id( db ).owner;  },
-                        [&db]( account_id_type id, const operation& op, rejected_predicate_map* rejects ){
-                           return db.get_viable_custom_authorities(id, op, rejects); },
-                        allow_non_immediate_owner,
-                        MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( db.head_block_time() ),
-                        db.get_global_properties().parameters.max_authority_depth,
-                        true, /* allow committee */
-                        available_active_approvals,
-                        available_owner_approvals );
-   } 
+      // Build PQ signature store from proposal's stored PQ signatures
+      // (BTS-PQ-1 / AR9-005). The proposed_transaction carries the PQ signatures.
+      const auto& chain_params = db.get_global_properties().parameters;
+      graphene::protocol::pq_signature_store pq_sigs(
+          chain_params.get_maximum_signature_count(),
+          chain_params.get_maximum_signature_data_size(),
+          chain_params.get_disabled_pq_schemes() );
+
+      // Add PQ signatures from proposal's stored signatures
+      if( !proposed_transaction.pq_signatures.value.empty() )
+      {
+          for( const auto& pq_sig : proposed_transaction.pq_signatures.value )
+          {
+              pq_sigs.add( pq_sig );
+          }
+      }
+
+      // Compute tx_digest manually since sig_digest() is protected on transaction
+      fc::sha256::encoder enc;
+      fc::raw::pack( enc, db.get_chain_id() );
+      fc::raw::pack( enc, proposed_transaction );
+      fc::sha256 tx_digest = enc.result();
+
+      verify_authority( db.get_chain_id(),
+                         proposed_transaction.operations,
+                         available_key_approvals,
+                         [&db]( account_id_type id ){ return &id( db ).active; },
+                         [&db]( account_id_type id ){ return &id( db ).owner;  },
+                         [&db]( account_id_type id, const operation& op, rejected_predicate_map* rejects ){
+                            return db.get_viable_custom_authorities(id, op, rejects); },
+                         allow_non_immediate_owner,
+                         MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( db.head_block_time() ),
+                         db.get_global_properties().parameters.max_authority_depth,
+                         true, /* allow committee */
+                         available_active_approvals,
+                         available_owner_approvals,
+                         &pq_sigs,
+                         tx_digest );
+   }
    catch ( const fc::exception& e )
    {
       return false;

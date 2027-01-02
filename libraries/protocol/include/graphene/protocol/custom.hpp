@@ -56,6 +56,10 @@ namespace graphene { namespace protocol {
       }
    };
 
+   /// Reserved custom_operation id for PQ key registry entries (BSIP-140 / WP-C8).
+   /// Registry entries are stored as JSON UTF-8 in custom_operation.data with this id.
+   constexpr uint16_t CUSTOM_OP_TYPE_REGISTRY = 65000;
+
 } } // namespace graphene::protocol
 
 FC_REFLECT( graphene::protocol::custom_operation::fee_params_t, (fee)(price_per_kbyte) )

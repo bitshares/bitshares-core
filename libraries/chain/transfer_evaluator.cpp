@@ -64,6 +64,58 @@ void_result transfer_evaluator::do_evaluate( const transfer_operation& op )
           );
       }
 
+      // BTS-PQ-1: Advisory warning for legacy secp256k1 authority usage after hard fork
+      if( d.head_block_time() >= HARDFORK_BTS_PQ_1_TIME )
+      {
+         const auto& from_auth = from_account.active;
+         bool from_has_pq = false;
+         for( const auto& ka : from_auth.pq_key_auths.value )
+            if( ka.second > 0 ) { from_has_pq = true; break; }
+         if( !from_has_pq )
+            wlog( "ADVISORY: Transfer from account '${a}' uses legacy secp256k1-only active authority "
+                  "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", from_account.name) );
+         const auto& to_auth = to_account.active;
+         bool to_has_pq = false;
+         for( const auto& ka : to_auth.pq_key_auths.value )
+            if( ka.second > 0 ) { to_has_pq = true; break; }
+         if( !to_has_pq )
+            wlog( "ADVISORY: Transfer to account '${a}' uses legacy secp256k1-only active authority "
+                  "after PQ hard fork; migrate to PQ keys before legacy sunset", ("a", to_account.name) );
+      }
+
+      // BTS-PQ-1: Migration ladder (spec 4.11). At the committee-configured
+      // pq_witness_deadline (activation + 6 months by default), a classical-only
+      // authority can no longer be the recipient of a transfer. Senders see
+      // the rejection before signing, when a human is present.
+      uint32_t witness_deadline = d.get_global_properties().parameters.get_pq_witness_deadline();
+      if( witness_deadline != 0 && d.head_block_time() >= fc::time_point_sec( witness_deadline ) )
+      {
+         const auto& to_auth = to_account.active;
+         bool to_has_pq = false;
+         for( const auto& ka : to_auth.pq_key_auths.value )
+            if( ka.second > 0 ) { to_has_pq = true; break; }
+         if( !to_has_pq )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "Transfer to account '${a}' is rejected: its active authority is classical-only "
+                                "and cannot receive transfers after the PQ witness deadline. "
+                                "Add a PQ key to the account's active authority.",
+                                ("a", to_account.name) );
+      }
+
+      // BTS-PQ-1: Protected Profile vault mode (BSIP-150, Fork 2).
+      // When pq_protected_profile_active is set and the sender has vault_mode,
+      // outgoing transfers require guardian quorum. Guardian signature
+      // infrastructure is added separately; vault transfers are rejected
+      // until then.
+      if( d.get_global_properties().parameters.get_pq_protected_profile_active() )
+      {
+         if( from_account.options.pq_protected_profile.value.valid()
+             && from_account.options.pq_protected_profile.value->vault_mode )
+            FC_THROW_EXCEPTION( fc::exception,
+                                "Account '${a}' is in vault mode; outgoing transfers require guardian quorum",
+                                ("a", from_account.name) );
+      }
+
       bool insufficient_balance = d.get_balance( from_account, asset_type ).amount >= op.amount.amount;
       FC_ASSERT( insufficient_balance,
                  "Insufficient Balance: ${balance}, unable to transfer '${total_transfer}' from account '${a}' to '${t}'", 

@@ -24,8 +24,13 @@
 #include <boost/endian/conversion.hpp>
 #include <graphene/protocol/block.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
+#include <graphene/protocol/pq_authorization.hpp>
+#include <graphene/protocol/pq_signature.hpp>
+#include <fc/crypto/pq_verifier.hpp>
 #include <fc/io/raw.hpp>
 #include <algorithm>
+#include <cstring>
+#include <fc/crypto/hybrid.hpp>
 
 namespace graphene { namespace protocol {
    digest_type block_header::digest()const
@@ -40,6 +45,12 @@ namespace graphene { namespace protocol {
 
    const block_id_type& signed_block_header::id()const
    {
+      // Format-keyed caching: recompute if serialization format changed
+      if( _block_id_format != fc::raw::get_pq_format() )
+      {
+         _block_id = block_id_type();
+         _block_id_format = fc::raw::get_pq_format();
+      }
       if( 0 == _block_id._hash[0].value() )
       {
          auto tmp = fc::sha224::hash( *this );
@@ -53,7 +64,11 @@ namespace graphene { namespace protocol {
    const fc::ecc::public_key& signed_block_header::signee()const
    {
       if( !_signee.valid() )
-         _signee = fc::ecc::public_key( witness_signature, digest(), true/*enforce canonical*/ );
+      {
+         auto d = digest();
+         const auto& compact_sig = witness_signature;
+         _signee = fc::ecc::public_key( compact_sig, d, true );
+      }
       return _signee;
    }
 
@@ -65,6 +80,77 @@ namespace graphene { namespace protocol {
    bool signed_block_header::validate_signee( const fc::ecc::public_key& expected_signee )const
    {
       return signee() == expected_signee;
+   }
+
+   fc::sha256 signed_block_header::pq_signing_digest( const fc::sha256& chain_id,
+                                                      const pq_public_key_type& pq_key )const
+   {
+      // Digest the full signed_block_header with the PQ signature cleared so
+      // signing and validation agree regardless of whether the PQ signature is
+      // already attached. The state_anchor is included in the packed bytes
+      // per Spec M.6, binding it into the PQ signature so it cannot be tampered
+      // with after signing. Use explicitly current format so the digest does not
+      // depend on the caller's thread-local serialization state.
+      signed_block_header copy = *this;
+      copy.witness_pq_signature.value = pq_signature_type();
+
+      fc::raw::scoped_pq_format scope( fc::raw::pq_format::current );
+      // Pack the entire signed_block_header (including state_anchor) and hash it.
+      std::vector<char> packed = fc::raw::pack( copy );
+      fc::sha256 header_digest = fc::sha256::hash( packed.data(), packed.size() );
+
+      // Block PQ digest: SHA-256("BTS-PQ-BLOCK/v1" || chain_id || header_digest ||
+      // witness_sig || witness_pq_key_id). The domain string is 15 bytes with no
+      // trailing NUL (Spec Appendix F.4).
+      fc::sha256::encoder enc;
+      const char* domain = "BTS-PQ-BLOCK/v1";
+      enc.write( domain, 15 );
+      enc.write( (const char*)chain_id.data(), 32 );
+      enc.write( (const char*)header_digest.data(), 32 );
+      enc.write( (const char*)witness_signature.data(), 65 );
+      fc::sha256 key_id = pq_key.key_id();
+      enc.write( (const char*)key_id.data(), 32 );
+      return enc.result();
+   }
+
+   void signed_block_header::sign_pq( const fc::mldsa87_private_key& signer,
+                                       const fc::sha256& chain_id,
+                                       const pq_public_key_type& pq_key )
+   {
+      fc::sha256 block_pq_digest = pq_signing_digest( chain_id, pq_key );
+
+      auto sig = signer.sign( std::vector<char>( block_pq_digest.data(),
+                                                 block_pq_digest.data() + 32 ) );
+      witness_pq_signature.value = pq_signature_type( 0, pq_key.key_id(), sig );
+   }
+
+   bool signed_block_header::validate_pq_signee( const fc::sha256& chain_id,
+                                                  const pq_public_key_type& expected_pq_key )const
+   {
+      // Spec M.4: only ML-DSA-87 is a consensus block signature type today.
+      if( expected_pq_key.which() != 0 )
+         return false;
+      if( expected_pq_key.data().size() != fc::ML_DSA_87_PUBLIC_KEY_SIZE )
+         return false;
+
+      const pq_signature_type& pq_sig = witness_pq_signature.value;
+      if( pq_sig.which() != 0 )
+         return false;
+      if( pq_sig.key_ref() != expected_pq_key.key_id() )
+         return false;
+      if( pq_sig.sig().size() != fc::ML_DSA_87_SIGNATURE_SIZE )
+         return false;
+
+      fc::sha256 block_pq_digest = pq_signing_digest( chain_id, expected_pq_key );
+
+      fc::mldsa87_public_key pub_key( expected_pq_key.data() );
+      fc::verify_result result = fc::pq_dual_verify(
+         pub_key,
+         std::vector<char>( block_pq_digest.data(), block_pq_digest.data() + 32 ),
+         pq_sig.sig() );
+
+      // Dual verification must be available and both backends must agree.
+      return result.verified();
    }
 
    const checksum_type& signed_block::calculate_merkle_root()const

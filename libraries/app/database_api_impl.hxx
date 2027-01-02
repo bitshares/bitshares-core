@@ -56,17 +56,28 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       optional<signed_block> get_block(uint32_t block_num)const;
       processed_transaction get_transaction( uint32_t block_num, uint32_t trx_in_block )const;
 
+      /// Throw if block_num falls below the oldest retained block (pruned range).
+      /// Appends an archive-tier redirect hint when --archive-tier-url is configured.
+      void check_pruned( uint32_t block_num ) const;
+
       // Globals
       chain_property_object get_chain_properties()const;
       global_property_object get_global_properties()const;
       fc::variant_object get_config()const;
       chain_id_type get_chain_id()const;
+      fc::variant_object get_node_health()const;
       dynamic_global_property_object get_dynamic_global_properties()const;
       object_id_type get_next_object_id( uint8_t space_id, uint8_t type_id, bool with_pending_transactions )const;
 
       // Keys
       vector<flat_set<account_id_type>> get_key_references( vector<public_key_type> key )const;
+      vector<flat_set<account_id_type>> get_key_references_pq( vector<protocol::pq_public_key_type> keys )const;
       bool is_public_key_registered(string public_key) const;
+
+      // Key-addressed transfers (BTS-KA-1 / Fork 3)
+      vector<key_balance_object> get_key_balances( const protocol::pq_key_hash_type& key_hash )const;
+      optional<account_id_type> get_key_account( const protocol::pq_public_key_type& key )const;
+      vector<account_id_type> list_key_accounts()const;
 
       // Accounts
       vector<optional<account_object>> get_accounts( const vector<std::string>& account_names_or_ids,
@@ -163,6 +174,14 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       map<string, witness_id_type, std::less<>> lookup_witness_accounts(
             const string& lower_bound_name, uint32_t limit )const;
       uint64_t get_witness_count()const;
+      signed_transaction create_witness_pq( const string& owner_account,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
+      signed_transaction update_witness_pq( const string& witness_name,
+                                            const string& url,
+                                            const string& pq_signing_key,
+                                            bool broadcast = false )const;
 
       // Committee members
       vector<optional<committee_member_object>> get_committee_members(
@@ -188,10 +207,19 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       set<public_key_type> get_required_signatures( const signed_transaction& trx,
                                                     const flat_set<public_key_type>& available_keys )const;
       set<public_key_type> get_potential_signatures( const signed_transaction& trx )const;
+      set<protocol::pq_public_key_type> get_required_signatures_pq(
+            const signed_transaction& trx,
+            const flat_set<protocol::pq_public_key_type>& available_pq_keys )const;
+      set<protocol::pq_public_key_type> get_potential_signatures_pq(
+            const signed_transaction& trx )const;
       set<address> get_potential_address_signatures( const signed_transaction& trx )const;
       bool verify_authority( const signed_transaction& trx )const;
       bool verify_account_authority( const string& account_name_or_id,
                                      const flat_set<public_key_type>& signers )const;
+      bool verify_account_authority_pq( const string& account_name_or_id,
+                                        const flat_set<protocol::pq_public_key_type>& signers )const;
+
+      chain::pq_migration_stats get_pq_migration_stats()const;
       processed_transaction validate_transaction( const signed_transaction& trx )const;
       vector< fc::variant > get_required_fees( const vector<operation>& ops,
                                                const std::string& asset_id_or_symbol )const;
@@ -201,6 +229,18 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
 
       // Blinded balances
       vector<blinded_balance_object> get_blinded_balances( const flat_set<commitment_type>& commitments )const;
+       // Task 6: honest per-asset decoy depth for wallets/UIs (read-only).
+       flat_map<asset_id_type, uint32_t> get_stealth_effective_set()const;
+       // G2: per-asset stealth-output enumeration for decoy selection.
+       vector<blinded_balance_object> get_stealth_outputs(
+          asset_id_type asset_id, bool unspent_only )const;
+       // RP3: bulk-by-height recognition + nullifier scans (receive-path).
+       vector<stealth_recognition_entry> get_stealth_recognitions(
+          uint32_t from_block, uint32_t to_block )const;
+       vector<stealth_nullifier_entry> get_stealth_nullifiers(
+          uint32_t from_block, uint32_t to_block )const;
+
+       stealth_status_object get_stealth_status()const;
 
       // Withdrawals
       vector<withdraw_permission_object> get_withdraw_permissions_by_giver( const std::string account_id_or_name,
@@ -217,6 +257,8 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       vector<htlc_object> get_htlc_by_to( const std::string account_id_or_name,
                                           htlc_id_type start, uint32_t limit) const;
       vector<htlc_object> list_htlcs(const htlc_id_type lower_bound_id, uint32_t limit) const;
+
+      optional<registry_object> get_registry_entry( const std::string& account_id_or_name ) const;
 
    //private:
 
@@ -434,6 +476,21 @@ class database_api_impl : public std::enable_shared_from_this<database_api_impl>
       const graphene::api_helper_indexes::amount_in_collateral_index* amount_in_collateral_index;
       const graphene::api_helper_indexes::asset_in_liquidity_pools_index* asset_in_liquidity_pools_index;
       const graphene::api_helper_indexes::next_object_ids_index* next_object_ids_index;
+
+      //------------------------------------------------------------------------------
+      // R3-API-05: PQ migration stats rate limiting and caching
+      //------------------------------------------------------------------------------
+      // Cache refreshed on maintenance sweep; RPC calls return cached value to
+      // avoid unbounded O(N) full-state scans on the API thread.
+      mutable chain::pq_migration_stats   _pq_migration_cache;
+      mutable fc::time_point_sec          _pq_migration_cache_time;
+      // Rate limit: max calls per interval to prevent DoS via repeated scans.
+      mutable uint32_t                    _pq_migration_call_count = 0;
+      mutable fc::time_point_sec          _pq_migration_interval_start;
+
+      static constexpr uint32_t PQ_MIGRATION_CACHE_INTERVAL_SEC = 60;   // cache TTL
+      static constexpr uint32_t PQ_MIGRATION_MAX_CALLS_PER_INTERVAL = 10; // rate limit cap
+      static constexpr uint32_t PQ_MIGRATION_RATE_INTERVAL_SEC = 60;     // rate limit window
 };
 
 } } // graphene::app

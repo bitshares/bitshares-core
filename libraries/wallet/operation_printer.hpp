@@ -115,6 +115,20 @@ public:
    std::string operator()(const graphene::protocol::htlc_create_operation& op)const;
    std::string operator()(const graphene::protocol::htlc_redeem_operation& op)const;
    std::string operator()(const graphene::protocol::htlc_redeemed_operation& op)const;
+   std::string operator()(const graphene::protocol::unblind_to_pq_account_operation& op)const;
+   std::string operator()(const graphene::protocol::account_migrate_pq_operation& op)const;
+   std::string operator()(const graphene::protocol::recovery_commitment_operation& op)const;
+   std::string operator()(const graphene::protocol::key_transfer_operation& op)const;
+   std::string operator()(const graphene::protocol::key_claim_operation& op)const;
+   std::string operator()(const graphene::protocol::key_account_create_operation& op)const;
+   std::string operator()(const graphene::protocol::parity_review_operation& op)const;
+   // G2-3 stealth entries (ops 112/114/116): intentionally remote-free
+   // (raw ids + raw amounts, no get_asset/get_account lookups) so offline
+   // and air-gapped wallets can render blind history — blind amounts stay
+   // blind, only counts/ids/fee units print.
+   std::string operator()(const graphene::protocol::stealth_transfer_operation& op)const;
+   std::string operator()(const graphene::protocol::turnstile_reproof_operation& op)const;
+   std::string operator()(const graphene::protocol::stealth_explicit_spend_operation& op)const;
 
 protected:
    std::string print_memo( const fc::optional<graphene::protocol::memo_data>& memo)const;

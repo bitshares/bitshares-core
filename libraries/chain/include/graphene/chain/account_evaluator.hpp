@@ -24,6 +24,7 @@
 #pragma once
 #include <graphene/chain/evaluator.hpp>
 #include <graphene/chain/account_object.hpp>
+#include <graphene/protocol/account.hpp>
 
 namespace graphene { namespace chain {
 
@@ -67,6 +68,26 @@ public:
    void_result do_apply( const account_whitelist_operation& o);
 
    const account_object* listed_account;
+};
+
+class account_migrate_pq_evaluator : public evaluator<account_migrate_pq_evaluator>
+{
+public:
+   typedef account_migrate_pq_operation operation_type;
+
+   void_result do_evaluate( const account_migrate_pq_operation& o );
+   void_result do_apply( const account_migrate_pq_operation& o );
+
+   const account_object* acnt;
+};
+
+class recovery_commitment_evaluator : public evaluator<recovery_commitment_evaluator>
+{
+public:
+   typedef recovery_commitment_operation operation_type;
+
+   void_result do_evaluate( const recovery_commitment_operation& o );
+   void_result do_apply( const recovery_commitment_operation& o );
 };
 
 } } // graphene::chain

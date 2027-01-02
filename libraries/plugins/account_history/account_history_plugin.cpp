@@ -170,6 +170,14 @@ void account_history_plugin_impl::update_account_histories( const signed_block& 
                                           MUST_IGNORE_CUSTOM_OP_REQD_AUTHS( db.head_block_time() ) );
       }
 
+      // BTS-PQ-1 (WP-C6 item 5): PQ key authorities are captured in the full
+      // operation stored in operation_history_object (h.op = o_op->op above).
+      // PQ public keys are not accounts and therefore do not appear in the
+      // impacted account set, but they are preserved in the serialized operation
+      // JSON via FC reflection of pq_public_key_type / pq_gated fields. Legacy
+      // blocks emit zero bytes for PQ-gated fields, preserving historical index
+      // compatibility.
+
       if( op.result.is_type<extendable_operation_result>() )
       {
          const auto& op_result = op.result.get<extendable_operation_result>();

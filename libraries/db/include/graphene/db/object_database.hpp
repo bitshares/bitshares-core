@@ -180,6 +180,26 @@ namespace graphene { namespace db {
          index& get_mutable_index(const object_id_type& id)  { return get_mutable_index(id.space(),id.type());   }
          index& get_mutable_index(uint8_t space_id, uint8_t type_id);
 
+         /**
+          * Iterate over all primary indexes in the database.
+          *
+          * Calls the given functor for each index. The functor receives the
+          * space_id, type_id, and a reference to the index. This is used for
+          * operations that need to process all objects in canonical order
+          * (space_id, then type_id, then object ID).
+          */
+         template<typename Functor>
+         void for_each_index( Functor&& f )const
+         {
+            for( uint8_t space_id = 0; space_id < _index.size(); ++space_id )
+            {
+               for( uint8_t type_id = 0; type_id < _index[space_id].size(); ++type_id )
+               {
+                  if( _index[space_id][type_id] )
+                     f( space_id, type_id, *_index[space_id][type_id] );
+               }
+            }
+         }
      private:
 
          friend class base_primary_index;

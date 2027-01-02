@@ -51,7 +51,7 @@ class elasticsearch_plugin_impl
 
       struct plugin_options
       {
-         std::string elasticsearch_url = "http://localhost:9200/";
+         std::string elasticsearch_url = "http:// localhost:9200/";
          std::string auth = "";
          uint32_t bulk_replay = 10000;
          uint32_t bulk_sync = 100;
@@ -88,7 +88,7 @@ class elasticsearch_plugin_impl
 
       std::unique_ptr<graphene::utilities::es_client> es;
 
-      vector <string> bulk_lines; //  vector of op lines
+      vector <string> bulk_lines; // vector of op lines
       size_t approximate_bulk_size = 0;
 
       bulk_struct bulk_line_struct;
@@ -203,6 +203,14 @@ void elasticsearch_plugin_impl::update_account_histories( const signed_block& b 
                impacted.insert( a );
          }
       }
+
+      // BTS-PQ-1 (WP-C6 item 5): PQ key authorities are captured in the full
+      // operation stored in operation_history_object (h.op = o_op->op).
+      // PQ public keys are not accounts and therefore do not appear in the
+      // impacted account set, but they are preserved in the serialized operation
+      // JSON via FC reflection of pq_public_key_type / pq_gated fields. Legacy
+      // blocks emit zero bytes for PQ-gated fields, preserving historical index
+      // compatibility.
 
       for( const auto& a : other )
          for( const auto& item : a.account_auths )
@@ -509,7 +517,7 @@ void elasticsearch_plugin::plugin_set_program_options(
 {
    cli.add_options()
          ("elasticsearch-node-url", boost::program_options::value<std::string>(),
-               "Elastic Search database node url(http://localhost:9200/)")
+               "Elastic Search database node url(http:// localhost:9200/)")
          ("elasticsearch-basic-auth", boost::program_options::value<std::string>(),
                "Pass basic auth to elasticsearch database('')")
          ("elasticsearch-bulk-replay", boost::program_options::value<uint32_t>(),

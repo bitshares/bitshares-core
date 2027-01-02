@@ -68,11 +68,38 @@ struct hardfork_visitor {
                                                 protocol::credit_deal_repay_operation,
                                                 protocol::credit_deal_expired_operation >;
    using credit_deal_update_op = fc::typelist::list< protocol::credit_deal_update_operation >;
+   using anchor_ops = fc::typelist::list< protocol::attest_anchor_operation,
+                                           protocol::dispute_anchor_operation >;
+
+   /// PQ operations gated by BTS-PQ-1 hardfork
+   /// BTS-KA-1 Fork 3 ops gated by pq_key_addressing_active (subset of pq_serialization_active)
+   using pq_ops = fc::typelist::list< protocol::account_migrate_pq_operation,
+                                      protocol::unblind_to_pq_account_operation,
+                                      protocol::recovery_commitment_operation,
+                                      protocol::key_transfer_operation,
+                                      protocol::key_claim_operation,
+                                      protocol::key_account_create_operation,
+                                      protocol::key_to_key_transfer_operation,
+                                      protocol::key_to_blind_transfer_operation,
+                                      protocol::blind_to_key_transfer_operation,
+                                      protocol::key_to_account_transfer_operation,
+                                      protocol::committee_member_emergency_sunset_operation >;
+
+   using stealth_ops = fc::typelist::list< protocol::stealth_transfer_operation,
+                                           protocol::freeze_blind_operation,
+                                           protocol::turnstile_reproof_operation,
+                                           protocol::parity_review_operation,
+                                           protocol::stealth_explicit_spend_operation >;
 
    fc::time_point_sec now;
+   bool pq_serialization_active = false;
+   bool stealth_active = false;
 
    /// @note using head block time for all operations
    explicit hardfork_visitor(const fc::time_point_sec& head_block_time) : now(head_block_time) {}
+
+   void set_pq_serialization_active( bool active ) { pq_serialization_active = active; }
+   void set_stealth_active( bool active ) { stealth_active = active; }
 
    /// The real visitor implementations. Future operation types get added in here.
    /// @{
@@ -103,6 +130,15 @@ struct hardfork_visitor {
    template<typename Op>
    std::enable_if_t<fc::typelist::contains<liquidity_pool_update_op, Op>(), bool>
    visit() { return HARDFORK_CORE_2604_PASSED(now); }
+   template<typename Op>
+   std::enable_if_t<fc::typelist::contains<pq_ops, Op>(), bool>
+   visit() { return pq_serialization_active; }
+   template<typename Op>
+   std::enable_if_t<fc::typelist::contains<anchor_ops, Op>(), bool>
+   visit() { return pq_serialization_active; }
+   template<typename Op>
+   std::enable_if_t<fc::typelist::contains<stealth_ops, Op>(), bool>
+   visit() { return stealth_active; }
    /// @}
 
    /// typelist::runtime::dispatch adaptor

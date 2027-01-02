@@ -23,9 +23,11 @@
  */
 
 #pragma once
+#include <fc/io/pq_format.hpp>
 #include <graphene/protocol/base.hpp>
 #include <graphene/protocol/asset.hpp>
 #include <graphene/protocol/authority.hpp>
+#include <graphene/protocol/memo.hpp>
 
 namespace graphene { namespace protocol {
 
@@ -160,6 +162,9 @@ struct transfer_to_blind_operation : public base_operation
    account_id_type       from;
    blind_factor_type     blinding_factor;
    vector<blind_output>  outputs;
+   /// Per-output openings (appended-last). PQ-gated: empty in legacy format,
+   /// present in current format. Updated in apply via .value().
+   fc::raw::pq_gated< vector<blind_factor_type> > per_output_openings;
 
    account_id_type fee_payer()const { return from; }
    void            validate()const;
@@ -181,6 +186,7 @@ struct transfer_from_blind_operation : public base_operation
    account_id_type       to;
    blind_factor_type     blinding_factor;
    vector<blind_input>   inputs;
+   optional<memo_data>   memo; // FS-1A: stealth→acct exit memo via pq_memo_key
 
    account_id_type fee_payer()const { return GRAPHENE_TEMP_ACCOUNT; }
    void            validate()const;
@@ -245,6 +251,9 @@ struct blind_transfer_operation : public base_operation
    asset                 fee;
    vector<blind_input>   inputs;
    vector<blind_output>  outputs;
+   /// Per-output openings (appended-last). PQ-gated: empty in legacy format,
+   /// present in current format. Updated in apply via .value().
+   fc::raw::pq_gated< vector<blind_factor_type> > per_output_openings;
     
    /** graphene TEMP account */
    account_id_type fee_payer()const;
@@ -259,6 +268,38 @@ struct blind_transfer_operation : public base_operation
 };
 
 ///@} endgroup stealth
+
+/**
+ *  @ingroup stealth
+ *  @brief Exit-window helper: converts a blinded balance to a regular account balance
+ *  during the PQ migration exit window. Allows users to move quantum-vulnerable
+ *  blinded funds to post-quantum authorities before the legacy sunset.
+ */
+struct unblind_to_pq_account_operation : public base_operation
+{
+   struct fee_params_t {
+      uint64_t fee = 5 * GRAPHENE_BLOCKCHAIN_PRECISION;
+      uint32_t price_per_kbyte = GRAPHENE_BLOCKCHAIN_PRECISION;
+   };
+
+   asset                 fee;
+   asset                 amount;           ///< total amount being unblinded from inputs
+   vector<blind_input>   inputs;
+   account_id_type       to;           ///< destination account (may hold PQ keys)
+   optional<pq_kem_key_type> pq_memo_key;  ///< new PQ memo key for the destination account
+   optional<memo_data>   memo; // FS-1A: stealth→acct exit memo via pq_memo_key
+   blind_factor_type     blinding_factor;
+
+   account_id_type fee_payer()const { return to; }
+   void            validate()const;
+   share_type      calculate_fee(const fee_params_t& )const;
+
+   void            get_required_authorities( vector<authority>& a )const
+   {
+      for( const auto& in : inputs )
+         a.push_back( in.owner );
+   }
+};
 
 } } // graphene::protocol
 
@@ -275,14 +316,17 @@ FC_REFLECT( graphene::protocol::blind_input,
 FC_REFLECT( graphene::protocol::blind_output,
             (commitment)(range_proof)(owner)(stealth_memo) )
 FC_REFLECT( graphene::protocol::transfer_to_blind_operation,
-            (fee)(amount)(from)(blinding_factor)(outputs) )
+            (fee)(amount)(from)(blinding_factor)(outputs)(per_output_openings) )
 FC_REFLECT( graphene::protocol::transfer_from_blind_operation,
             (fee)(amount)(to)(blinding_factor)(inputs) )
 FC_REFLECT( graphene::protocol::blind_transfer_operation,
-            (fee)(inputs)(outputs) )
+            (fee)(inputs)(outputs)(per_output_openings) )
 FC_REFLECT( graphene::protocol::transfer_to_blind_operation::fee_params_t, (fee)(price_per_output) )
 FC_REFLECT( graphene::protocol::transfer_from_blind_operation::fee_params_t, (fee) )
 FC_REFLECT( graphene::protocol::blind_transfer_operation::fee_params_t, (fee)(price_per_output) )
+FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation,
+            (fee)(amount)(inputs)(to)(pq_memo_key)(blinding_factor) )
+FC_REFLECT( graphene::protocol::unblind_to_pq_account_operation::fee_params_t, (fee)(price_per_kbyte) )
 
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_to_blind_operation::fee_params_t )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_from_blind_operation::fee_params_t )
@@ -290,3 +334,5 @@ GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::blind_transfer_oper
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_to_blind_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::transfer_from_blind_operation )
 GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::blind_transfer_operation )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::unblind_to_pq_account_operation::fee_params_t )
+GRAPHENE_DECLARE_EXTERNAL_SERIALIZATION( graphene::protocol::unblind_to_pq_account_operation )

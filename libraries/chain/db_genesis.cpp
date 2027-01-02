@@ -34,6 +34,7 @@
 #include <graphene/chain/fba_object.hpp>
 #include <graphene/chain/global_property_object.hpp>
 #include <graphene/chain/market_object.hpp>
+#include <graphene/chain/stealth_object.hpp>
 #include <graphene/chain/vesting_balance_object.hpp>
 #include <graphene/chain/witness_object.hpp>
 #include <graphene/chain/witness_schedule_object.hpp>
@@ -82,8 +83,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
          n.membership_expiration_date = time_point_sec::maximum();
          n.network_fee_percentage = GRAPHENE_DEFAULT_NETWORK_PERCENT_OF_FEE;
          n.lifetime_referrer_fee_percentage = GRAPHENE_100_PERCENT - GRAPHENE_DEFAULT_NETWORK_PERCENT_OF_FEE;
-         n.owner.weight_threshold = 1;
-         n.active.weight_threshold = 1;
+         n.owner.set_weight_threshold(1);
+         n.active.set_weight_threshold(1);
          n.name = "committee-account";
          n.statistics = create<account_statistics_object>( [&n](account_statistics_object& s){
                            s.owner = n.id;
@@ -100,8 +101,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 1;
-       a.active.weight_threshold = 1;
+       a.owner.set_weight_threshold(1);
+       a.active.set_weight_threshold(1);
        a.registrar = GRAPHENE_WITNESS_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -117,8 +118,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 1;
-       a.active.weight_threshold = 1;
+       a.owner.set_weight_threshold(1);
+       a.active.set_weight_threshold(1);
        a.registrar = GRAPHENE_RELAXED_COMMITTEE_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -134,8 +135,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 1;
-       a.active.weight_threshold = 1;
+       a.owner.set_weight_threshold(1);
+       a.active.set_weight_threshold(1);
        a.registrar = GRAPHENE_NULL_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -155,8 +156,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                          s.owner = a.id;
                          s.name = a.name;
                       }).id;
-       a.owner.weight_threshold = 0;
-       a.active.weight_threshold = 0;
+       a.owner.set_weight_threshold(0);
+       a.active.set_weight_threshold(0);
        a.registrar = GRAPHENE_TEMP_ACCOUNT;
        a.referrer = a.registrar;
        a.lifetime_referrer = a.registrar;
@@ -183,8 +184,8 @@ void database::init_genesis(const genesis_state_type& genesis_state)
                             s.owner = a.id;
                             s.name = a.name;
                          }).id;
-          a.owner.weight_threshold = 1;
-          a.active.weight_threshold = 1;
+          a.owner.set_weight_threshold(1);
+          a.active.set_weight_threshold(1);
           a.registrar = account_id_type(id);
           a.referrer = a.registrar;
           a.lifetime_referrer = a.registrar;
@@ -586,6 +587,17 @@ void database::init_genesis(const genesis_state_type& genesis_state)
    });
 
    FC_ASSERT( get_index<fba_accumulator_object>().get_next_id() == fba_accumulator_id_type( fba_accumulator_id_count ) );
+
+   // G1 (STEALTH hardfork): singleton consensus state for the stealth subsystem.
+   // Created at genesis (dormant until STEALTH activation, recorded at the first
+   // post-STEALTH maintenance). Older databases replaying without it are handled
+   // lazily by the stealth accessors (create-on-demand in maintenance/apply paths;
+   // read paths treat a missing singleton as pre-activation defaults).
+   create<stealth_status_object>( []( stealth_status_object& s ) {
+      // All fields default-constructed: blind_halted=false, counters zero,
+      // activation times zero (pre-activation), empty vote/shadow maps.
+   } );
+   FC_ASSERT( get_index<stealth_status_object>().get_next_id() == stealth_status_id_type( 1 ) );
 
    //debug_dump(); // for debug
 

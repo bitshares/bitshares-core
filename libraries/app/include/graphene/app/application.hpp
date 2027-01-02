@@ -50,6 +50,8 @@ namespace graphene { namespace app {
          uint32_t api_limit_get_market_history = 200;
          uint32_t api_limit_get_trade_history = 100;
          uint32_t api_limit_get_trade_history_by_sequence = 100;
+         uint32_t api_limit_get_oracles = 100;
+         uint32_t api_limit_get_reference_assets = 100;
          uint32_t api_limit_get_liquidity_pool_history = 101;
          uint32_t api_limit_get_top_markets = 100;
          uint32_t api_limit_get_assets = 101;

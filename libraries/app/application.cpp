@@ -28,6 +28,9 @@
 
 #include <graphene/chain/db_with.hpp>
 #include <graphene/chain/genesis_state.hpp>
+#include <graphene/chain/p2p_history_packager.hpp>
+#include <graphene/chain/p2p_history_manifest.hpp>
+#include <graphene/chain/p2p_history_client.hpp>
 #include <graphene/protocol/fee_schedule.hpp>
 #include <graphene/protocol/types.hpp>
 
@@ -38,6 +41,7 @@
 
 #include <graphene/utilities/key_conversion.hpp>
 #include <graphene/chain/worker_evaluator.hpp>
+#include <graphene/chain/state_snapshot.hpp>
 
 #include <fc/asio.hpp>
 #include <fc/io/fstream.hpp>
@@ -51,6 +55,9 @@
 #include <boost/algorithm/string.hpp>
 
 #include <iostream>
+#include <algorithm>
+#include <vector>
+#include <map>
 
 #include <fc/log/file_appender.hpp>
 #include <fc/log/logger.hpp>
@@ -64,6 +71,9 @@ using net::item_id;
 using net::message;
 using net::block_message;
 using net::trx_message;
+using net::chunk_manifest_response;
+using net::segment_summary;
+using net::segment_response;
 
 using chain::block_header;
 using chain::signed_block_header;
@@ -600,6 +610,64 @@ void application_impl::startup()
    if( _options->count("enable-p2p-network") > 0 )
       enable_p2p_network = _options->at("enable-p2p-network").as<bool>();
 
+   // Phase 3: Enable pruning only when explicitly requested
+   // (opt-in, never mandatory per BSIP §7). The option has a default value,
+   // so count() is always non-zero; the boolean value decides.
+   if( _options->count("enable-pruning") > 0 &&
+       _options->at("enable-pruning").as<bool>() )
+   {
+      FC_ASSERT( _options->count("oldest-trusted-pin") > 0,
+                 "--oldest-trusted-pin is required when --enable-pruning is true" );
+      _chain_db->set_oldest_trusted_pin( _options->at("oldest-trusted-pin").as<uint32_t>() );
+      if( _options->count("pruning-reorg-margin") > 0 )
+         _chain_db->set_pruning_reorg_margin( _options->at("pruning-reorg-margin").as<uint32_t>() );
+      if( _options->count("archive-tier-url") > 0 )
+         _chain_db->set_archive_tier_url( _options->at("archive-tier-url").as<std::string>() );
+      _chain_db->enable_pruning();
+      ilog( "Pruning enabled below pin ${p} with reorg margin ${m}",
+            ("p", _chain_db->oldest_trusted_pin())("m", _chain_db->pruning_reorg_margin()) );
+   }
+
+   // Phase 3 rolling window: prune below a boundary that advances with head,
+   // snapped to pinned anchors (mutually exclusive with --oldest-trusted-pin).
+   if( _options->count("rolling-window-days") > 0 &&
+       _options->at("rolling-window-days").as<uint32_t>() > 0 )
+   {
+      FC_ASSERT( _options->count("oldest-trusted-pin") == 0,
+                 "--rolling-window-days and --oldest-trusted-pin are mutually exclusive" );
+      _chain_db->set_rolling_window_days( _options->at("rolling-window-days").as<uint32_t>() );
+      if( _options->count("pruning-reorg-margin") > 0 )
+         _chain_db->set_pruning_reorg_margin( _options->at("pruning-reorg-margin").as<uint32_t>() );
+      if( _options->count("archive-tier-url") > 0 )
+         _chain_db->set_archive_tier_url( _options->at("archive-tier-url").as<std::string>() );
+      _chain_db->enable_pruning();
+      ilog( "Rolling pruned window enabled: ${d} days below head, snapped to pinned anchors",
+            ("d", _chain_db->rolling_window_days()) );
+   }
+
+   // P2P history transport: opt-in serving of retained blocks to peers.
+   if( _options->count("p2p-history-enable-serving") > 0 &&
+       _options->at("p2p-history-enable-serving").as<bool>() )
+   {
+      _p2p_history_enable_serving = true;
+      if( _options->count("p2p-history-chunk-size") > 0 )
+         _p2p_history_chunk_size = _options->at("p2p-history-chunk-size").as<uint32_t>();
+      ilog( "P2P history serving enabled: ${s} anchors per chunk",
+            ("s", _p2p_history_chunk_size) );
+   }
+
+   if( _options->count("state-snapshot") > 0 )
+   {
+      // Phase 2: boot from state snapshot instead of replaying from genesis (Phase 2)
+      auto snapshot_path = _options->at("state-snapshot").as<std::string>();
+      ilog("Booting from state snapshot: ${p}", ("p", snapshot_path));
+      auto genesis_loader = [this](){
+         return initialize_genesis_state();
+      };
+      _chain_db->open_from_snapshot( _data_dir / "blockchain", fc::path(snapshot_path), genesis_loader, GRAPHENE_CURRENT_DB_VERSION );
+      return;
+   }
+
    open_chain_database();
 
    startup_plugins();
@@ -755,6 +823,10 @@ void application_impl::handle_message(const message& message_to_process)
 bool application_impl::is_included_block(const block_id_type& block_id)
 {
   uint32_t block_num = block_header::num_from_id(block_id);
+  // Blocks below the retained range were pruned (§7); they cannot be
+  // verified against the local block log any more.
+  if( block_num < _chain_db->oldest_retained_block_num() )
+     return false;
   block_id_type block_id_in_preferred_chain = _chain_db->get_block_id_for_num(block_num);
   return block_id == block_id_in_preferred_chain;
 }
@@ -826,14 +898,222 @@ message application_impl::get_item(const item_id& id)
    {
       auto opt_block = _chain_db->fetch_block_by_id(id.item_hash);
       if( !opt_block )
-         elog("Couldn't find block ${id} -- corresponding ID in our chain is ${id2}",
-              ("id", id.item_hash)("id2", _chain_db->get_block_id_for_num(block_header::num_from_id(id.item_hash))));
-      FC_ASSERT( opt_block.valid() );
+      {
+         // The block may have been pruned below the oldest trusted pin
+         // (Phase 3, §7). Report it as unavailable so the peer can seek an
+         // archive provider; do not pretend this node is broken.
+         wlog("Block ${id} not available locally (pruned below the oldest trusted pin?)",
+              ("id", id.item_hash));
+         FC_THROW_EXCEPTION(fc::key_not_found_exception,
+                            "Block ${id} is not available on this node", ("id", id.item_hash));
+      }
       // ilog("Serving up block #${num}", ("num", opt_block->block_num()));
+      // Serve the block in the format it was produced in. A peer recomputes
+      // the id from the served bytes, so re-packing a legacy block under the
+      // current format makes the block unlinkable.
+      fc::raw::scoped_pq_format fmt(
+         _chain_db->serialization_format_for_block( block_header::num_from_id( id.item_hash ) ) );
       return block_message(std::move(*opt_block));
    }
+   // Transaction branch: pack in the format matching whether PQ serialization
+   // is active, so PQ-gated fields (pq_signatures) are not dropped on the wire.
+   fc::raw::scoped_pq_format fmt(
+      _chain_db->is_pq_serialization_active()
+         ? fc::raw::pq_format::current
+         : fc::raw::pq_format::legacy );
    return trx_message( _chain_db->get_recent_transaction( id.item_hash ) );
 } FC_CAPTURE_AND_RETHROW( (id) ) } // GCOVR_EXCL_LINE
+
+bool application_impl::has_chunk_manifest( uint32_t start_height, uint32_t end_height )
+{ try {
+   // Serving is opt-in: never serve blocks unless explicitly enabled (PH-G14).
+   if( !_p2p_history_enable_serving )
+      return false;
+   if( end_height <= start_height )
+      return false;
+   uint32_t oldest = _chain_db->oldest_retained_block_num();
+   // Never serve below the retained boundary (PH-G14).
+   if( start_height + 1 < oldest )
+      return false;
+   for( uint32_t num = start_height + 1; num <= end_height; ++num )
+      if( !_chain_db->fetch_raw_block( num ) )
+         return false;
+   return true;
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height) ) }
+
+message application_impl::get_chunk_manifest( uint32_t start_height, uint32_t end_height )
+{ try {
+   if( !has_chunk_manifest( start_height, end_height ) )
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "chunk ${s}-${e} is not available on this node", ("s", start_height)( "e", end_height ) );
+
+   graphene::chain::chunk_package pkg = graphene::chain::package_chunk( _chain_db->block_db(), 0, start_height, end_height,
+                                                                        graphene::chain::segment_codec_raw, 512 * 1024 );
+   graphene::chain::chunk_manifest manifest = graphene::chain::generate_manifest( pkg, _chain_db->get_chain_id() );
+
+   chunk_manifest_response response;
+   response.start_height = manifest.start_height;
+   response.end_height = manifest.end_height;
+   response.start_block_id = manifest.start_block_id;
+   response.end_block_id = manifest.end_block_id;
+   response.block_count = manifest.block_count;
+   response.chunk_hash = manifest.chunk_hash;
+   response.segments.reserve( manifest.segments.size() );
+   for( const auto& seg : manifest.segments )
+   {
+      segment_summary summary;
+      summary.segment_index = seg.segment_index;
+      summary.start_height = seg.start_height;
+      summary.end_height = seg.end_height;
+      summary.block_count = seg.block_count;
+      summary.stored_size = seg.stored_size;
+      summary.uncompressed_size = seg.uncompressed_size;
+      summary.codec = seg.codec;
+      summary.segment_hash = seg.segment_hash;
+      response.segments.push_back( summary );
+   }
+   return message( response );
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height) ) }
+
+bool application_impl::has_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index )
+{ try {
+   if( !has_chunk_manifest( start_height, end_height ) )
+      return false;
+   graphene::chain::chunk_package pkg = graphene::chain::package_chunk( _chain_db->block_db(), 0, start_height, end_height,
+                                                                        graphene::chain::segment_codec_raw, 512 * 1024 );
+   return segment_index < pkg.segments.size();
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height)(segment_index) ) }
+
+message application_impl::get_segment( uint32_t start_height, uint32_t end_height, uint32_t segment_index )
+{ try {
+   if( !has_segment( start_height, end_height, segment_index ) )
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "segment ${i} of chunk ${s}-${e} is not available on this node",
+                          ("i", segment_index)( "s", start_height )( "e", end_height ) );
+
+   graphene::chain::chunk_package pkg = graphene::chain::package_chunk( _chain_db->block_db(), 0, start_height, end_height,
+                                                                        graphene::chain::segment_codec_raw, 512 * 1024 );
+   const auto& seg = pkg.segments.at( segment_index );
+   auto stored = graphene::chain::segment_bytes( _chain_db->block_db(), seg );
+   if( !stored )
+      FC_THROW_EXCEPTION( fc::key_not_found_exception,
+                          "segment ${i} of chunk ${s}-${e} could not be read",
+                          ("i", segment_index)( "s", start_height )( "e", end_height ) );
+
+   segment_response response;
+   response.start_height = seg.start_height;
+   response.end_height = seg.end_height;
+   response.segment_index = seg.segment_index;
+   response.data = std::move( *stored );
+   return message( response );
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height)(segment_index) ) }
+
+uint32_t application_impl::get_oldest_retained_block_num() const
+{
+   return _chain_db->oldest_retained_block_num();
+}
+
+bool application_impl::sync_history_chunk( uint32_t start_height, uint32_t end_height )
+{ try {
+   if( !_p2p_network )
+      return false;
+   if( end_height <= start_height )
+      return false;
+
+   const fc::sha256 chain_id = _chain_db->get_chain_id();
+
+   // Find a peer that advertises chunk serving and covers our retained range.
+   auto peer = _p2p_network->find_chunk_serving_peer( start_height );
+   if( !peer )
+   {
+      wlog( "No chunk-serving peer available for chunk ${s}-${e}",
+            ("s", start_height)( "e", end_height ) );
+      return false;
+   }
+
+   // Step 1: request manifest
+   size_t manifest_req = _p2p_network->request_chunk_manifest( start_height, end_height );
+   auto manifest_promise = _p2p_network->take_history_promise( manifest_req );
+   message manifest_msg = manifest_promise->get_future().get();
+
+   chunk_manifest_response manifest_resp = manifest_msg.as<chunk_manifest_response>();
+   chunk_manifest manifest;
+   manifest.start_height = manifest_resp.start_height;
+   manifest.end_height = manifest_resp.end_height;
+   manifest.start_block_id = manifest_resp.start_block_id;
+   manifest.end_block_id = manifest_resp.end_block_id;
+   manifest.block_count = manifest_resp.block_count;
+   manifest.chunk_hash = manifest_resp.chunk_hash;
+   manifest.chain_id = chain_id;
+   manifest.segments.reserve( manifest_resp.segments.size() );
+   for( const auto& s : manifest_resp.segments )
+   {
+      segment_info seg;
+      seg.segment_index = s.segment_index;
+      seg.start_height = s.start_height;
+      seg.end_height = s.end_height;
+      seg.block_count = s.block_count;
+      seg.stored_size = s.stored_size;
+      seg.uncompressed_size = s.uncompressed_size;
+      seg.codec = (segment_codec)s.codec;
+      seg.segment_hash = s.segment_hash;
+      manifest.segments.push_back( seg );
+   }
+
+   // Step 2: verify manifest internally (endpoint binding)
+   auto tmp_manifest = fetch_and_verify_manifest( *_chain_db, chain_id, start_height, end_height,
+                                                  [&]( uint32_t s, uint32_t e ) -> optional<chunk_manifest> {
+                                                     return manifest;
+                                                  } );
+   if( !tmp_manifest )
+   {
+      wlog( "Manifest verification failed for chunk ${s}-${e}",
+            ("s", start_height)( "e", end_height ) );
+      return false;
+   }
+
+   // Step 3: fetch and verify each segment, then push blocks
+   auto fetch_segment = [&]( uint32_t s, uint32_t e, uint32_t index ) -> optional<std::vector<char>> {
+      size_t req = _p2p_network->request_segment( s, e, index );
+      auto prom = _p2p_network->take_history_promise( req );
+      message seg_msg = prom->get_future().get();
+      segment_response seg_resp = seg_msg.as<segment_response>();
+      return seg_resp.data;
+   };
+
+   auto result = fetch_and_verify_chunk( manifest, fetch_segment );
+   if( !result.success )
+   {
+      wlog( "Chunk verification failed for ${s}-${e}: ${err}",
+            ("s", start_height)( "e", end_height )( "err", result.error ) );
+      return false;
+   }
+
+   // Step 4: push each block through normal validation
+   // canonical_blocks is concatenated packed signed_block bytes; unpack each
+   fc::datastream<const char*> ds( result.canonical_blocks.data(), result.canonical_blocks.size() );
+   uint32_t pushed = 0;
+   while( ds.tellp() < (int64_t)result.canonical_blocks.size() )
+   {
+      try
+      {
+         signed_block blk;
+         fc::raw::unpack( ds, blk );
+         _chain_db->push_block( blk, 0 );
+         ++pushed;
+      }
+      catch( const fc::exception& e )
+      {
+         wlog( "Failed to push block at offset ${o}: ${e}",
+               ("o", (uint32_t)ds.tellp())( "e", e.to_detail_string() ) );
+         return false;
+      }
+   }
+
+   ilog( "Synced ${n} blocks from chunk ${s}-${e} via P2P history transport",
+         ("n", pushed)( "s", start_height )( "e", end_height ) );
+   return true;
+} FC_CAPTURE_AND_RETHROW( (start_height)(end_height) ) }
 
 chain_id_type application_impl::get_chain_id() const
 {
@@ -965,11 +1245,21 @@ std::vector<item_hash_t> application_impl::get_blockchain_synopsis(const item_ha
         }
         catch (const fc::exception& e)
         {
-          // unable to get fork history for some reason.  maybe not linked?
-          // we can't return a synopsis of its chain
-          elog( "Unable to construct a blockchain synopsis for reference hash ${hash}: ${exception}",
-                ("hash", reference_point)("exception", e) );
-          throw;
+          if( block_header::num_from_id(reference_point) < _chain_db->oldest_retained_block_num() )
+          {
+            // The peer references a block below our retained range (pruned,
+            // §7). Summarize from the oldest retained block to head instead.
+            high_block_num = _chain_db->head_block_num();
+            non_fork_high_block_num = high_block_num;
+          }
+          else
+          {
+            // unable to get fork history for some reason.  maybe not linked?
+            // we can't return a synopsis of its chain
+            elog( "Unable to construct a blockchain synopsis for reference hash ${hash}: ${exception}",
+                  ("hash", reference_point)("exception", e) );
+            throw;
+          }
         }
         if (non_fork_high_block_num < low_block_num)
         {
@@ -992,6 +1282,11 @@ std::vector<item_hash_t> application_impl::get_blockchain_synopsis(const item_ha
 
     if( low_block_num == 0)
        low_block_num = 1;
+
+    // A pruned node cannot serve blocks below the oldest retained block;
+    // clamp the synopsis start so get_block_id_for_num never reads a
+    // pruned entry (§7).
+    low_block_num = std::max( low_block_num, _chain_db->oldest_retained_block_num() );
 
     // at this point:
     // low_block_num is the block before the first block we can undo,
@@ -1073,6 +1368,12 @@ uint8_t application_impl::get_current_block_interval_in_seconds() const
 {
    FC_ASSERT( _chain_db, "Chain database is not operational" );
    return _chain_db->get_global_properties().parameters.block_interval;
+}
+
+uint32_t application_impl::get_pq_activation_height() const
+{
+   FC_ASSERT( _chain_db, "Chain database is not operational" );
+   return _chain_db->get_global_properties().pq_activation_height;
 }
 
 void application_impl::shutdown()

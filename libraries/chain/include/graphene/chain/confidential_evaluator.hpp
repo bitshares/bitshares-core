@@ -22,6 +22,7 @@
  * THE SOFTWARE.
  */
 #pragma once
+#include <graphene/protocol/confidential.hpp>
 #include <graphene/chain/evaluator.hpp>
 #include <graphene/chain/types.hpp>
 
@@ -58,6 +59,20 @@ class blind_transfer_evaluator : public evaluator<blind_transfer_evaluator>
       void_result do_apply( const blind_transfer_operation& o ) ;
 
       virtual void pay_fee() override;
+};
+
+/**
+ *  @brief Exit-window evaluator: unblind confidential balances to a PQ account.
+ *  Allows migration of quantum-vulnerable blinded funds to post-quantum
+ *  authorities during the governed exit window.
+ */
+class unblind_to_pq_account_evaluator : public evaluator<unblind_to_pq_account_evaluator>
+{
+   public:
+      typedef unblind_to_pq_account_operation operation_type;
+
+      void_result do_evaluate( const unblind_to_pq_account_operation& o );
+      void_result do_apply( const unblind_to_pq_account_operation& o ) ;
 };
 
 } } // namespace graphene::chain

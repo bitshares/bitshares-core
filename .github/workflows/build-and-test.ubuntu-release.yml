@@ -7,8 +7,10 @@ jobs:
   test-release:
     name: Build and test in Release mode
     strategy:
+      fail-fast: false
       matrix:
-        os: [ ubuntu-24.04 ]
+        os: [ ubuntu-24.04, ubuntu-26.04 ]
+        fc_pq_impl: [ openssl, aws-lc, liboqs ]
     runs-on: ${{ matrix.os }}
     services:
       elasticsearch8:
@@ -28,7 +30,9 @@ jobs:
         sudo apt-get install -y \
                      ccache \
                      parallel \
+                     cmake \
                      libboost-thread-dev \
+                     libboost-iostreams-dev \
                      libboost-date-time-dev \
                      libboost-system-dev \
                      libboost-filesystem-dev \
@@ -38,7 +42,43 @@ jobs:
                      libboost-context-dev \
                      libboost-regex-dev \
                      libboost-coroutine-dev \
-                     libcurl4-openssl-dev
+                     libzstd-dev \
+                     libbz2-dev \
+                     liblzma-dev \
+                     libcurl4-openssl-dev \
+                     build-essential \
+                     git
+        # OpenSSL 3.5 is required for FC_PQ_IMPL=openssl (FIPS-aligned backend).
+        # Distro libssl-dev on ubuntu-24.04 is OpenSSL 3.0 which is insufficient.
+        if [ "${{ matrix.fc_pq_impl }}" = "openssl" ]; then
+          wget -q https://www.openssl.org/source/openssl-3.5.0.tar.gz
+          tar xzf openssl-3.5.0.tar.gz
+          pushd openssl-3.5.0
+          ./Configure --prefix=/workspace/openssl-3.5 no-shared no-tests no-hw no-dso
+          make -j2
+          make install_sw
+          popd
+          export OPENSSL_ROOT_DIR=/workspace/openssl-3.5
+          export PATH=/workspace/openssl-3.5/bin:$PATH
+          echo "OPENSSL_ROOT_DIR=/workspace/openssl-3.5" >> $GITHUB_ENV
+        fi
+        # AWS-LC (FIPS-aligned backend) built from source when selected.
+        if [ "${{ matrix.fc_pq_impl }}" = "aws-lc" ]; then
+          wget -q https://github.com/aws/aws-lc/archive/refs/tags/1.8.0.tar.gz
+          tar xzf 1.8.0.tar.gz
+          pushd aws-lc-1.8.0
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/workspace/aws-lc
+          cmake --build build -j2
+          cmake --install build
+          popd
+          export AWSLC_ROOT=/workspace/aws-lc
+          echo "AWSLC_ROOT=/workspace/aws-lc" >> $GITHUB_ENV
+        fi
+        # liboqs backend via OQS_ROOT_DIR when selected.
+        if [ "${{ matrix.fc_pq_impl }}" = "liboqs" ]; then
+          sudo apt-get install -y liboqs-dev || true
+          echo "OQS_ROOT_DIR=/usr" >> $GITHUB_ENV
+        fi
         sudo apt-get auto-remove -y
         sudo apt-get clean -y
         df -h
@@ -58,6 +98,9 @@ jobs:
               -D CMAKE_C_COMPILER_LAUNCHER=ccache \
               -D CMAKE_CXX_COMPILER=g++ \
               -D CMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -DFC_PQ_IMPL=${{ matrix.fc_pq_impl }} \
+              -DOPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT_DIR }} \
+              -DAWSLC_ROOT=${{ env.AWSLC_ROOT }} \
               ..
         popd
     - name: Load Cache
@@ -75,6 +118,11 @@ jobs:
         make -j 2 -C _build
         df -h
         ccache --show-stats
+    - name: PQ KAT tests
+      run: |
+        export OPENSSL_ROOT_DIR=${{ env.OPENSSL_ROOT_DIR }}
+        _build/libraries/fc/tests/all_tests --run_test=pq_*
+        df -h
     - name: Unit-Tests
       timeout-minutes: 15
       run: |

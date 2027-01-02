@@ -22,6 +22,7 @@
  * THE SOFTWARE.
  */
 #pragma once
+#include <algorithm>
 #include <boost/endian/buffers.hpp>
 
 #include <graphene/protocol/types.hpp>
@@ -38,7 +39,15 @@ namespace graphene { namespace net {
    *  and message type is also included because almost every channel will have a message type
    *  field and we might as well include it in the 8 byte header to save space.
    */
-  struct message_header
+  // P2P protocol version for the message frame. Version 1 is the legacy
+// secp256k1-only format; version 2 is the BTS-PQ-1 format with PQ fields
+// in user_data. Protocol version is negotiated via hello user_data
+// (pq_version field), not a byte in the message header. All peers use the
+// same 8-byte legacy header (size + msg_type) for framing compatibility.
+constexpr uint8_t P2P_PROTOCOL_VERSION_LEGACY = 1;
+constexpr uint8_t P2P_PROTOCOL_VERSION_PQ = 2;
+
+struct message_header
   {
      boost::endian::little_uint32_buf_t size;   // number of bytes in message, capped at MAX_MESSAGE_SIZE
      boost::endian::little_uint32_buf_t msg_type;  // every channel gets a 16 bit message type specifier
@@ -76,6 +85,20 @@ namespace graphene { namespace net {
         msg_type = T::type;
         data     = fc::raw::pack(m);
         size     = (uint32_t)data.size();
+
+        // BTS-PQ-1 F1: legacy-compatible framing. connection_accepted_message
+        // (type=5007) and address_request_message (type=5009) pack to all-zero
+        // bytes when every PQ optional field is absent. Strip the payload so a
+        // legacy peer receives the exact upstream bytes (empty payload).
+        uint32_t mt = msg_type.value();
+        if( mt == 5007u || mt == 5009u )
+        {
+           if( !data.empty() && std::all_of( data.begin(), data.end(), []( char c ){ return c == 0; } ) )
+           {
+              data.clear();
+              size = 0;
+           }
+        }
      }
 
      message_hash_type id()const
@@ -98,12 +121,8 @@ namespace graphene { namespace net {
              fc::datastream<const char*> ds( data.data(), data.size() );
              fc::raw::unpack( ds, tmp );
           }
-          else
-          {
-             // just to make sure that tmp shouldn't have any data
-             fc::datastream<const char*> ds( nullptr, 0 );
-             fc::raw::unpack( ds, tmp );
-          }
+          // When data is empty (legacy payload), tmp is already default-constructed
+          // with all optional fields absent.
           return tmp;
          } FC_RETHROW_EXCEPTIONS( warn,
               "error unpacking network message as a '${type}'  ${x} !=? ${msg_type}",

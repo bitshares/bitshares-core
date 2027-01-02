@@ -1,6 +1,6 @@
 file(GLOB HEADERS "include/graphene/protocol/*.hpp")
 
-list(APPEND SOURCES account.cpp
+set( SOURCES account.cpp
                     assert.cpp
                     asset_ops.cpp
                     block.cpp
@@ -12,6 +12,10 @@ list(APPEND SOURCES account.cpp
                     fee_schedule_serialization_variant.cpp
                     fee_schedule_set_fee.cpp
                     memo.cpp
+                    pq_memo.cpp
+                    key_memo.cpp
+                    pq_key.cpp
+                     src/pq_authorization.cpp
                     proposal.cpp
                     transfer.cpp
                     vote.cpp
@@ -26,8 +30,10 @@ list(APPEND SOURCES account.cpp
                     custom.cpp
                     market.cpp
                     credit_offer.cpp
+                    oracle.cpp
                     liquidity_pool.cpp
                     samet_fund.cpp
+                    stealth.cpp
                     ticket.cpp
                     operations.cpp
                     pts_address.cpp
@@ -36,8 +42,9 @@ list(APPEND SOURCES account.cpp
                     types.cpp
                     withdraw_permission.cpp
                     worker.cpp
-                    htlc.cpp)
-
+                    htlc.cpp
+                     src/key_transfer.cpp
+                     src/key_sidechain.cpp)
 
 list(APPEND CUSTOM_AUTHS_FILES
      custom_authorities/create_predicate_fwd_1.cpp

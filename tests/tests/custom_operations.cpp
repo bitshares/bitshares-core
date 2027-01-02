@@ -41,7 +41,7 @@ using namespace graphene::custom_operations;
 
 BOOST_FIXTURE_TEST_SUITE( custom_operation_tests, database_fixture )
 
-void map_operation(flat_map<string, optional<string>>& pairs, bool remove, string& catalog, account_id_type& account,
+void map_operation(flat_map<string, fc::optional<string>>& pairs, bool remove, string& catalog, account_id_type& account,
       fc::ecc::private_key& pk, database& db)
 {
    signed_transaction trx;
@@ -84,7 +84,7 @@ try {
 
    // catalog is indexed so cant be too big(greater than CUSTOM_OPERATIONS_MAX_KEY_SIZE(200) is not allowed)
    std::string catalog(201, 'a');
-   flat_map<string, optional<string>> pairs;
+   flat_map<string, fc::optional<string>> pairs;
    pairs["key"] = fc::json::to_string("value");
    map_operation(pairs, false, catalog, nathan_id, nathan_private_key, db);
    generate_block();
@@ -408,7 +408,7 @@ try {
 
    // catalog is indexed so cant be too big(greater than CUSTOM_OPERATIONS_MAX_KEY_SIZE(200) is not allowed)
    std::string catalog(201, 'a');
-   flat_map<string, optional<string>> accounts;
+   flat_map<string, fc::optional<string>> accounts;
    accounts[robert.name];
    map_operation(accounts, false, catalog, nathan_id, nathan_private_key, db);
    generate_block();
