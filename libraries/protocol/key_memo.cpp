@@ -106,3 +106,5 @@ pq_key_hash_type key_memo_key_hash( const pq_kem_key_type& kem )
 }
 
 } } // namespace graphene::protocol
+
+GRAPHENE_IMPLEMENT_EXTERNAL_SERIALIZATION( graphene::protocol::key_memo_data )
