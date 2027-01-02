@@ -538,8 +538,6 @@ void_result committee_member_update_global_parameters_evaluator::do_apply(
    return void_result();
 } FC_CAPTURE_AND_RETHROW( (o) ) }
 
-} } // graphene::chain
-
 void_result committee_member_emergency_sunset_evaluator::do_evaluate(
       const committee_member_emergency_sunset_operation& o)
 { try {
